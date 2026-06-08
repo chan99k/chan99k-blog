@@ -16,7 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 /* --- IBM Plex Sans KR: 한글 폴백 --- */
 const ibmPlexSansKR = IBM_Plex_Sans_KR({
   variable: "--font-ibm-plex-kr",
-  subsets: ["korean"],
+  subsets: ["latin"],
   weight: ["400", "700"],
   display: "swap",
 });

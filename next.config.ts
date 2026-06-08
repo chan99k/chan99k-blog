@@ -1,26 +1,15 @@
 import type { NextConfig } from 'next'
-import { build } from 'velite'
 
-// Velite 빌드 플러그인 — `next build` 시 콘텐츠 자동 처리
-class VeliteWebpackPlugin {
-  static started = false
-
-  apply(compiler: any) {
-    // 개발 서버 / 프로덕션 빌드 모두 지원
-    compiler.hooks.beforeCompile.tapPromise('VeliteWebpackPlugin', async () => {
-      if (VeliteWebpackPlugin.started) return
-      VeliteWebpackPlugin.started = true
-      const dev = compiler.options.mode === 'development'
-      await build({ watch: dev, clean: !dev })
-    })
-  }
-}
-
+/**
+ * Next.js 16 설정
+ *
+ * Turbopack(기본)은 webpack() 훅을 무시하므로 Velite 빌드를 package.json 스크립트로 분리.
+ * "build": "velite build && next build" 형태로 순차 실행.
+ *
+ * output: 'export' — SSG 전용. Cloudflare Pages 정적 배포용 out/ 디렉터리 생성.
+ */
 const nextConfig: NextConfig = {
-  webpack: (config) => {
-    config.plugins.push(new VeliteWebpackPlugin())
-    return config
-  },
+  output: 'export',
 }
 
 export default nextConfig
