@@ -4,7 +4,6 @@ import localFont from "next/font/local";
 import "./globals.css";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
-import { ThemeProvider } from "@/components/ThemeProvider";
 
 /* --- JetBrains Mono: 헤딩, UI, 코드, 로고 --- */
 const jetbrainsMono = JetBrains_Mono({
@@ -55,19 +54,32 @@ export default function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="chan99k's RSS Feed" />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t==='system'||!t)&&matchMedia('(prefers-color-scheme:dark)').matches){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}})()`,
+            __html: `(function(){
+              try {
+                var theme = localStorage.getItem('theme') ||
+                            document.cookie.split('; ').find(r => r.startsWith('theme='))?.split('=')[1] ||
+                            'system';
+                var root = document.documentElement;
+                if (theme === 'system') {
+                  var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                  root.setAttribute('data-theme', dark ? 'dark' : 'light');
+                } else {
+                  root.setAttribute('data-theme', theme);
+                }
+                setTimeout(function() {
+                  root.style.setProperty('--theme-transition', 'background 200ms ease, color 200ms ease, border-color 200ms ease');
+                }, 100);
+              } catch (e) {}
+            })();`,
           }}
         />
       </head>
       <body>
-        <ThemeProvider>
-          <Nav />
-          <main style={{ flex: 1 }}>{children}</main>
-          <Footer />
-        </ThemeProvider>
+        <Nav />
+        <main style={{ flex: 1 }}>{children}</main>
+        <Footer />
       </body>
     </html>
   );
