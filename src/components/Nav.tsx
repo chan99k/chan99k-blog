@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import Logo from "./Logo";
+import ThemeToggle from "./ThemeToggle";
 
 export default function Nav() {
   const pathname = usePathname();
@@ -105,6 +106,7 @@ export default function Nav() {
               {link.label}
             </Link>
           ))}
+          <ThemeToggle />
         </div>
 
         {/* 모바일 햄버거 버튼 (<768px) */}
@@ -235,6 +237,11 @@ export default function Nav() {
               {link.label}
             </Link>
           ))}
+
+          {/* 모바일 테마 토글 */}
+          <div style={{ padding: "16px 24px" }}>
+            <ThemeToggle />
+          </div>
         </div>
       </div>
 

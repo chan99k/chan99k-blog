@@ -68,36 +68,33 @@
 }
 
 /* --- 다크 모드 --- */
-/* NOTE: T-3.3에서 @media → [data-theme="dark"] 셀렉터로 전환 예정 */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-base:         #171C2A;
-    --bg-surface:      #1E2231;
-    --bg-subtle:       #252B3B;
+[data-theme="dark"] {
+  --bg-base:         #171C2A;
+  --bg-surface:      #1E2231;
+  --bg-subtle:       #252B3B;
 
-    --text-primary:    #F0EDE6;
-    --text-secondary:  rgba(240, 237, 230, 0.6);
-    --text-muted:      rgba(240, 237, 230, 0.35);
+  --text-primary:    #F0EDE6;
+  --text-secondary:  rgba(240, 237, 230, 0.6);
+  --text-muted:      rgba(240, 237, 230, 0.35);
 
-    --accent:          #7B9FD4;
-    --border:          rgba(255, 255, 255, 0.08);
-    --border-subtle:   rgba(255, 255, 255, 0.05);
+  --accent:          #7B9FD4;
+  --border:          rgba(255, 255, 255, 0.08);
+  --border-subtle:   rgba(255, 255, 255, 0.05);
 
-    /* 무드등 컨셉 — 따뜻한 간접조명 (soft golden glow, 10~16%) */
-    --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.10);
-    --shadow-md: 0 4px 16px rgba(245, 197, 130, 0.13);
-    --shadow-lg: 0 8px 24px rgba(245, 197, 130, 0.16);
-  }
+  /* 무드등 컨셉 — 따뜻한 간접조명 (soft golden glow, 10~16%) */
+  --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.10);
+  --shadow-md: 0 4px 16px rgba(245, 197, 130, 0.13);
+  --shadow-lg: 0 8px 24px rgba(245, 197, 130, 0.16);
 
-  html {
-    color-scheme: dark;
-  }
+  color-scheme: dark;
 }
 
 /* --- 커스텀 베이스 (Tailwind preflight가 box-sizing/margin/padding 리셋 담당) --- */
 @layer base {
   html {
     height: 100%;
+    /* 테마 전환 부드럽게 (FOUC 스크립트에서 동적 추가) */
+    transition: var(--theme-transition, none);
   }
 
   html,
@@ -115,10 +112,17 @@
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    /* 부드러운 전환 */
+    transition: var(--theme-transition, none);
   }
 
   a {
     color: inherit;
     text-decoration: none;
+  }
+
+  /* 모든 배경/텍스트 색상에 전환 효과 적용 */
+  * {
+    transition: var(--theme-transition, none);
   }
 }

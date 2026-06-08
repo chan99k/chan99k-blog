@@ -38,6 +38,31 @@ export default function RootLayout({
       lang="ko"
       className={`${jetbrainsMono.variable} ${ibmPlexSansKR.variable}`}
     >
+      <head>
+        {/* FOUC 방지 — 페인트 전 data-theme 속성 설정 */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){
+              try {
+                var theme = localStorage.getItem('theme') ||
+                            document.cookie.split('; ').find(r => r.startsWith('theme='))?.split('=')[1] ||
+                            'system';
+                var root = document.documentElement;
+                if (theme === 'system') {
+                  var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                  root.setAttribute('data-theme', dark ? 'dark' : 'light');
+                } else {
+                  root.setAttribute('data-theme', theme);
+                }
+                // 부드러운 전환 활성화 (초기 로드 후)
+                setTimeout(function() {
+                  root.style.setProperty('--theme-transition', 'background 200ms ease, color 200ms ease, border-color 200ms ease');
+                }, 100);
+              } catch (e) {}
+            })();`,
+          }}
+        />
+      </head>
       <body>
         <Nav />
         <main style={{ flex: 1 }}>{children}</main>
