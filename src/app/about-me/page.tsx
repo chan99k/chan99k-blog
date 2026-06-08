@@ -37,20 +37,20 @@ export default function AboutPage() {
           {"// about-me"}
         </p>
         <h1
-          className="mb-4 text-hero font-bold leading-tight tracking-heading text-[var(--text-primary)]"
-          style={{ fontFamily: "var(--font-heading)" }}
+          className="mb-3 font-bold leading-none tracking-heading text-[var(--text-primary)]"
+          style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(4rem, 8vw, 6rem)" }}
         >
           chan99k
         </h1>
         <p
-          className="mb-6 text-post text-[var(--text-secondary)]"
-          style={{ fontFamily: "var(--font-body)" }}
+          className="mb-2 text-[var(--text-secondary)]"
+          style={{ fontFamily: "var(--font-body)", fontSize: "clamp(1.25rem, 2.5vw, 1.75rem)" }}
         >
           백엔드 개발자
         </p>
         <p
-          className="mb-10 text-body italic leading-relaxed text-[var(--text-secondary)]"
-          style={{ fontFamily: "var(--font-body)" }}
+          className="mb-10 italic text-[var(--text-secondary)]"
+          style={{ fontFamily: "var(--font-body)", fontSize: "clamp(1rem, 2vw, 1.25rem)" }}
         >
           망상을 상상으로, 상상을 다시 현상으로
         </p>
