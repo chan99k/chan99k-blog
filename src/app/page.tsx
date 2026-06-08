@@ -20,116 +20,68 @@ export const metadata: Metadata = createMetadata({
 export default function HomePage() {
   const featuredPosts = getFeaturedPosts();
   const displayPosts =
-    featuredPosts.length > 0 ? featuredPosts : getAllPosts().slice(0, 2);
+    featuredPosts.length > 0 ? featuredPosts.slice(0, 2) : getAllPosts().slice(0, 2);
 
   const featuredProjects = getFeaturedProjects();
   const displayProjects =
     featuredProjects.length > 0
-      ? featuredProjects
+      ? featuredProjects.slice(0, 2)
       : getAllProjects().slice(0, 2);
 
   return (
     <div className="mx-auto max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)] md:py-16">
-      {/* Hero */}
-      <section className="animate-fade-in border-b border-[var(--border-subtle)] pb-16">
-        <h1
-          className="mb-3 font-bold leading-none tracking-heading text-[var(--text-primary)]"
-          style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(4rem, 8vw, 6rem)" }}
+      {/* Hero — 코드 블록 스타일 identity */}
+      <section className="animate-fade-in mb-16 rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-8 shadow-sm">
+        <div
+          style={{ fontFamily: "var(--font-code)" }}
+          className="space-y-3 text-body leading-relaxed"
         >
-          chan99k
-        </h1>
-        <p
-          className="mb-2 text-[var(--text-secondary)]"
-          style={{ fontFamily: "var(--font-body)", fontSize: "clamp(1.25rem, 2.5vw, 1.75rem)" }}
-        >
-          백엔드 개발자
-        </p>
-        <p
-          className="italic text-[var(--text-secondary)]"
-          style={{ fontFamily: "var(--font-body)", fontSize: "clamp(1rem, 2vw, 1.25rem)" }}
-        >
-          망상을 상상으로, 상상을 다시 현상으로
-        </p>
-      </section>
-
-      {/* About Blurb */}
-      <section className="animate-fade-in animate-delay-1 border-b border-[var(--border-subtle)] py-16">
-        <div className="mb-8 max-w-[600px] space-y-6">
           <div>
-            <p
-              className="mb-1 text-meta font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              Backend
-            </p>
-            <p
-              className="leading-relaxed text-[var(--text-primary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              Java/Spring 기반 백엔드 개발자입니다.
-            </p>
-            <p
-              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              [placeholder]
-            </p>
+            <span className="text-[var(--text-muted)]">{"// "}</span>
+            <span className="text-[var(--text-secondary)]">developer</span>
           </div>
-
           <div>
-            <p
-              className="mb-1 text-meta font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              Programmatic
-            </p>
-            <p
-              className="leading-relaxed text-[var(--text-primary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              비결정적인 결과보다 결정적인 결과를 지향합니다.
-            </p>
-            <p
-              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              AI로 만든 상상을 결정적인 현상으로 바꾸는 것이 프로그래머가
-              앞으로 가져야 할 역할이라 생각합니다.
-            </p>
+            <span className="text-[var(--accent)]">const</span>
+            <span className="text-[var(--text-primary)]"> chan99k </span>
+            <span className="text-[var(--text-muted)]">= {"{"}</span>
           </div>
-
+          <div className="pl-6">
+            <span className="text-[var(--text-secondary)]">role</span>
+            <span className="text-[var(--text-muted)]">: </span>
+            <span className="text-[var(--accent)]">&quot;백엔드 개발자&quot;</span>
+            <span className="text-[var(--text-muted)]">,</span>
+          </div>
+          <div className="pl-6">
+            <span className="text-[var(--text-secondary)]">stack</span>
+            <span className="text-[var(--text-muted)]">: [</span>
+            <span className="text-[var(--accent)]">&quot;Spring&quot;</span>
+            <span className="text-[var(--text-muted)]">, </span>
+            <span className="text-[var(--accent)]">&quot;Kotlin&quot;</span>
+            <span className="text-[var(--text-muted)]">, </span>
+            <span className="text-[var(--accent)]">&quot;Java&quot;</span>
+            <span className="text-[var(--text-muted)]">],</span>
+          </div>
+          <div className="pl-6">
+            <span className="text-[var(--text-secondary)]">motto</span>
+            <span className="text-[var(--text-muted)]">: </span>
+            <span className="text-[var(--accent)]">&quot;망상을 상상으로, 상상을 다시 현상으로&quot;</span>
+          </div>
           <div>
-            <p
-              className="mb-1 text-meta font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              Continuous
-            </p>
-            <p
-              className="leading-relaxed text-[var(--text-primary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              학습 기록을 남기고, 그를 바탕으로 피드백 루프를 만들어갑니다.
-            </p>
-            <p
-              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              [placeholder]
-            </p>
+            <span className="text-[var(--text-muted)]">{"}"}</span>
+            <span className="text-[var(--text-muted)]">;</span>
           </div>
         </div>
-
       </section>
 
       {/* Recent Posts */}
-      {displayPosts.length > 0 && (
-        <section className="animate-fade-in animate-delay-2 border-b border-[var(--border-subtle)] py-16">
+      {displayPosts.length > 0 ? (
+        <section className="animate-fade-in animate-delay-1 mb-16">
           <header className="mb-8">
             <p
               className="code-label mb-3"
+              style={{ fontFamily: "var(--font-code)" }}
             >
-              {"// recent posts"}
+              {"// recent_posts"}
             </p>
             <div className="flex items-end justify-between">
               <h2
@@ -154,16 +106,26 @@ export default function HomePage() {
             ))}
           </div>
         </section>
+      ) : (
+        <section className="animate-fade-in animate-delay-1 mb-16">
+          <p
+            className="italic text-[var(--text-muted)]"
+            style={{ fontFamily: "var(--font-code)" }}
+          >
+            {"// TODO: publish first post"}
+          </p>
+        </section>
       )}
 
       {/* Featured Projects */}
-      {displayProjects.length > 0 && (
-        <section className="animate-fade-in animate-delay-3 py-16">
+      {displayProjects.length > 0 ? (
+        <section className="animate-fade-in animate-delay-2">
           <header className="mb-8">
             <p
               className="code-label mb-3"
+              style={{ fontFamily: "var(--font-code)" }}
             >
-              {"// featured projects"}
+              {"// featured_projects"}
             </p>
             <div className="flex items-end justify-between">
               <h2
@@ -187,6 +149,15 @@ export default function HomePage() {
               <ProjectCard key={project.slug} project={project} />
             ))}
           </div>
+        </section>
+      ) : (
+        <section className="animate-fade-in animate-delay-2">
+          <p
+            className="italic text-[var(--text-muted)]"
+            style={{ fontFamily: "var(--font-code)" }}
+          >
+            {"// TODO: launch first project"}
+          </p>
         </section>
       )}
     </div>
