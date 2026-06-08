@@ -33,6 +33,7 @@ export default function BlogListClient({
 
   return (
     <div
+      className="blog-layout"
       style={{
         display: "flex",
         maxWidth: "var(--width-content)",
@@ -276,8 +277,11 @@ export default function BlogListClient({
           }
         }
 
-        /* Mobile: 사이드바 숨김, chips 표시 */
+        /* Mobile: 세로 레이아웃, 사이드바 숨김, chips 표시 */
         @media (max-width: 767px) {
+          .blog-layout {
+            flex-direction: column;
+          }
           .category-sidebar {
             display: none;
           }
