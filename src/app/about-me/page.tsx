@@ -56,71 +56,12 @@ export default function AboutPage() {
           망상을 상상으로, 상상을 다시 현상으로
         </p>
 
-        <div className="max-w-[600px] space-y-6">
-          <div>
-            <p
-              className="mb-1 text-meta font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              Backend
-            </p>
-            <p
-              className="leading-relaxed text-[var(--text-primary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              Java/Spring 기반 백엔드 개발자입니다.
-            </p>
-            <p
-              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              [placeholder]
-            </p>
-          </div>
-
-          <div>
-            <p
-              className="mb-1 text-meta font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              Programmatic
-            </p>
-            <p
-              className="leading-relaxed text-[var(--text-primary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              비결정적인 결과보다 결정적인 결과를 지향합니다.
-            </p>
-            <p
-              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              AI로 만든 상상을 결정적인 현상으로 바꾸는 것이 프로그래머가
-              앞으로 가져야 할 역할이라 생각합니다.
-            </p>
-          </div>
-
-          <div>
-            <p
-              className="mb-1 text-meta font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-heading)" }}
-            >
-              Continuous
-            </p>
-            <p
-              className="leading-relaxed text-[var(--text-primary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              학습 기록을 남기고, 그를 바탕으로 피드백 루프를 만들어갑니다.
-            </p>
-            <p
-              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
-              style={{ fontFamily: "var(--font-body)" }}
-            >
-              [placeholder]
-            </p>
-          </div>
-        </div>
+        <p
+          className="max-w-[600px] leading-relaxed text-[var(--text-primary)]"
+          style={{ fontFamily: "var(--font-body)" }}
+        >
+          [placeholder] 자기소개 줄글이 작성될 예정입니다.
+        </p>
       </header>
 
       <section className="grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_1fr]">
