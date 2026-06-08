@@ -38,9 +38,9 @@
   --radius-pill: 9999px; /* 입력바, 칩 */
 
   /* --- Shadow (UIUX.md 1.6, navy-tinted) --- */
-  --shadow-sm: 0 1px 2px rgba(59, 95, 204, 0.06);
-  --shadow-md: 0 4px 16px rgba(59, 95, 204, 0.09);
-  --shadow-lg: 0 8px 24px rgba(59, 95, 204, 0.13);
+  --shadow-sm: 0 1px 3px rgba(59, 95, 204, 0.08), 0 1px 2px rgba(59, 95, 204, 0.06);
+  --shadow-md: 0 4px 12px rgba(59, 95, 204, 0.12);
+  --shadow-lg: 0 8px 24px rgba(59, 95, 204, 0.16);
 
   /* --- 코드블록 (MDX) --- */
   --color-code-bg:   #1E2231;
@@ -60,7 +60,7 @@
 
   --text-primary:    #1E2231;
   --text-secondary:  #6B7280;
-  --text-muted:      #9CA3AF;
+  --text-muted:      #6F7785;
 
   --accent:          #3B5FCC;
   --border:          rgba(59, 95, 204, 0.12);
@@ -75,11 +75,11 @@
 
   --text-primary:    #F0EDE6;
   --text-secondary:  rgba(240, 237, 230, 0.6);
-  --text-muted:      rgba(240, 237, 230, 0.35);
+  --text-muted:      rgba(240, 237, 230, 0.55);
 
   --accent:          #7B9FD4;
-  --border:          rgba(255, 255, 255, 0.08);
-  --border-subtle:   rgba(255, 255, 255, 0.05);
+  --border:          rgba(255, 255, 255, 0.12);
+  --border-subtle:   rgba(255, 255, 255, 0.07);
 
   /* 무드등 컨셉 — 따뜻한 간접조명 (soft golden glow, 10~16%) */
   --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.10);
@@ -152,7 +152,7 @@ html, body, nav, main, footer {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--accent);
-  opacity: 0.5;
+  opacity: 0.7;
 }
 
 @media (prefers-reduced-motion: reduce) {

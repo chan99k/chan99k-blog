@@ -65,7 +65,7 @@ export default function AboutPage() {
 
       <section className="animate-fade-in animate-delay-1 grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_1fr]">
         <h2
-          className="text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
+          className="border-l-2 border-[var(--accent)] pl-3 text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
         >
           focus
@@ -84,12 +84,12 @@ export default function AboutPage() {
 
       <section className="animate-fade-in animate-delay-2 grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_1fr]">
         <h2
-          className="text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
+          className="border-l-2 border-[var(--accent)] pl-3 text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
         >
           stack
         </h2>
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 sm:grid-cols-2 md:grid-cols-3">
           {STACK_GROUPS.map((group) => (
             <section key={group.title}>
               <h3
@@ -116,7 +116,7 @@ export default function AboutPage() {
 
       <section className="animate-fade-in animate-delay-3 grid gap-10 py-10 md:grid-cols-[220px_1fr]">
         <h2
-          className="text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
+          className="border-l-2 border-[var(--accent)] pl-3 text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
         >
           contact
