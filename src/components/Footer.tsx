@@ -8,8 +8,8 @@
 export default function Footer() {
   return (
     <footer className="mt-auto w-full border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-      <div className="mx-auto max-w-[860px] px-6 py-12 md:px-12">
-        <div className="flex flex-col gap-3">
+      <div className="mx-auto max-w-[860px] px-6 py-6 md:px-12">
+        <div className="flex flex-col gap-2">
           {/* 코드 코멘트 스타일 라벨 */}
           <span
             className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-muted)]"

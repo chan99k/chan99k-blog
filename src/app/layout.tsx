@@ -3,6 +3,8 @@ import { JetBrains_Mono, IBM_Plex_Sans_KR } from "next/font/google";
 import "@fontsource/pretendard/400.css";
 import "@fontsource/pretendard/500.css";
 import "./globals.css";
+import Nav from "@/components/Nav";
+import Footer from "@/components/Footer";
 
 /* --- JetBrains Mono: 헤딩, UI, 코드, 로고 --- */
 const jetbrainsMono = JetBrains_Mono({
@@ -36,7 +38,11 @@ export default function RootLayout({
       lang="ko"
       className={`${jetbrainsMono.variable} ${ibmPlexSansKR.variable}`}
     >
-      <body>{children}</body>
+      <body>
+        <Nav />
+        <main style={{ flex: 1 }}>{children}</main>
+        <Footer />
+      </body>
     </html>
   );
 }
