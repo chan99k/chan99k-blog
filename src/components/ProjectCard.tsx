@@ -40,7 +40,7 @@ export default function ProjectCard({ project }: ProjectCardProps) {
   };
 
   return (
-    <article className="group rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-6 transition-all duration-200 hover:border-[var(--accent)] hover:shadow-md">
+    <article className="group rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg">
       <div className="mb-4 flex items-start justify-between gap-4">
         <div className="flex-1">
           <Link href={project.permalink} className="block">

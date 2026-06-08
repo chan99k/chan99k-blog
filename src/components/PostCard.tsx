@@ -14,7 +14,7 @@ export default function PostCard({ post }: PostCardProps) {
   return (
     <Link
       href={post.permalink}
-      className="group block rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-6 transition-all duration-200 hover:border-[var(--accent)] hover:shadow-md"
+      className="group block rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg"
     >
       <div className="mb-3 flex items-center gap-3">
         <time
