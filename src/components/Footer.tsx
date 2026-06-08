@@ -15,7 +15,7 @@ export default function Footer() {
             className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-muted)]"
             style={{ fontFamily: "var(--font-heading)" }}
           >
-            // find me
+            {"// find me"}
           </span>
 
           <nav aria-label="Social links">

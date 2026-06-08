@@ -14,7 +14,7 @@ import rehypePrettyCode from 'rehype-pretty-code'
  */
 const computedSlug = s
   .custom<string | undefined>((val) => val === undefined || typeof val === 'string')
-  .transform((value, ctx: any) => {
+  .transform((value, ctx: { meta?: { path?: string } }) => {
     if (value) return value
     const filePath: string = ctx.meta?.path ?? ''
     // "content/posts/backend/spring-idempotency.mdx" → "spring-idempotency"
