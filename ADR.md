@@ -599,6 +599,184 @@ Opus 오케스트레이터가 결과 비교 분석
 
 ---
 
+## ADR-017. Wave 1 — Logo, Footer, Typography 토큰 경쟁 구현 결과
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 1은 첫 경쟁적 멀티에이전트 실행으로 4개 태스크(T-0.1 Velite 카테고리, T-2.1 Logo, T-2.3 Footer, T-3.1 Typography @theme)에 각 3개 Sonnet 에이전트를 배치했다.
+
+**결정**
+
+모든 태스크에서 단일 에이전트 결과를 그대로 채택하지 않고 2~3개 에이전트의 장점을 혼합 채택했다.
+
+주요 발견:
+- T-0.1: content 디렉터리 구조에서 2:1로 기존 유지를 선택
+- T-2.1: `--font-heading` 토큰 참조가 `--font-jetbrains-mono` 직접 참조보다 유지보수성 우수
+- T-2.3: Agent C에서 패딩 역전 버그 발견 → 경쟁 패턴의 품질 보장 효과 입증
+- T-3.1: Tailwind v4 @theme 블록 내 네이밍에서 충돌 사례 발견
+
+**근거**
+
+경쟁 패턴의 핵심 가치는 단일 최적해 선택이 아닌 다양한 접근법의 장점 조합이다. 각 에이전트가 제시한 서로 다른 설계 선택지를 비교함으로써:
+- 유지보수성 우수한 토큰 참조 계층 식별 (T-2.1)
+- 단일 에이전트가 놓친 버그 발견 (T-2.3 패딩 역전)
+- Tailwind v4 특성 이해도 차이 드러남 (T-3.1 네이밍 충돌)
+
+**파생 결정**
+
+- `--font-heading` 토큰을 도입하여 폰트 참조 계층 추가 → 유지보수성 향상
+- Footer 패딩 버그 사전 차단 → 품질 보장
+- Tailwind v4 @theme 네이밍 규칙 확립 → 향후 충돌 방지
+
+**커밋**: 188a370
+
+---
+
+## ADR-018. Wave 2 — 빌드 파이프라인, 콘텐츠 헬퍼, Nav, 디자인 토큰
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 2는 4개 태스크(T-0.2 Velite JSDoc, T-1.1 content.ts draft 필터, T-2.2 Nav 라우팅, T-3.2 shadow/radius 토큰)를 경쟁 패턴으로 실행했다.
+
+**선택지**
+
+각 태스크별 3개 에이전트의 주요 차이점:
+
+- **T-0.2 Velite JSDoc**: A(상세 JSDoc) vs B(간략 주석) vs C(타입 중심)
+- **T-1.1 draft 필터**: A(필터 함수) vs B(헬퍼 유틸) vs C(status 필드 직접 참조)
+- **T-2.2 Nav**: A(라우팅만) vs B(라우팅 + active 상태) vs C(라우팅 + active + 반응형)
+- **T-3.2 shadow/radius**: A(네이티브 shadow) vs B(golden glow 무드등) vs C(다층 shadow)
+
+**결정**
+
+- **T-0.2**: Agent A 채택 (JSDoc 품질)
+- **T-1.1**: Agent C 채택 (draft 필터 로직)
+- **T-2.2**: Agent C + B 혼합 (Nav 라우팅 + active 상태 판별)
+- **T-3.2**: Agent B 채택 (golden glow shadow 무드등 컨셉 + radius-xl)
+
+**근거**
+
+- JSDoc 상세도는 Velite 스키마처럼 빌드 도구 코드에서 특히 중요
+- draft 필터는 status 필드를 직접 참조하는 것이 명확성과 유지보수성 우수
+- Nav는 라우팅뿐 아니라 active 상태 표시가 UX에 필수
+- 다크모드 shadow에 "무드등(따뜻한 간접조명)" 컨셉 도입 → rgba(245, 197, 130) 골든 톤이 차별화된 브랜드 경험 제공
+
+**파생 결정**
+
+- 무드등(따뜻한 간접조명) 컨셉이 다크모드 shadow의 기본 방향으로 확정 → rgba(245, 197, 130) 골든 톤
+- Nav는 sticky + backdrop-filter: blur(8px) 패턴 채택
+- radius-xl 토큰 추가로 카드/모달 등 대형 컨테이너 대응
+
+**커밋**: e2bb2f6, 09e5526 (레이아웃 수정)
+
+---
+
+## ADR-019. Wave 3 — Metadata 유틸, MDX 컴포넌트, About 페이지 + 리뷰 피드백
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 3는 metadata.ts, mdx-components, Callout/MdxImage, About 페이지를 구현하고, 4인 페르소나(CTO/CEO/이승건/권은비) 2라운드 리뷰를 수행했다.
+
+**선택지**
+
+리뷰에서 식별된 8개 Critical/Major 이슈:
+
+1. **SITE_URL 하드코딩** (Critical, 보안) — 환경변수화 필요
+2. **generatePostMetadata(undefined) 미방어** (Critical, 안정성) — null check 필요
+3. **Anchor 외부 링크 rel 누락** (Major, 보안) — noopener noreferrer 자동 추가
+4. **MdxImage props spread** (Major, 보안) — XSS 방어 필요
+5. **Callout tone별 색상 미분화** (Major, UX) — note/warning/success 색상 분리
+6. **코드블록 색상 하드코딩** (Major, 유지보수성) — CSS 변수화
+7. **다크모드 shadow opacity 부족** (Major, 가시성) — 4~8% → 10~16% 상향
+8. **email 주소 불일치** (Minor) — kjkj5868@gmail.com 통일
+
+**결정**
+
+8개 이슈 모두 해소했다.
+
+주요 수정사항:
+1. SITE_URL 하드코딩 → `process.env.NEXT_PUBLIC_SITE_URL` 환경변수화 (보안)
+2. generatePostMetadata(undefined) 방어 로직 추가 (안정성)
+3. Anchor 외부 링크 `rel="noopener noreferrer"` 자동 추가 (보안)
+4. MdxImage props spread 제거 → 허용 속성만 추출 (XSS 방어)
+5. Callout tone별 색상 분화: note(accent), warning(yellow-500), success(green-600)
+6. 코드블록 색상 CSS 변수화: `--color-code-bg`, `--color-code-text`
+7. 다크모드 shadow opacity 4~8% → 10~16% 상향 (무드등 가시성)
+8. email 주소 불일치 수정
+
+**근거**
+
+- SITE_URL 환경변수화는 배포 환경별(dev/staging/prod) URL 분리 필수
+- XSS 방어는 외부 콘텐츠(MDX) 렌더링에서 최우선 보안 요구사항
+- 다크모드 shadow의 무드등 컨셉은 가시성이 확보되어야 의미 있음
+- 4인 페르소나 리뷰는 다양한 관점(기술/비즈니스/UX/보안) 커버
+
+**파생 결정**
+
+콘텐츠 관련 지적(빈 홈, 블로그 글 부재, About 추상성)은 Phase 1 스코프 밖으로 분류 — 직접 글 작성 후 배포 예정
+
+**커밋**: 91a0a1e, 38a9637
+
+---
+
+## ADR-020. Wave 4 — 다크모드 토글, 블로그 목록/상세 페이지 경쟁 구현 결과
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 4는 3개 태스크(T-3.3 다크모드 2개, T-4.1 블로그 목록 3개, T-4.2 블로그 상세 3개)에 총 8개 에이전트를 배치했다.
+
+**선택지 비교**
+
+- **T-3.3 다크모드**:
+  - Agent A: localStorage + class 토글 (`[data-theme="dark"]`)
+  - Agent B: data-theme + cookie (SSR 동기화)
+  → Agent A 채택. cookie 방식은 SSG(output: 'export')에서 불필요한 복잡도.
+
+- **T-4.1 블로그 목록**:
+  - Agent A: 카테고리 단일 선택 탭
+  - Agent B: 다중 필터 (카테고리 + 태그)
+  - Agent C: 검색 포함
+  → Agent A 채택. MVP 단계에서 단순한 단일 선택 탭이 적정 기능.
+
+- **T-4.2 블로그 상세**:
+  - Agent A: MDX + prev/next nav + 한국어 날짜
+  - Agent B: ToC 사이드바
+  - Agent C: 시리즈 네비게이션
+  → Agent A 기반 + Agent B의 TableOfContents 선택적 통합.
+
+**결정**
+
+- ThemeProvider: React Context + light/dark/system 3-way 순환
+- FOUC 방지: `<head>` 인라인 `<script>`로 hydration 전 data-theme 세팅
+- globals.css: `@media (prefers-color-scheme: dark)` → `[data-theme="dark"]` 전환
+- blog/[slug]: 본문 + ToC 사이드바 반응형 레이아웃 (lg 이상에서 표시)
+- Nav: 데스크탑/모바일 테마 토글 (sun/moon/monitor SVG 아이콘)
+
+**근거**
+
+- SSG(output: 'export')에서는 서버 cookie가 무의미 → localStorage가 적합
+- `suppressHydrationWarning`으로 서버/클라이언트 불일치 허용 (인라인 스크립트가 DOM을 먼저 수정하므로)
+- ToC는 긴 기술 글의 탐색성을 크게 개선하나 모바일에서는 화면 낭비 → 데스크탑 전용
+- 단일 선택 탭은 MVP 단계의 적정 기능 — 다중 필터는 콘텐츠 볼륨이 증가한 후 추가 검토
+
+**파생 결정**
+
+- `[data-theme="dark"]` 셀렉터를 globals.css 전역 스타일에 적용
+- system 테마는 `prefers-color-scheme` 미디어쿼리로 자동 감지
+- ToC는 `<aside>` 태그 + `lg:block hidden` 반응형 처리
+
+**커밋**: 714a20c
+
+---
+
 ## 아티팩트 목록
 
 | 파일 | 내용 | 결정 연결 |
