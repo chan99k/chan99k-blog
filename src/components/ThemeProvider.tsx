@@ -2,47 +2,36 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
-type Theme = "light" | "dark" | "system";
+type Theme = "light" | "dark";
 
 interface ThemeContextValue {
   theme: Theme;
   setTheme: (theme: Theme) => void;
-  resolvedTheme: "light" | "dark";
 }
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 
-function getSystemTheme(): "light" | "dark" {
+function getInitialTheme(): Theme {
   if (typeof window === "undefined") return "light";
+  try {
+    const stored = localStorage.getItem("theme");
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // localStorage 접근 실패
+  }
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
 }
 
-function getStoredTheme(): Theme {
-  if (typeof window === "undefined") return "system";
-  try {
-    const stored = localStorage.getItem("theme");
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      return stored;
-    }
-  } catch {
-    // localStorage 접근 실패 시 system 폴백
-  }
-  return "system";
-}
-
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("system");
+  const [theme, setThemeState] = useState<Theme>("light");
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
-    setThemeState(getStoredTheme());
+    setThemeState(getInitialTheme());
   }, []);
-
-  const resolvedTheme =
-    theme === "system" ? (mounted ? getSystemTheme() : "light") : theme;
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
@@ -51,34 +40,18 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // localStorage 쓰기 실패 무시
     }
-
-    const resolved = newTheme === "system" ? getSystemTheme() : newTheme;
-    document.documentElement.setAttribute("data-theme", resolved);
-    document.documentElement.style.colorScheme = resolved;
+    document.documentElement.setAttribute("data-theme", newTheme);
+    document.documentElement.style.colorScheme = newTheme;
   };
 
   useEffect(() => {
     if (!mounted) return;
-
-    const resolved = theme === "system" ? getSystemTheme() : theme;
-    document.documentElement.setAttribute("data-theme", resolved);
-    document.documentElement.style.colorScheme = resolved;
-
-    if (theme !== "system") return;
-
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-    const handleChange = (e: MediaQueryListEvent) => {
-      const newResolvedTheme = e.matches ? "dark" : "light";
-      document.documentElement.setAttribute("data-theme", newResolvedTheme);
-      document.documentElement.style.colorScheme = newResolvedTheme;
-    };
-
-    mediaQuery.addEventListener("change", handleChange);
-    return () => mediaQuery.removeEventListener("change", handleChange);
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.style.colorScheme = theme;
   }, [theme, mounted]);
 
   return (
-    <ThemeContext.Provider value={{ theme, setTheme, resolvedTheme }}>
+    <ThemeContext.Provider value={{ theme, setTheme }}>
       {children}
     </ThemeContext.Provider>
   );
