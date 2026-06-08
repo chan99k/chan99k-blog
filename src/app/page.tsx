@@ -127,8 +127,7 @@ export default function HomePage() {
         <section className="animate-fade-in animate-delay-2 border-b border-[var(--border-subtle)] py-16">
           <header className="mb-8">
             <p
-              className="mb-3 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-              style={{ fontFamily: "var(--font-heading)" }}
+              className="code-label mb-3"
             >
               {"// recent posts"}
             </p>
@@ -162,8 +161,7 @@ export default function HomePage() {
         <section className="animate-fade-in animate-delay-3 py-16">
           <header className="mb-8">
             <p
-              className="mb-3 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-              style={{ fontFamily: "var(--font-heading)" }}
+              className="code-label mb-3"
             >
               {"// featured projects"}
             </p>

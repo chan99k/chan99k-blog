@@ -144,6 +144,17 @@ html, body, nav, main, footer {
 .animate-delay-3 { animation-delay: 0.35s; }
 .animate-delay-4 { animation-delay: 0.5s; }
 
+/* --- // comment 라벨 (코드 에디터 감성 아이덴티티) --- */
+.code-label {
+  font-family: var(--font-heading);
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  opacity: 0.5;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-in {
     animation: none;

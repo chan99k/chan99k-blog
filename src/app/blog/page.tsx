@@ -16,8 +16,7 @@ export default function BlogPage() {
     <div className="mx-auto max-w-[var(--width-content)] px-6 py-12 md:px-12 md:py-16">
       <header className="border-b border-[var(--border-subtle)] pb-10">
         <p
-          className="mb-4 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-          style={{ fontFamily: "var(--font-heading)" }}
+          className="code-label mb-4"
         >
           {"// blog"}
         </p>

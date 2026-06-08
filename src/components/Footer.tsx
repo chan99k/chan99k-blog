@@ -12,8 +12,7 @@ export default function Footer() {
         <div className="flex flex-col gap-2">
           {/* 코드 코멘트 스타일 라벨 */}
           <span
-            className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            className="code-label"
           >
             {"// find me"}
           </span>
