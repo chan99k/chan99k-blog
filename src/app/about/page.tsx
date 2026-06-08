@@ -121,7 +121,7 @@ export default function AboutPage() {
             GitHub
           </a>
           <a
-            href="mailto:contact@chan99k.dev"
+            href="mailto:kjkj5868@gmail.com"
             className="rounded-sm border border-[var(--border)] px-4 py-2 text-nav text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
             style={{ fontFamily: "var(--font-heading)" }}
           >

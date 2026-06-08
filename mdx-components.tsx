@@ -32,12 +32,17 @@ function Paragraph(props: ComponentPropsWithoutRef<"p">) {
   );
 }
 
-function Anchor(props: ComponentPropsWithoutRef<"a">) {
+function Anchor({ href, children, ...props }: ComponentPropsWithoutRef<"a">) {
+  const isExternal = href?.startsWith("http");
   return (
     <a
+      href={href}
       {...props}
       className="text-[var(--accent)] underline decoration-[var(--border)] underline-offset-4 transition-colors hover:text-[var(--text-primary)]"
-    />
+      {...(isExternal && { target: "_blank", rel: "noopener noreferrer" })}
+    >
+      {children}
+    </a>
   );
 }
 
@@ -54,7 +59,7 @@ function Pre(props: ComponentPropsWithoutRef<"pre">) {
   return (
     <pre
       {...props}
-      className="my-6 overflow-x-auto rounded-md border border-[var(--border)] bg-[#1E2231] p-4 text-code leading-relaxed text-[#F0EDE6]"
+      className="my-6 overflow-x-auto rounded-md border border-[var(--border)] bg-[var(--color-code-bg)] p-4 text-code leading-relaxed text-[var(--color-code-text)]"
     />
   );
 }

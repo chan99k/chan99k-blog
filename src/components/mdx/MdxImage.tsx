@@ -1,18 +1,22 @@
-import type { ImgHTMLAttributes } from "react";
-
-type MdxImageProps = ImgHTMLAttributes<HTMLImageElement> & {
+type MdxImageProps = {
+  src?: string;
+  alt?: string;
+  width?: number | string;
+  height?: number | string;
   caption?: string;
 };
 
-export default function MdxImage({ alt, caption, ...props }: MdxImageProps) {
+export default function MdxImage({ src, alt, width, height, caption }: MdxImageProps) {
   const resolvedCaption = caption ?? alt;
 
   return (
     <figure className="my-8">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        {...props}
+        src={src}
         alt={alt ?? ""}
+        width={width}
+        height={height}
         className="w-full rounded-md border border-[var(--border-subtle)]"
       />
       {resolvedCaption && (

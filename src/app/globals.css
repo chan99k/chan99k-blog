@@ -42,6 +42,10 @@
   --shadow-md: 0 4px 16px rgba(27, 43, 94, 0.08);
   --shadow-lg: 0 8px 24px rgba(27, 43, 94, 0.12);
 
+  /* --- 코드블록 (MDX) --- */
+  --color-code-bg:   #1E2231;
+  --color-code-text: #F0EDE6;
+
   /* --- 레이아웃 (DESIGN.md 4-1) --- */
   --width-content:       860px;  /* max-w-content */
   --spacing-page:        3rem;   /* 48px → p-page */
@@ -79,10 +83,10 @@
     --border:          rgba(255, 255, 255, 0.08);
     --border-subtle:   rgba(255, 255, 255, 0.05);
 
-    /* 무드등 컨셉 — 따뜻한 간접조명 (soft golden glow) */
-    --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.04);
-    --shadow-md: 0 4px 16px rgba(245, 197, 130, 0.06);
-    --shadow-lg: 0 8px 24px rgba(245, 197, 130, 0.08);
+    /* 무드등 컨셉 — 따뜻한 간접조명 (soft golden glow, 10~16%) */
+    --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.10);
+    --shadow-md: 0 4px 16px rgba(245, 197, 130, 0.13);
+    --shadow-lg: 0 8px 24px rgba(245, 197, 130, 0.16);
   }
 
   html {

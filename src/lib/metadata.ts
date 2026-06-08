@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { Post, Project } from "./content";
 
-export const SITE_URL = "https://blog.chan99k.dev";
+export const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL || "https://blog.chan99k.dev";
 export const SITE_NAME = "chan99k's";
 export const SITE_DESCRIPTION =
   "Spring/Kotlin 백엔드 개발자 chan99k의 기술 블로그";
@@ -77,12 +78,13 @@ export function createMetadata({
   };
 }
 
-export function generatePostMetadata(post: Post): Metadata {
+export function generatePostMetadata(post: Post | undefined): Metadata {
+  if (!post) return defaultMetadata;
   return createMetadata({
     title: post.title,
     description: post.summary,
     path: post.permalink,
-    image: post.coverImage,
+    image: post.coverImage || undefined,
     type: "article",
     publishedTime: post.publishedAt,
     modifiedTime: post.updatedAt,
@@ -90,12 +92,13 @@ export function generatePostMetadata(post: Post): Metadata {
   });
 }
 
-export function generateProjectMetadata(project: Project): Metadata {
+export function generateProjectMetadata(project: Project | undefined): Metadata {
+  if (!project) return defaultMetadata;
   return createMetadata({
     title: project.title,
     description: project.summary,
     path: project.permalink,
-    image: project.coverImage,
+    image: project.coverImage || undefined,
     type: "article",
     publishedTime: project.startDate,
     modifiedTime: project.endDate,
