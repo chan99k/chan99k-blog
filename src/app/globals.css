@@ -202,10 +202,17 @@ figure[data-rehype-pretty-code-figure] pre {
   overflow-x: auto;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--color-code-bg);
   padding: 1rem;
   font-size: var(--font-size-code);
   line-height: var(--line-height-relaxed);
+}
+
+figure[data-rehype-pretty-code-figure] pre[data-theme="light"] {
+  background: #F8F9FC;
+}
+
+figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
+  background: var(--color-code-bg);
 }
 
 /* When title exists, remove top border radius from pre */
