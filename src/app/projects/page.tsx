@@ -20,25 +20,41 @@ export default function ProjectsPage() {
         >
           {"// projects"}
         </p>
-        <h1
-          className="text-section font-bold leading-tight tracking-heading text-[var(--text-primary)]"
-          style={{ fontFamily: "var(--font-heading)" }}
-        >
-          프로젝트
-        </h1>
+        <div className="flex items-baseline gap-3">
+          <h1
+            className="text-section font-bold leading-tight tracking-heading text-[var(--text-primary)]"
+            style={{ fontFamily: "var(--font-heading)" }}
+          >
+            프로젝트
+          </h1>
+          <span
+            className="text-body text-[var(--text-muted)]"
+            style={{ fontFamily: "var(--font-code)" }}
+          >
+            ({projects.length})
+          </span>
+        </div>
       </header>
 
       {projects.length === 0 ? (
-        <div className="py-16 text-center">
-          <p
-            className="text-body text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-body)" }}
-          >
-            아직 등록된 프로젝트가 없습니다.
-          </p>
+        <div className="py-24 text-center">
+          <div className="mx-auto max-w-md">
+            <div
+              className="mb-4 text-5xl text-[var(--text-muted)] opacity-40"
+              style={{ fontFamily: "var(--font-heading)" }}
+            >
+              ∅
+            </div>
+            <p
+              className="text-body text-[var(--text-muted)]"
+              style={{ fontFamily: "var(--font-body)" }}
+            >
+              아직 등록된 프로젝트가 없습니다.
+            </p>
+          </div>
         </div>
       ) : (
-        <div className="mt-12 grid gap-6">
+        <div className="mt-12 space-y-6">
           {projects.map((project) => (
             <ProjectCard key={project.slug} project={project} />
           ))}
