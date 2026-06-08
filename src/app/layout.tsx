@@ -5,6 +5,7 @@ import "@fontsource/pretendard/500.css";
 import "./globals.css";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
+import { ThemeProvider } from "@/components/ThemeProvider";
 
 /* --- JetBrains Mono: 헤딩, UI, 코드, 로고 --- */
 const jetbrainsMono = JetBrains_Mono({
@@ -37,11 +38,21 @@ export default function RootLayout({
     <html
       lang="ko"
       className={`${jetbrainsMono.variable} ${ibmPlexSansKR.variable}`}
+      suppressHydrationWarning
     >
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t==='system'||!t)&&matchMedia('(prefers-color-scheme:dark)').matches){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}})()`,
+          }}
+        />
+      </head>
       <body>
-        <Nav />
-        <main style={{ flex: 1 }}>{children}</main>
-        <Footer />
+        <ThemeProvider>
+          <Nav />
+          <main style={{ flex: 1 }}>{children}</main>
+          <Footer />
+        </ThemeProvider>
       </body>
     </html>
   );
