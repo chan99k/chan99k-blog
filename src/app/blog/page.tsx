@@ -1,34 +1,35 @@
 import type { Metadata } from "next";
+import {
+  getAllPosts,
+  getPostsByCategory,
+  CATEGORIES,
+  type Category,
+} from "@/lib/content";
 import { createMetadata } from "@/lib/metadata";
-import { getAllPosts } from "@/lib/content";
-import BlogList from "./BlogList";
+import BlogListClient from "@/components/BlogListClient";
 
 export const metadata: Metadata = createMetadata({
   title: "blog",
-  description: "Spring, Kotlin, 인프라, 알고리즘 등 백엔드 개발 관련 기술 블로그",
+  description: "Spring, Kotlin, Java, Infra, Algorithm, Retro 관련 기술 글",
   path: "/blog",
 });
 
 export default function BlogPage() {
   const allPosts = getAllPosts();
 
-  return (
-    <div className="mx-auto max-w-[var(--width-content)] px-6 py-12 md:px-12 md:py-16">
-      <header className="border-b border-[var(--border-subtle)] pb-10">
-        <p
-          className="code-label mb-4"
-        >
-          {"// blog"}
-        </p>
-        <h1
-          className="text-section font-bold leading-tight tracking-heading text-[var(--text-primary)]"
-          style={{ fontFamily: "var(--font-heading)" }}
-        >
-          기술 블로그
-        </h1>
-      </header>
+  const categoryCounts = CATEGORIES.reduce(
+    (acc, cat) => {
+      acc[cat] = getPostsByCategory(cat).length;
+      return acc;
+    },
+    {} as Record<Category, number>,
+  );
 
-      <BlogList posts={allPosts} />
-    </div>
+  return (
+    <BlogListClient
+      initialPosts={allPosts}
+      categoryCounts={categoryCounts}
+      totalCount={allPosts.length}
+    />
   );
 }
