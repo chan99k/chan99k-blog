@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>chan99k's — Logo Exploration</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400;1,700&family=IBM+Plex+Sans+KR:wght@300;400;500;600;700&family=Pretendard:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #F4F4F4;
+    color: #1E2231;
+    font-family: 'Pretendard', sans-serif;
+    padding: 48px 24px 80px;
+  }
+
+  .page-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+    text-align: center;
+    margin-bottom: 6px;
+  }
+
+  .page-sub {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 13px;
+    color: #6B7280;
+    text-align: center;
+    margin-bottom: 56px;
+  }
+
+  /* ── 그리드 ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    max-width: 920px;
+    margin: 0 auto;
+  }
+
+  .card {
+    background: #fff;
+    border: 1px solid #E5E7EB;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .card-preview {
+    padding: 56px 48px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 180px;
+    border-bottom: 1px solid #E5E7EB;
+  }
+
+  .card-preview.dark {
+    background: #171C2A;
+  }
+
+  .card-meta {
+    padding: 16px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+  }
+
+  .card-meta .label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #1B2B5E;
+    font-weight: 600;
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .card-meta .desc {
+    font-size: 12px;
+    color: #6B7280;
+    line-height: 1.5;
+    max-width: 280px;
+  }
+
+  /* ── 로고 변형들 ── */
+
+  /* A: 순수 JetBrains Mono, 단색 */
+  .logo-a {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 32px;
+    font-weight: 700;
+    color: #1B2B5E;
+    letter-spacing: -0.02em;
+  }
+
+  /* B: apostrophe 강조 */
+  .logo-b {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 32px;
+    font-weight: 700;
+    color: #1E2231;
+    letter-spacing: -0.02em;
+  }
+  .logo-b .apos {
+    color: #1B2B5E;
+    font-style: italic;
+  }
+
+  /* C: 소문자 + 얇은 굵기 혼합 */
+  .logo-c {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 28px;
+    font-weight: 300;
+    color: #1E2231;
+    letter-spacing: 0.01em;
+  }
+  .logo-c .bold {
+    font-weight: 700;
+  }
+  .logo-c .apos-s {
+    color: #1B2B5E;
+    font-weight: 400;
+  }
+
+  /* D: 다크 배경 버전, 크림 텍스트 */
+  .logo-d {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 32px;
+    font-weight: 700;
+    color: #F0EDE6;
+    letter-spacing: -0.02em;
+  }
+  .logo-d .apos {
+    color: #7B9FD4;
+    font-style: italic;
+  }
+
+  /* E: 언더라인 accent */
+  .logo-e {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 32px;
+    font-weight: 700;
+    color: #1E2231;
+    letter-spacing: -0.02em;
+    border-bottom: 3px solid #1B2B5E;
+    padding-bottom: 4px;
+  }
+
+  /* F: 이탤릭 혼합 + 소형 */
+  .logo-f {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px;
+    font-weight: 600;
+    color: #1E2231;
+    letter-spacing: 0em;
+    display: flex;
+    align-items: baseline;
+    gap: 0px;
+  }
+  .logo-f .main { font-size: 28px; font-weight: 700; }
+  .logo-f .apos-s {
+    font-size: 18px;
+    font-style: italic;
+    color: #1B2B5E;
+    font-weight: 400;
+  }
+
+  /* G: 네이비 pill 배지 스타일 */
+  .logo-g {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 26px;
+    font-weight: 700;
+    color: #F0EDE6;
+    letter-spacing: -0.01em;
+    background: #1B2B5E;
+    padding: 6px 18px 8px;
+    border-radius: 4px;
+  }
+  .logo-g .apos {
+    font-style: italic;
+    opacity: 0.7;
+  }
+
+  /* H: 서브타이틀 포함 */
+  .logo-h {
+    text-align: left;
+  }
+  .logo-h .main {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 28px;
+    font-weight: 700;
+    color: #1E2231;
+    letter-spacing: -0.02em;
+    display: block;
+  }
+  .logo-h .main .apos { color: #1B2B5E; font-style: italic; }
+  .logo-h .tagline {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: #9CA3AF;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-top: 4px;
+    display: block;
+  }
+
+  /* 컨텍스트 프리뷰 */
+  .context-section {
+    max-width: 920px;
+    margin: 32px auto 0;
+    background: #fff;
+    border: 1px solid #E5E7EB;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .context-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+    padding: 16px 24px;
+    border-bottom: 1px solid #E5E7EB;
+  }
+
+  .nav-preview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 32px;
+    border-bottom: 1px solid #E5E7EB;
+  }
+
+  .nav-links-p {
+    display: flex;
+    gap: 28px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: #6B7280;
+  }
+
+  .hero-preview {
+    padding: 56px 48px;
+    background: linear-gradient(160deg, #F4F4F4 0%, #EEF1F8 100%);
+  }
+
+  .hero-comment {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: #9CA3AF;
+    margin-bottom: 10px;
+  }
+
+  .hero-ko {
+    font-family: 'JetBrains Mono', monospace, 'IBM Plex Sans KR', sans-serif;
+    font-size: 56px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #1E2231;
+    letter-spacing: -0.03em;
+  }
+
+  .hero-ko .accent { color: #1B2B5E; }
+</style>
+</head>
+<body>
+
+<p class="page-title">// Logo Exploration</p>
+<p class="page-sub">chan99k's — 서버(Server)의 중의적 로고타입 탐색</p>
+
+<div class="grid">
+
+  <!-- A -->
+  <div class="card">
+    <div class="card-preview">
+      <span class="logo-a">chan99k's</span>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">A. Solid Navy</span>
+        <p class="desc">단색 네이비. 가장 단순하고 명확. 군더더기 없음.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="card">
+    <div class="card-preview">
+      <span class="logo-b">chan99k<span class="apos">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">B. Apostrophe Accent</span>
+        <p class="desc">'s 에 이탤릭+네이비 강조. 소유격이자 서버 선언을 시각적으로 분리.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- C -->
+  <div class="card">
+    <div class="card-preview">
+      <span class="logo-c"><span class="bold">chan99k</span><span class="apos-s">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">C. Weight Contrast</span>
+        <p class="desc">chan99k Bold + 's Regular. 굵기 대비로 리듬감.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- D -->
+  <div class="card">
+    <div class="card-preview dark">
+      <span class="logo-d">chan99k<span class="apos">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">D. Dark Mode</span>
+        <p class="desc">다크 배경 버전. 크림 텍스트 + 네이비 이탤릭 's.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- E -->
+  <div class="card">
+    <div class="card-preview">
+      <span class="logo-e">chan99k's</span>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">E. Underline</span>
+        <p class="desc">네이비 밑줄 accent. 식당 사인보드 느낌 강조.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- F -->
+  <div class="card">
+    <div class="card-preview">
+      <div class="logo-f">
+        <span class="main">chan99k</span><span class="apos-s">'s</span>
+      </div>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">F. Size + Italic Contrast</span>
+        <p class="desc">크기+굵기+이탤릭 3중 대비. 's가 작고 이탤릭하게 따라붙는 구조.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- G -->
+  <div class="card">
+    <div class="card-preview">
+      <span class="logo-g">chan99k<span class="apos">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">G. Badge / Pill</span>
+        <p class="desc">네이비 배경 배지. 파비콘/OG 이미지에서도 활용 가능.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- H -->
+  <div class="card">
+    <div class="card-preview">
+      <div class="logo-h">
+        <span class="main">chan99k<span class="apos">'s</span></span>
+        <span class="tagline">// backend · blog · server</span>
+      </div>
+    </div>
+    <div class="card-meta">
+      <div>
+        <span class="label">H. With Tagline</span>
+        <p class="desc">로고 아래 JetBrains Mono 코드 주석 형식 tagline. 중의성 직접 힌트.</p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Nav 컨텍스트 -->
+<div class="context-section">
+  <p class="context-title">// Nav 컨텍스트 — B안 적용 시</p>
+  <div class="nav-preview">
+    <span class="logo-b" style="font-size:18px;">chan99k<span class="apos">'s</span></span>
+    <div class="nav-links-p">
+      <span>blog</span><span>projects</span><span>about</span>
+    </div>
+  </div>
+  <div class="hero-preview">
+    <p class="hero-comment">// chan99k is a</p>
+    <div class="hero-ko">
+      백엔드 개발자,<br>
+      기록하는 사람,<br>
+      <span class="accent">&amp; 자꾸 파고드는 사람.</span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

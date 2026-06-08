@@ -1,0 +1,257 @@
+# ROADMAP.md — chan99k's Blog
+
+> Implementation roadmap with phase definitions, timeline, and session planning.
+> Based on PRD.md Wave parallelization and INFRA.md architecture.
+
+---
+
+## Phase Overview
+
+```
+Phase 1: Static Blog MVP          ████████████████░░░░  2026-06-08 ~ 06-22 (2 weeks)
+Phase 1.5: Content Authoring      ░░░░████████████████  After deployment
+Phase 2: Dynamic Features         ░░░░░░░░░░░░████████  After 5 posts published
+```
+
+| Phase | Scope | Entry Criteria | Exit Criteria |
+|-------|-------|---------------|---------------|
+| **1** | SSG blog + Cloudflare Pages | PRD/INFRA/ROADMAP finalized | blog.chan99k.dev live, sample posts rendering |
+| **1.5** | Content authoring (5+ posts, 1+ project) | Phase 1 deployed | 5 technical posts + 1 project showcase published |
+| **2** | AI interview, view counts, comments, analytics | Phase 1.5 complete | interview.chan99k.dev live |
+
+---
+
+## Phase 1 — Static Blog MVP
+
+### Constraints
+
+- **Duration**: 14 days (2026-06-08 ~ 2026-06-22)
+- **Daily capacity**: 2~3 hours (parallel with other projects)
+- **Total budget**: ~28~42 hours
+- **21 tasks across 6 Waves**
+
+### Session Plan
+
+> Each session = 1 Wave. ~2~3 hours per session.
+> Sub-agents handle parallelizable tasks within each Wave.
+
+```
+Week 1 (06-09 ~ 06-13)
+├── Session 1:  Wave 1 — Schema + Foundational Components
+├── Session 2:  Wave 2 — Build Validation + Content Helpers + Nav + Typography
+├── Session 3:  Wave 3 — Metadata + Layout Integration + MDX + About
+└── Buffer day
+
+Week 2 (06-16 ~ 06-20)
+├── Session 4:  Wave 4 — Dark Mode + Blog/Project Pages + SEO
+├── Session 5:  Wave 5 — Home Page + Project Detail + Deploy + 404
+├── Session 6:  Wave 6 — Final QA + Launch
+└── Buffer days (06-21 ~ 06-22)
+```
+
+### Wave Detail
+
+#### Wave 1 — Schema & Foundational Components
+**Estimated time**: 1~2 hours (4 parallel tasks)
+
+| Task | Description | Difficulty | Files |
+|------|------------|------------|-------|
+| T-0.1 | velite.config.ts categories + content migration | Easy | velite.config.ts, content/**/*.mdx |
+| T-2.1 | Logo component | Easy | src/components/Logo.tsx |
+| T-2.3 | Footer component | Easy | src/components/Footer.tsx |
+| T-3.1 | Typography scale → globals.css @theme | Easy | src/app/globals.css |
+
+**Blocker risk**: Low. All tasks touch independent files.
+
+---
+
+#### Wave 2 — Build Validation + Core Infrastructure
+**Estimated time**: 2~3 hours (4 parallel tasks)
+
+| Task | Description | Difficulty | Files |
+|------|------------|------------|-------|
+| T-0.2 | Build pipeline config (split build confirmed) | Easy | next.config.ts, package.json |
+| T-1.1 | Content helpers (published filter, types) | Easy | src/lib/content.ts |
+| T-2.2 | Nav component (mobile hamburger) | Medium | src/components/Nav.tsx |
+| T-3.2 | Color token verification | Easy | src/app/globals.css |
+
+**Blocker risk**: Low. T-0.2 split build approach confirmed — no exploration needed, just configuration.
+
+**Critical path**: T-0.2 sets the build command (`velite build && next build`) for all subsequent waves.
+
+---
+
+#### Wave 3 — Layout Assembly + MDX
+**Estimated time**: 2~3 hours (4 parallel tasks)
+
+| Task | Description | Difficulty | Files |
+|------|------------|------------|-------|
+| T-1.2 | Metadata utilities | Easy | src/lib/metadata.ts |
+| T-2.4 | layout.tsx Nav+Footer integration | Easy | src/app/layout.tsx |
+| T-4.3 | MDX components + mdx-components.tsx | Medium | src/components/mdx/*, mdx-components.tsx |
+| T-6.2 | /about page | Easy | src/app/about/page.tsx |
+
+**Blocker risk**: Low. Independent file ownership.
+
+---
+
+#### Wave 4 — Pages + Dark Mode
+**Estimated time**: 3~4 hours (5 parallel tasks, includes 2 Hard tasks)
+
+| Task | Description | Difficulty | Files |
+|------|------------|------------|-------|
+| T-3.3 | Dark mode toggle (hydration-safe) | **Hard** | ThemeToggle.tsx, globals.css, layout.tsx, Nav.tsx |
+| T-4.1 | /blog listing + PostCard | Medium | src/app/blog/page.tsx, PostCard.tsx |
+| T-4.2 | /blog/[slug] detail (Velite MDX render) | **Hard** | src/app/blog/[slug]/page.tsx |
+| T-5.1 | /projects listing + ProjectCard | Easy | src/app/projects/page.tsx, ProjectCard.tsx |
+| T-7.2 | SEO (robots.ts, sitemap.ts) | Easy | src/app/robots.ts, sitemap.ts |
+
+**Blocker risk**: Medium. T-3.3 modifies layout.tsx (shared file) but other tasks don't touch it. T-4.2 is the most complex single task (MDX rendering + TOC + prev/next).
+
+**Mitigation**: If Wave 4 exceeds session time, T-7.2 can slip to Wave 5.
+
+---
+
+#### Wave 5 — Home + Deploy
+**Estimated time**: 2~3 hours (4 parallel tasks)
+
+| Task | Description | Difficulty | Files |
+|------|------------|------------|-------|
+| T-5.2 | /projects/[slug] detail | Medium | src/app/projects/[slug]/page.tsx |
+| T-6.1 | Home page (featured posts/projects) | **Hard** | src/app/page.tsx |
+| T-7.1 | Cloudflare Pages deployment | Medium | Cloudflare dashboard, DNS |
+| T-7.3 | 404 page | Easy | src/app/not-found.tsx |
+
+**Blocker risk**: Medium. T-7.1 requires Cloudflare dashboard access. T-6.1 depends on PostCard and ProjectCard from Wave 4.
+
+---
+
+#### Wave 6 — QA & Launch
+**Estimated time**: 1~2 hours
+
+| Task | Description | Difficulty | Files |
+|------|------------|------------|-------|
+| T-7.4 | Final visual QA | Easy | No code changes (verification only) |
+
+**Checklist**:
+- [ ] Chrome / Safari / Firefox rendering
+- [ ] Mobile responsive (375px, 768px, 1024px)
+- [ ] Dark mode toggle persistence
+- [ ] All sample posts render with code highlighting
+- [ ] blog.chan99k.dev accessible
+- [ ] chan99k.dev redirects to blog.chan99k.dev
+- [ ] OG tags render in social preview
+- [ ] Lighthouse score > 90 (Performance, Accessibility)
+
+---
+
+### Critical Path
+
+```
+T-0.1 → T-0.2 → (build pipeline confirmed)
+                      |
+                      +→ T-1.1 → T-1.2 → T-4.2 (blog detail)
+                      |
+                      +→ T-7.1 (deployment)
+
+Longest chain: T-0.1 → T-0.2 → T-1.1 → T-1.2 → T-4.2 → T-7.4
+               Wave 1   Wave 2   Wave 2   Wave 3   Wave 4   Wave 6
+```
+
+T-0.2 build split is confirmed — no longer a blocking risk. The highest remaining risk is T-4.2 (MDX rendering complexity).
+
+### Risk Mitigation
+
+| Risk | Probability | Impact | Mitigation |
+|------|------------|--------|------------|
+| Turbopack + Velite incompatible | **Resolved** | N/A | Split build confirmed (`velite build && next build`). No longer a risk. |
+| Dark mode hydration issues | Medium | T-3.3 delayed | Use `suppressHydrationWarning` + inline script pattern |
+| MDX rendering edge cases | Medium | T-4.2 delayed | Limit Phase 1 to basic MDX (no exotic components) |
+| Cloudflare Pages build failure | Low | Deployment blocked | Local build verification before pushing |
+| Daily time < 2 hours | Medium | Timeline slips | Use buffer days, reduce Wave parallelism |
+
+---
+
+## Phase 1.5 — Content Authoring
+
+### Entry Criteria
+
+- blog.chan99k.dev live and rendering
+- At least 1 sample post visible
+
+### Scope
+
+- Author 5 technical posts + 1 project showcase
+- Post candidates (to be finalized):
+  - Giftify-related (spring category, 2~3 posts)
+  - Kotlin/JVM depth (kotlin or java category)
+  - Infrastructure experience (infra category)
+  - Project showcase: Giftify (content/projects/giftify.mdx update)
+
+### Timeline
+
+- No fixed deadline — content quality over speed
+- Estimated: 2~4 weeks after Phase 1 deployment
+- Phase 2 entry requires 5 posts + 1 project published
+
+---
+
+## Phase 2 — Dynamic Features
+
+### Entry Criteria
+
+- Phase 1.5 complete (5+ posts, 1+ project)
+- ADR-017 ~ ADR-020 decided
+
+### Scope (from PRD Section 10)
+
+| Feature | Subdomain | Priority |
+|---------|-----------|----------|
+| Giscus comments | blog.chan99k.dev | High (client-side, easy to add) |
+| View count system | blog.chan99k.dev | Medium (requires Workers + KV) |
+| AI mock interview | interview.chan99k.dev | Medium (requires DB + Claude API) |
+| Cmd+K search | blog.chan99k.dev | Low (needs content volume) |
+| GSAP landing animation | blog.chan99k.dev | Low (nice-to-have) |
+| GA4 analytics | blog.chan99k.dev | Low (add when traffic matters) |
+| Leitner Box | TBD | Low (usage viability uncertain) |
+
+### Architecture Decisions Required
+
+Before Phase 2 implementation:
+1. ADR-016: Cloudflare exit strategy
+2. ADR-017: Database hosting (GCP e2-micro vs Neon vs Supabase)
+3. ADR-018: Authentication strategy
+4. ADR-019: AI interview cost ceiling
+5. ADR-020: Image optimization pipeline
+
+### Timeline
+
+- Not scheduled — depends on hiring outcome and availability
+- Estimated: 4~8 weeks after Phase 1.5
+
+---
+
+## Session Handoff Protocol
+
+At the end of each session:
+
+1. Record completed Wave and any incomplete tasks
+2. Note blockers or decisions needed
+3. Update this ROADMAP with actual progress
+4. Next session starts from the next Wave
+
+### Progress Tracker
+
+| Wave | Target Session | Status | Notes |
+|------|---------------|--------|-------|
+| Wave 1 | Session 1 | Not started | |
+| Wave 2 | Session 2 | Not started | |
+| Wave 3 | Session 3 | Not started | |
+| Wave 4 | Session 4 | Not started | |
+| Wave 5 | Session 5 | Not started | |
+| Wave 6 | Session 6 | Not started | |
+
+---
+
+*Last updated: 2026-06-08*
+*Timeline: Phase 1 target 2026-06-22, Phase 1.5 post-deployment, Phase 2 after 5 posts*

@@ -1,0 +1,227 @@
+# WRITING.md — 콘텐츠 작성 가이드
+
+> chan99k's 블로그에 포스팅을 작성할 때 참조하는 문서.
+> Velite 스키마(velite.config.ts) 기준 — 스키마 변경 시 이 문서도 함께 갱신할 것.
+
+---
+
+## 디렉터리 구조
+
+```
+content/
+├── posts/
+│   ├── backend/        -- Spring, JVM, API 설계, 이벤트 드리븐
+│   ├── database/       -- PostgreSQL, Redis, pgvector, 인덱스
+│   ├── infrastructure/ -- Cloudflare, GCP, Docker, CI/CD
+│   ├── algorithm/      -- 자료구조, 알고리즘, 문제풀이
+│   ├── career/         -- 취준, 회고, 부캠, 면접 경험
+│   ├── retrospective/  -- 프로젝트 회고, 기술 부채 정리
+│   └── frontend/       -- Next.js, React, CSS (부수적)
+└── projects/
+    └── *.mdx           -- 프로젝트 쇼케이스 (Giftify, WashFit, bitz 등)
+```
+
+**파일명 규칙**: `kebab-case.mdx`
+파일명이 곧 URL slug가 된다. 한번 발행하면 변경하지 않는다.
+
+```
+-- 좋은 예
+spring-idempotency-design.mdx        → /blog/spring-idempotency-design
+pgvector-ivfflat-vs-hnsw.mdx         → /blog/pgvector-ivfflat-vs-hnsw
+
+-- 나쁜 예
+SpringIdempotency.mdx                 -- PascalCase 불가
+멱등성_설계.mdx                        -- 한글/언더스코어 불가
+```
+
+---
+
+## 포스팅 (posts) frontmatter
+
+```yaml
+---
+title: "제목을 여기에"          # 필수, max 100자, 따옴표로 감쌀 것
+summary: "한두 문장 요약"        # 필수, max 300자, 목록 페이지·SEO에 사용됨
+publishedAt: "2026-01-15"       # 필수, ISO 날짜 (YYYY-MM-DD)
+category: backend               # 필수, 아래 허용값 참조
+tags: [spring, redis]           # 필수, 1~10개, 소문자 kebab-case
+status: published               # 필수, published | draft (draft는 빌드에서 제외)
+
+# 선택
+updatedAt: "2026-02-01"         # 내용 수정 시 갱신
+featured: true                  # 메인 페이지 노출 여부 (기본 false)
+coverImage: /images/posts/xxx.png  # OG 이미지 등에 사용
+---
+```
+
+### category 허용값
+
+| 값 | 대상 |
+|----|------|
+| `backend` | Spring, JVM, API 설계, 이벤트 드리븐 |
+| `database` | PostgreSQL, Redis, pgvector |
+| `infrastructure` | Cloudflare, GCP, Docker, CI/CD |
+| `algorithm` | 자료구조, PS |
+| `career` | 취준, 부캠, 면접 |
+| `retrospective` | 프로젝트 회고 |
+| `frontend` | Next.js, React, CSS |
+
+category는 URL 계층에 영향을 주지 않는다 (파일 위치가 결정).
+필터/탐색 UI에서만 사용된다.
+
+### tags 규칙
+
+- 소문자 영문, 숫자, 하이픈만 허용: `spring-boot`, `redis`, `pgvector`
+- 기술명은 공식 표기를 소문자로: `postgresql` (not `PostgreSQL`)
+- 1~10개 사이, 핵심 키워드만
+
+```yaml
+-- 좋은 예
+tags: [spring, redis, idempotency, event-driven]
+
+-- 나쁜 예
+tags: [Spring Boot, Redis, 멱등성]   -- 대문자·한글 불가
+tags: []                              -- 최소 1개 필요
+```
+
+---
+
+## 프로젝트 (projects) frontmatter
+
+```yaml
+---
+title: "Giftify"                          # 필수
+summary: "한두 문장 프로젝트 설명"          # 필수, max 300자
+role: "팀 리더, 백엔드 개발"               # 필수
+techStack: [Spring Boot, Redis, PostgreSQL] # 필수
+startDate: "2025-09-01"                   # 필수
+status: completed                         # 필수: completed | in-progress | archived
+
+# 선택
+endDate: "2026-01-31"
+github: "https://github.com/..."
+demo: "https://..."
+featured: true                            # 랜딩 쇼케이스 노출 (기본 false)
+teamSize: 5
+highlights:                               # 쇼케이스 카드에 표시되는 핵심 성과
+  - "3계층 멱등성 설계로 결제 중복 처리 방지"
+  - "Spring Batch ETL — 37만건 → 2만건 필터링"
+coverImage: /images/projects/giftify.png
+---
+```
+
+`highlights`는 쇼케이스 카드에 bullet로 표시된다. 3~5개, 측정 수치 포함 권장.
+
+---
+
+## MDX 본문 작성 규칙
+
+### 헤딩 구조
+
+```markdown
+# 제목 (frontmatter title과 동일 — 본문에는 생략 가능)
+
+## 개요                    -- H2: 최상위 섹션
+### 세부 항목              -- H3: 하위 섹션
+#### 추가 분류             -- H4: 그 이하 (남용하지 않을 것)
+```
+
+H2가 TOC의 최상위 항목이 된다.
+
+### 코드 블록
+
+언어 명시 필수. rehype-pretty-code가 구문 강조를 처리한다.
+
+````markdown
+```kotlin
+// 코드 블록 예시
+fun main() {
+    println("Hello")
+}
+```
+
+```sql
+SELECT * FROM post_chunks
+ORDER BY embedding <=> '[...]'::vector
+LIMIT 5;
+```
+
+```bash
+# 터미널 명령
+npx velite build
+```
+````
+
+파일명 표시가 필요한 경우:
+
+````markdown
+```typescript title="src/lib/content.ts"
+export { posts } from '.velite'
+```
+````
+
+### 이미지
+
+```markdown
+![대체 텍스트](/images/posts/spring-idempotency/flow.png)
+```
+
+이미지는 `public/images/posts/{slug}/` 하위에 저장.
+대체 텍스트는 반드시 작성 (접근성 + AI 독해).
+
+### 콜아웃 (강조 블록)
+
+표준 blockquote로 작성. 향후 MDX 컴포넌트로 교체 예정.
+
+```markdown
+> **Note**: 여기에 중요한 내용
+
+> **Warning**: 주의할 내용
+```
+
+---
+
+## 발행 워크플로우
+
+```
+1. content/posts/{category}/{slug}.mdx 파일 생성
+2. frontmatter 작성 — status: draft 로 시작
+3. 본문 작성
+4. status: published 로 변경
+5. git commit → Cloudflare Pages 자동 빌드·배포
+```
+
+`status: draft` 상태의 파일은 프로덕션 빌드에서 제외된다.
+로컬에서 draft 미리보기가 필요한 경우 `npm run dev` — Velite watch 모드에서 draft도 포함.
+
+---
+
+## 자동 생성 필드 (frontmatter 작성 불필요)
+
+Velite가 빌드 시 자동으로 계산한다.
+
+| 필드 | 생성 방식 |
+|------|----------|
+| `slug` | 파일명에서 자동 추출 (확장자 제외) |
+| `toc` | 본문 헤딩(H2/H3) 파싱 |
+| `readingTime` | 단어 수 ÷ 200 (분) |
+| `wordCount` | 공백 기준 단어 수 |
+| `permalink` | `/blog/{slug}` |
+| `code` | MDX 컴파일 결과 |
+
+---
+
+## 빌드 검증
+
+```bash
+# 스키마 검증 + 빌드
+npx velite build
+
+# 오류 예시
+content/posts/backend/my-post.mdx
+ error Required  title        -- title 누락
+ error Invalid enum value     -- category 오타
+```
+
+빌드 오류가 있으면 `next build`도 실패한다.
+frontmatter 오타는 배포 전에 반드시 잡힌다.

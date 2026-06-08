@@ -39,3 +39,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Velite 빌드 출력물 (next build 시 자동 재생성)
+.velite

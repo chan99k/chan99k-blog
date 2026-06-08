@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>chan99k's — Logo Final</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,700;1,400&family=Pretendard:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #F4F4F4;
+    font-family: 'Pretendard', sans-serif;
+    padding: 48px 24px 80px;
+  }
+
+  .page-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+    text-align: center;
+    margin-bottom: 6px;
+  }
+
+  .page-sub {
+    font-size: 13px;
+    color: #6B7280;
+    text-align: center;
+    margin-bottom: 56px;
+  }
+
+  /* ── 공유 로고 컴포넌트 ── */
+  .logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    font-style: normal;
+    letter-spacing: -0.02em;
+    line-height: 1;
+  }
+
+  .logo .apos-s {
+    font-weight: 400;     /* Regular */
+    font-style: italic;   /* Italic */
+  }
+
+  /* 라이트 버전 */
+  .logo-light        { color: #1E2231; }
+  .logo-light .apos-s { color: #1B2B5E; }
+
+  /* 다크 버전 */
+  .logo-dark        { color: #F0EDE6; }
+  .logo-dark .apos-s { color: #7B9FD4; }  /* 밝아진 네이비 — 다크 위에서도 선명 */
+
+  /* ── 레이아웃 ── */
+  .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+    max-width: 860px;
+    margin: 0 auto 20px;
+  }
+
+  .card {
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #E5E7EB;
+  }
+
+  /* 프리뷰 배경 */
+  .bg-light { background: #F4F4F4; }
+  .bg-dark  { background: #171C2A; }
+  .bg-white { background: #FFFFFF; }
+  .bg-navy  { background: #1B2B5E; }
+
+  .preview {
+    padding: 40px 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom: 1px solid #E5E7EB;
+  }
+
+  .preview.dark-border { border-bottom-color: rgba(255,255,255,0.07); }
+
+  .card-meta {
+    background: #fff;
+    padding: 14px 20px;
+  }
+
+  .card-meta .label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #1B2B5E;
+    font-weight: 700;
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  .card-meta .desc {
+    font-size: 12px;
+    color: #6B7280;
+    line-height: 1.5;
+  }
+
+  /* ── 섹션 타이틀 ── */
+  .section-label {
+    max-width: 860px;
+    margin: 0 auto 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+  }
+
+  /* ── 크기별 시스템 ── */
+  .size-card {
+    max-width: 860px;
+    margin: 0 auto 20px;
+    border-radius: 8px;
+    border: 1px solid #E5E7EB;
+    overflow: hidden;
+  }
+
+  .size-row {
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    padding: 24px 32px;
+    border-bottom: 1px solid #E5E7EB;
+  }
+  .size-row:last-child { border-bottom: none; }
+
+  .size-row.dark-row {
+    background: #171C2A;
+    border-bottom-color: rgba(255,255,255,0.07);
+  }
+
+  .size-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: #9CA3AF;
+    min-width: 120px;
+    letter-spacing: 0.05em;
+  }
+
+  /* ── Nav 컨텍스트 ── */
+  .nav-card {
+    max-width: 860px;
+    margin: 0 auto 20px;
+    border-radius: 8px;
+    border: 1px solid #E5E7EB;
+    overflow: hidden;
+  }
+
+  .nav-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    border-bottom: 1px solid #E5E7EB;
+  }
+
+  .nav-bar.dark {
+    background: rgba(23,28,42,0.92);
+    border-bottom-color: rgba(255,255,255,0.07);
+  }
+
+  .nav-links {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: #6B7280;
+    display: flex;
+    gap: 24px;
+  }
+
+  .nav-links.light-links { color: #6B7280; }
+  .nav-links.dark-links  { color: rgba(240,237,230,0.5); }
+
+  /* ── Spec 표 ── */
+  .spec-table {
+    max-width: 860px;
+    margin: 0 auto;
+    background: #fff;
+    border-radius: 8px;
+    border: 1px solid #E5E7EB;
+    overflow: hidden;
+  }
+
+  .spec-table table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .spec-table th {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+    padding: 12px 20px;
+    text-align: left;
+    border-bottom: 1px solid #E5E7EB;
+    background: #FAFAF8;
+  }
+
+  .spec-table td {
+    padding: 12px 20px;
+    color: #374151;
+    border-bottom: 1px solid #F3F4F6;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+  }
+
+  .spec-table tr:last-child td { border-bottom: none; }
+
+  .swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 6px;
+    border: 1px solid rgba(0,0,0,0.1);
+  }
+</style>
+</head>
+<body>
+
+<p class="page-title">// Logo System — chan99k's</p>
+<p class="page-sub">라이트 / 다크 두 버전 · 공유 스타일: JetBrains Mono 700 + italic Regular 's'</p>
+
+<!-- 배경별 프리뷰 -->
+<p class="section-label">// 01. 배경별 프리뷰</p>
+<div class="row">
+  <div class="card">
+    <div class="preview bg-light">
+      <span class="logo logo-light" style="font-size:32px;">chan99k<span class="apos-s">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <span class="label">Light — on bg-base (#F4F4F4)</span>
+      <p class="desc">기본 배경. 메인 사용 컨텍스트.</p>
+    </div>
+  </div>
+  <div class="card">
+    <div class="preview bg-dark dark-border">
+      <span class="logo logo-dark" style="font-size:32px;">chan99k<span class="apos-s">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <span class="label">Dark — on bg-base (#171C2A)</span>
+      <p class="desc">다크 모드. 's' 색을 #7B9FD4로 밝혀 대비 유지.</p>
+    </div>
+  </div>
+  <div class="card">
+    <div class="preview bg-white">
+      <span class="logo logo-light" style="font-size:32px;">chan99k<span class="apos-s">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <span class="label">Light — on white surface</span>
+      <p class="desc">카드, 모달, Nav 위에서도 동일하게 작동.</p>
+    </div>
+  </div>
+  <div class="card">
+    <div class="preview bg-navy dark-border">
+      <span class="logo" style="font-size:32px; color:#F0EDE6;">chan99k<span class="apos-s" style="color:rgba(240,237,230,0.55); font-weight:400; font-style:italic;">'s</span></span>
+    </div>
+    <div class="card-meta">
+      <span class="label">On accent (#1B2B5E)</span>
+      <p class="desc">강조 배경 위. 's' 투명도로 처리, 폰트 동일 유지.</p>
+    </div>
+  </div>
+</div>
+
+<!-- 크기 시스템 -->
+<p class="section-label">// 02. 크기 시스템</p>
+<div class="size-card">
+  <div class="size-row" style="background:#fff;">
+    <span class="size-meta">nav / 18px</span>
+    <span class="logo logo-light" style="font-size:18px;">chan99k<span class="apos-s">'s</span></span>
+  </div>
+  <div class="size-row" style="background:#fff;">
+    <span class="size-meta">card / 24px</span>
+    <span class="logo logo-light" style="font-size:24px;">chan99k<span class="apos-s">'s</span></span>
+  </div>
+  <div class="size-row" style="background:#fff;">
+    <span class="size-meta">page title / 32px</span>
+    <span class="logo logo-light" style="font-size:32px;">chan99k<span class="apos-s">'s</span></span>
+  </div>
+  <div class="size-row dark-row">
+    <span class="size-meta" style="color:#6B7280;">nav / 18px</span>
+    <span class="logo logo-dark" style="font-size:18px;">chan99k<span class="apos-s">'s</span></span>
+  </div>
+  <div class="size-row dark-row">
+    <span class="size-meta" style="color:#6B7280;">card / 24px</span>
+    <span class="logo logo-dark" style="font-size:24px;">chan99k<span class="apos-s">'s</span></span>
+  </div>
+  <div class="size-row dark-row">
+    <span class="size-meta" style="color:#6B7280;">page title / 32px</span>
+    <span class="logo logo-dark" style="font-size:32px;">chan99k<span class="apos-s">'s</span></span>
+  </div>
+</div>
+
+<!-- Nav 컨텍스트 -->
+<p class="section-label">// 03. Nav 컨텍스트</p>
+<div class="nav-card">
+  <div class="nav-bar" style="background:#fff;">
+    <span class="logo logo-light" style="font-size:18px;">chan99k<span class="apos-s">'s</span></span>
+    <div class="nav-links light-links"><span>blog</span><span>projects</span><span>about</span></div>
+  </div>
+  <div class="nav-bar dark">
+    <span class="logo logo-dark" style="font-size:18px;">chan99k<span class="apos-s">'s</span></span>
+    <div class="nav-links dark-links"><span>blog</span><span>projects</span><span>about</span></div>
+  </div>
+</div>
+
+<!-- Spec 표 -->
+<p class="section-label">// 04. Logo Spec</p>
+<div class="spec-table">
+  <table>
+    <tr>
+      <th>속성</th>
+      <th>라이트 버전</th>
+      <th>다크 버전</th>
+    </tr>
+    <tr>
+      <td>폰트</td>
+      <td colspan="2">JetBrains Mono (공유)</td>
+    </tr>
+    <tr>
+      <td>굵기 — chan99k</td>
+      <td colspan="2">700 (Bold, 공유)</td>
+    </tr>
+    <tr>
+      <td>굵기 — 's</td>
+      <td colspan="2">400 Regular + Italic (공유)</td>
+    </tr>
+    <tr>
+      <td>color — chan99k</td>
+      <td><span class="swatch" style="background:#1E2231;"></span>#1E2231</td>
+      <td><span class="swatch" style="background:#F0EDE6;border-color:#ccc;"></span>#F0EDE6</td>
+    </tr>
+    <tr>
+      <td>color — 's</td>
+      <td><span class="swatch" style="background:#1B2B5E;"></span>#1B2B5E</td>
+      <td><span class="swatch" style="background:#7B9FD4;"></span>#7B9FD4</td>
+    </tr>
+    <tr>
+      <td>letter-spacing</td>
+      <td colspan="2">-0.02em (공유)</td>
+    </tr>
+    <tr>
+      <td>Nav 크기</td>
+      <td colspan="2">18px</td>
+    </tr>
+  </table>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Background Subtle Test</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,700;1,400&family=Pretendard:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Pretendard', sans-serif; }
+
+  .label-bar {
+    background: #1E2231;
+    color: rgba(255,255,255,0.5);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    padding: 10px 32px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  .bg-section {
+    padding: 44px 48px;
+    border-bottom: 1px solid rgba(27,43,94,0.06);
+    min-height: 260px;
+  }
+
+  /* ── 배경색 ── */
+  .bg-fff    { background: #FFFFFF; }  /* 순수 흰색 */
+  .bg-fdfeff { background: #FDFEFF; }  /* 0.3방울 */
+  .bg-fcfdff { background: #FCFDFF; }  /* 0.5방울 ← 추천 */
+  .bg-fbfcff { background: #FBFCFF; }  /* 0.7방울 */
+  .bg-fafbff { background: #FAFBFF; }  /* 기존 A (1방울) */
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+
+  .s-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+  }
+
+  .hex {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #1B2B5E;
+    background: rgba(27,43,94,0.07);
+    padding: 2px 10px;
+    border-radius: 3px;
+  }
+
+  .rec {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    background: #1B2B5E;
+    color: #fff;
+    padding: 2px 8px;
+    border-radius: 3px;
+  }
+
+  .prev {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: #9CA3AF;
+    border: 1px solid #E5E7EB;
+    padding: 2px 8px;
+    border-radius: 3px;
+  }
+
+  .content {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 56px;
+    align-items: start;
+    max-width: 720px;
+  }
+
+  .logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 19px;
+    font-weight: 700;
+    color: #1E2231;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .logo .s {
+    font-weight: 400;
+    font-style: italic;
+    color: #1B2B5E;
+  }
+
+  .hero {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: #1E2231;
+    letter-spacing: -0.03em;
+    margin-bottom: 20px;
+  }
+  .hero .accent { color: #1B2B5E; }
+
+  .card {
+    background: #fff;
+    border: 1px solid rgba(27,43,94,0.09);
+    border-radius: 6px;
+    padding: 14px 18px;
+    max-width: 400px;
+  }
+  .card-t {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: #1E2231;
+    margin-bottom: 4px;
+  }
+  .card-m {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: #9CA3AF;
+    letter-spacing: 0.04em;
+  }
+</style>
+</head>
+<body>
+
+<div class="label-bar">
+  <span>// 순수 흰색 → A(1방울) 사이 — 위에서 아래로 스크롤</span>
+  <span>카드는 항상 #FFFFFF</span>
+</div>
+
+<!-- 순수 흰색 -->
+<div class="bg-section bg-fff">
+  <div class="section-header">
+    <span class="s-label">// 참조</span>
+    <span class="hex">#FFFFFF</span>
+    <span class="s-label">순수 흰색</span>
+  </div>
+  <div class="content">
+    <div class="logo">chan99k<span class="s">'s</span></div>
+    <div>
+      <div class="hero">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 파고드는 사람.</span></div>
+      <div class="card">
+        <div class="card-t">Spring Modulith로 Modular Monolith 설계하기</div>
+        <div class="card-m">2026.02.27 · 12min · 1,204 views</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 0.3방울 -->
+<div class="bg-section bg-fdfeff">
+  <div class="section-header">
+    <span class="s-label">// 0.3방울</span>
+    <span class="hex">#FDFEFF</span>
+  </div>
+  <div class="content">
+    <div class="logo">chan99k<span class="s">'s</span></div>
+    <div>
+      <div class="hero">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 파고드는 사람.</span></div>
+      <div class="card">
+        <div class="card-t">Spring Modulith로 Modular Monolith 설계하기</div>
+        <div class="card-m">2026.02.27 · 12min · 1,204 views</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 0.5방울 ← 추천 -->
+<div class="bg-section bg-fcfdff">
+  <div class="section-header">
+    <span class="s-label">// 0.5방울</span>
+    <span class="hex">#FCFDFF</span>
+    <span class="rec">추천</span>
+  </div>
+  <div class="content">
+    <div class="logo">chan99k<span class="s">'s</span></div>
+    <div>
+      <div class="hero">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 파고드는 사람.</span></div>
+      <div class="card">
+        <div class="card-t">Spring Modulith로 Modular Monolith 설계하기</div>
+        <div class="card-m">2026.02.27 · 12min · 1,204 views</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 0.7방울 -->
+<div class="bg-section bg-fbfcff">
+  <div class="section-header">
+    <span class="s-label">// 0.7방울</span>
+    <span class="hex">#FBFCFF</span>
+  </div>
+  <div class="content">
+    <div class="logo">chan99k<span class="s">'s</span></div>
+    <div>
+      <div class="hero">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 파고드는 사람.</span></div>
+      <div class="card">
+        <div class="card-t">Spring Modulith로 Modular Monolith 설계하기</div>
+        <div class="card-m">2026.02.27 · 12min · 1,204 views</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 기존 A 1방울 -->
+<div class="bg-section bg-fafbff">
+  <div class="section-header">
+    <span class="s-label">// 1방울 (기존 A)</span>
+    <span class="hex">#FAFBFF</span>
+    <span class="prev">이전 비교본</span>
+  </div>
+  <div class="content">
+    <div class="logo">chan99k<span class="s">'s</span></div>
+    <div>
+      <div class="hero">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 파고드는 사람.</span></div>
+      <div class="card">
+        <div class="card-t">Spring Modulith로 Modular Monolith 설계하기</div>
+        <div class="card-m">2026.02.27 · 12min · 1,204 views</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

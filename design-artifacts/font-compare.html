@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Font Comparison</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=JetBrains+Mono:wght@400;600;700&family=Playfair+Display:wght@400;600;700&family=Noto+Serif+KR:wght@400;600;700&family=Pretendard:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #F4F4F4;
+    color: #1E2231;
+    font-family: 'Pretendard', sans-serif;
+    padding: 40px 24px;
+  }
+
+  .page-title {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #6B7280;
+    margin-bottom: 40px;
+    text-align: center;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 48px;
+    flex-wrap: wrap;
+  }
+
+  .tab {
+    padding: 8px 20px;
+    border: 1px solid #D1D5DB;
+    background: transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    font-family: 'Pretendard', sans-serif;
+    color: #6B7280;
+    transition: all 0.2s;
+  }
+
+  .tab.active {
+    background: #1B2B5E;
+    color: #F4F4F4;
+    border-color: #1B2B5E;
+  }
+
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* ── 공통 레이아웃 ── */
+  .preview-wrap {
+    max-width: 840px;
+    margin: 0 auto;
+    background: #FFFFFF;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #E5E7EB;
+  }
+
+  .preview-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    border-bottom: 1px solid #E5E7EB;
+    background: rgba(255,255,255,0.85);
+  }
+
+  .nav-logo {
+    font-size: 15px;
+    font-weight: 700;
+    color: #1B2B5E;
+    letter-spacing: -0.02em;
+  }
+
+  .nav-links {
+    display: flex;
+    gap: 28px;
+    font-size: 13px;
+    color: #6B7280;
+  }
+
+  /* ── A: DM Serif Display ── */
+  .dm .landing-hero {
+    padding: 80px 64px 60px;
+    background: linear-gradient(160deg, #F4F4F4 0%, #EEF1F8 100%);
+  }
+
+  .dm .hero-display {
+    font-family: 'DM Serif Display', serif;
+    font-size: 72px;
+    line-height: 1.05;
+    color: #1E2231;
+    letter-spacing: -0.02em;
+    margin-bottom: 32px;
+  }
+
+  .dm .hero-display em {
+    font-style: italic;
+    color: #1B2B5E;
+  }
+
+  .dm .blog-section {
+    padding: 48px 64px;
+    border-top: 1px solid #E5E7EB;
+  }
+
+  .dm .post-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 36px;
+    line-height: 1.2;
+    color: #1E2231;
+    margin-bottom: 12px;
+  }
+
+  .dm .post-meta {
+    font-size: 13px;
+    color: #9CA3AF;
+    margin-bottom: 20px;
+    font-family: 'Pretendard', sans-serif;
+  }
+
+  .dm .post-body {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 16px;
+    line-height: 1.8;
+    color: #374151;
+    max-width: 600px;
+  }
+
+  .dm .code-block {
+    background: #1E2231;
+    color: #A5B4C8;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    padding: 20px 24px;
+    border-radius: 6px;
+    margin: 20px 0;
+    line-height: 1.7;
+  }
+
+  .dm .code-block .keyword { color: #7DD3FC; }
+  .dm .code-block .string  { color: #86EFAC; }
+  .dm .code-block .comment { color: #6B7280; }
+
+  /* ── B: JetBrains Mono ── */
+  .jb .landing-hero {
+    padding: 80px 64px 60px;
+    background: linear-gradient(160deg, #F4F4F4 0%, #EEF1F8 100%);
+  }
+
+  .jb .hero-display {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 56px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #1E2231;
+    letter-spacing: -0.03em;
+    margin-bottom: 32px;
+  }
+
+  .jb .hero-display .accent {
+    color: #1B2B5E;
+  }
+
+  .jb .hero-display .dim {
+    color: #9CA3AF;
+    font-weight: 400;
+  }
+
+  .jb .blog-section {
+    padding: 48px 64px;
+    border-top: 1px solid #E5E7EB;
+  }
+
+  .jb .post-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #1E2231;
+    margin-bottom: 12px;
+    letter-spacing: -0.02em;
+  }
+
+  .jb .post-meta {
+    font-size: 13px;
+    color: #9CA3AF;
+    margin-bottom: 20px;
+    font-family: 'JetBrains Mono', monospace;
+  }
+
+  .jb .post-body {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 16px;
+    line-height: 1.8;
+    color: #374151;
+    max-width: 600px;
+  }
+
+  .jb .code-block {
+    background: #1E2231;
+    color: #A5B4C8;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    padding: 20px 24px;
+    border-radius: 6px;
+    margin: 20px 0;
+    line-height: 1.7;
+  }
+
+  .jb .code-block .keyword { color: #7DD3FC; }
+  .jb .code-block .string  { color: #86EFAC; }
+  .jb .code-block .comment { color: #6B7280; }
+
+  /* ── C: Playfair Display ── */
+  .pf .landing-hero {
+    padding: 80px 64px 60px;
+    background: linear-gradient(160deg, #F4F4F4 0%, #EEF1F8 100%);
+  }
+
+  .pf .hero-display {
+    font-family: 'Playfair Display', serif;
+    font-size: 72px;
+    line-height: 1.05;
+    color: #1E2231;
+    letter-spacing: -0.01em;
+    margin-bottom: 32px;
+  }
+
+  .pf .hero-display em {
+    font-style: italic;
+    color: #1B2B5E;
+  }
+
+  .pf .blog-section {
+    padding: 48px 64px;
+    border-top: 1px solid #E5E7EB;
+  }
+
+  .pf .post-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 36px;
+    line-height: 1.2;
+    color: #1E2231;
+    margin-bottom: 12px;
+  }
+
+  .pf .post-meta {
+    font-size: 13px;
+    color: #9CA3AF;
+    margin-bottom: 20px;
+    font-family: 'Pretendard', sans-serif;
+  }
+
+  .pf .post-body {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 16px;
+    line-height: 1.8;
+    color: #374151;
+    max-width: 600px;
+  }
+
+  .pf .code-block {
+    background: #1E2231;
+    color: #A5B4C8;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    padding: 20px 24px;
+    border-radius: 6px;
+    margin: 20px 0;
+    line-height: 1.7;
+  }
+
+  .pf .code-block .keyword { color: #7DD3FC; }
+  .pf .code-block .string  { color: #86EFAC; }
+  .pf .code-block .comment { color: #6B7280; }
+
+  /* ── 공통 ── */
+  .tag {
+    display: inline-block;
+    font-family: 'Pretendard', sans-serif;
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 3px;
+    background: rgba(27,43,94,0.08);
+    color: #1B2B5E;
+    margin-right: 6px;
+    margin-bottom: 16px;
+  }
+
+  .font-label {
+    text-align: center;
+    font-family: 'Pretendard', sans-serif;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #9CA3AF;
+    margin-top: 16px;
+  }
+
+  .verdict {
+    max-width: 840px;
+    margin: 32px auto 0;
+    padding: 24px 32px;
+    background: #fff;
+    border-radius: 8px;
+    border: 1px solid #E5E7EB;
+  }
+
+  .verdict h3 {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #6B7280;
+    margin-bottom: 12px;
+  }
+
+  .verdict p {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 14px;
+    line-height: 1.7;
+    color: #374151;
+  }
+
+  .verdict-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+  }
+
+  .verdict-card {
+    padding: 16px;
+    border-radius: 6px;
+    background: #F9FAFB;
+    border: 1px solid #E5E7EB;
+  }
+
+  .verdict-card .label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    color: #1B2B5E;
+  }
+
+  .verdict-card p {
+    font-size: 13px;
+    color: #6B7280;
+  }
+</style>
+</head>
+<body>
+
+<p class="page-title">Font Comparison — chan99k Blog</p>
+
+<div class="tabs">
+  <button class="tab active" onclick="show('a')">A. DM Serif Display</button>
+  <button class="tab" onclick="show('b')">B. JetBrains Mono</button>
+  <button class="tab" onclick="show('c')">C. Playfair Display</button>
+</div>
+
+<!-- A: DM Serif Display -->
+<div class="section active" id="sec-a">
+  <div class="preview-wrap dm">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <div class="hero-display">
+        김찬규는<br>
+        백엔드 개발자,<br>
+        기록하는 사람,<br>
+        &amp; <em>자꾸 파고드는</em> 사람.
+      </div>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12분 읽기 · 조회 1,204</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+        <span class="tag">#Kotlin</span>
+      </div>
+      <p class="post-body">
+        MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.
+        처음에는 당연히 MSA를 고려했는데, 팀 규모와 서비스 초기 단계를 감안했을 때 오버엔지니어링이라는 판단이 들었습니다.
+      </p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> <span>onOrderCompleted</span>(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">Heading: DM Serif Display · Body: Pretendard · Code: JetBrains Mono</p>
+</div>
+
+<!-- B: JetBrains Mono -->
+<div class="section" id="sec-b">
+  <div class="preview-wrap jb">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <div class="hero-display">
+        <span class="dim">// 김찬규는</span><br>
+        <span class="accent">백엔드 개발자,</span><br>
+        기록하는 사람,<br>
+        <span class="dim">&amp;</span> 자꾸 파고드는 사람.
+      </div>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12min · views 1,204</p>
+      <div class="post-title">Spring Modulith로 Modular<br>Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+        <span class="tag">#Kotlin</span>
+      </div>
+      <p class="post-body">
+        MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.
+        처음에는 당연히 MSA를 고려했는데, 팀 규모와 서비스 초기 단계를 감안했을 때 오버엔지니어링이라는 판단이 들었습니다.
+      </p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> <span>onOrderCompleted</span>(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">Heading: JetBrains Mono · Body: Pretendard · Code: JetBrains Mono</p>
+</div>
+
+<!-- C: Playfair Display -->
+<div class="section" id="sec-c">
+  <div class="preview-wrap pf">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <div class="hero-display">
+        김찬규는<br>
+        백엔드 개발자,<br>
+        기록하는 사람,<br>
+        &amp; <em>자꾸 파고드는</em> 사람.
+      </div>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12분 읽기 · 조회 1,204</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+        <span class="tag">#Kotlin</span>
+      </div>
+      <p class="post-body">
+        MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.
+        처음에는 당연히 MSA를 고려했는데, 팀 규모와 서비스 초기 단계를 감안했을 때 오버엔지니어링이라는 판단이 들었습니다.
+      </p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> <span>onOrderCompleted</span>(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">Heading: Playfair Display · Body: Pretendard · Code: JetBrains Mono</p>
+</div>
+
+<!-- 비교 요약 -->
+<div class="verdict">
+  <h3>비교 요약</h3>
+  <div class="verdict-row">
+    <div class="verdict-card">
+      <div class="label">A. DM Serif Display</div>
+      <p>현대적이고 얇은 세리프. 에디토리얼 품격. 이탤릭이 자연스러워 랜딩 강조에 유리. 한국어 헤딩은 Noto Serif KR 병용 필요.</p>
+    </div>
+    <div class="verdict-card">
+      <div class="label">B. JetBrains Mono</div>
+      <p>"나는 개발자입니다"를 폰트 자체로 선언. 코드와 헤딩이 같은 폰트로 통일감. 다만 한국어 헤딩에서 가독성 저하 가능성.</p>
+    </div>
+    <div class="verdict-card">
+      <div class="label">C. Playfair Display</div>
+      <p>클래식 세리프. 고전적 품격이 강함. DM Serif보다 획이 굵어 무게감 있음. 레거시 느낌이 날 수 있음.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+function show(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('sec-' + id).classList.add('active');
+  event.target.classList.add('active');
+}
+</script>
+</body>
+</html>

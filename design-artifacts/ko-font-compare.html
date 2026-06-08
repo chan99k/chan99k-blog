@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Korean Font Pairing — JetBrains Mono</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Nanum+Square+Neo:wght@400;700;800&family=Pretendard:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;700&family=Gothic+A1:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #F4F4F4;
+    color: #1E2231;
+    font-family: 'Pretendard', sans-serif;
+    padding: 40px 24px 80px;
+  }
+
+  .page-title {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #6B7280;
+    margin-bottom: 8px;
+    text-align: center;
+  }
+
+  .page-sub {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 13px;
+    color: #9CA3AF;
+    text-align: center;
+    margin-bottom: 40px;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    margin-bottom: 48px;
+    flex-wrap: wrap;
+  }
+
+  .tab {
+    padding: 8px 20px;
+    border: 1px solid #D1D5DB;
+    background: transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 13px;
+    font-family: 'Pretendard', sans-serif;
+    color: #6B7280;
+    transition: all 0.2s;
+  }
+
+  .tab.active {
+    background: #1B2B5E;
+    color: #F4F4F4;
+    border-color: #1B2B5E;
+  }
+
+  .section { display: none; }
+  .section.active { display: block; }
+
+  .preview-wrap {
+    max-width: 840px;
+    margin: 0 auto;
+    background: #FFFFFF;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid #E5E7EB;
+  }
+
+  .preview-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 32px;
+    border-bottom: 1px solid #E5E7EB;
+  }
+
+  .nav-logo {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 15px;
+    font-weight: 700;
+    color: #1B2B5E;
+  }
+
+  .nav-links {
+    display: flex;
+    gap: 28px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: #6B7280;
+  }
+
+  /* 랜딩 히어로 */
+  .landing-hero {
+    padding: 72px 64px 56px;
+    background: linear-gradient(160deg, #F4F4F4 0%, #EEF1F8 100%);
+  }
+
+  .hero-en {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px;
+    color: #9CA3AF;
+    letter-spacing: 0.04em;
+    margin-bottom: 8px;
+  }
+
+  .hero-ko {
+    font-size: 64px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #1E2231;
+    margin-bottom: 12px;
+  }
+
+  .hero-ko .accent { color: #1B2B5E; }
+
+  .hero-en-sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 15px;
+    color: #6B7280;
+    margin-top: 16px;
+  }
+
+  /* 블로그 포스팅 */
+  .blog-section {
+    padding: 48px 64px;
+    border-top: 1px solid #E5E7EB;
+  }
+
+  .post-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    color: #9CA3AF;
+    margin-bottom: 14px;
+    letter-spacing: 0.02em;
+  }
+
+  .post-title {
+    font-size: 34px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: #1E2231;
+    margin-bottom: 16px;
+  }
+
+  .post-body {
+    font-family: 'Pretendard', sans-serif;
+    font-size: 16px;
+    line-height: 1.8;
+    color: #374151;
+    max-width: 580px;
+    margin-bottom: 20px;
+  }
+
+  .tag {
+    display: inline-block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 3px;
+    background: rgba(27,43,94,0.07);
+    color: #1B2B5E;
+    margin-right: 6px;
+    margin-bottom: 16px;
+  }
+
+  .code-block {
+    background: #1E2231;
+    color: #A5B4C8;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    padding: 20px 24px;
+    border-radius: 6px;
+    line-height: 1.7;
+  }
+  .code-block .keyword { color: #7DD3FC; }
+  .code-block .string  { color: #86EFAC; }
+  .code-block .comment { color: #6B7280; }
+
+  .font-label {
+    text-align: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: #9CA3AF;
+    margin-top: 16px;
+  }
+
+  /* 폰트별 클래스 */
+  .ibm      .hero-ko, .ibm      .post-title { font-family: 'IBM Plex Sans KR', sans-serif; }
+  .nanum    .hero-ko, .nanum    .post-title { font-family: 'Nanum Square Neo', sans-serif; }
+  .pretend  .hero-ko, .pretend  .post-title { font-family: 'Pretendard', sans-serif; }
+  .noto     .hero-ko, .noto     .post-title { font-family: 'Noto Sans KR', sans-serif; }
+  .gothic   .hero-ko, .gothic   .post-title { font-family: 'Gothic A1', sans-serif; }
+
+  /* 하단 비교표 */
+  .verdict {
+    max-width: 840px;
+    margin: 32px auto 0;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 12px;
+  }
+
+  .verdict-card {
+    background: #fff;
+    border: 1px solid #E5E7EB;
+    border-radius: 6px;
+    padding: 16px;
+  }
+
+  .verdict-card .v-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #1B2B5E;
+    font-weight: 600;
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  .verdict-card .v-score {
+    font-size: 20px;
+    font-weight: 700;
+    color: #1E2231;
+    margin-bottom: 6px;
+  }
+
+  .verdict-card p {
+    font-size: 12px;
+    line-height: 1.6;
+    color: #6B7280;
+  }
+
+  .star { color: #1B2B5E; }
+</style>
+</head>
+<body>
+
+<p class="page-title">// Korean Font Pairing Test</p>
+<p class="page-sub">영문 헤딩: JetBrains Mono 고정 · 한국어 헤딩 후보 비교</p>
+
+<div class="tabs">
+  <button class="tab active" onclick="show('a')">A. IBM Plex Sans KR</button>
+  <button class="tab" onclick="show('b')">B. Nanum Square Neo</button>
+  <button class="tab" onclick="show('c')">C. Pretendard</button>
+  <button class="tab" onclick="show('d')">D. Noto Sans KR</button>
+  <button class="tab" onclick="show('e')">E. Gothic A1</button>
+</div>
+
+<!-- A: IBM Plex Sans KR -->
+<div class="section active" id="sec-a">
+  <div class="preview-wrap ibm">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <p class="hero-en">// chan99k is a</p>
+      <div class="hero-ko">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 자꾸 파고드는 사람.</span></div>
+      <p class="hero-en-sub">Spring · Kotlin · Giftify · WashFit</p>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12min · 1,204 views</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+      </div>
+      <p class="post-body">MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.</p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> onOrderCompleted(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">KO heading: IBM Plex Sans KR · EN heading: JetBrains Mono · Body: Pretendard</p>
+</div>
+
+<!-- B: Nanum Square Neo -->
+<div class="section" id="sec-b">
+  <div class="preview-wrap nanum">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <p class="hero-en">// chan99k is a</p>
+      <div class="hero-ko">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 자꾸 파고드는 사람.</span></div>
+      <p class="hero-en-sub">Spring · Kotlin · Giftify · WashFit</p>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12min · 1,204 views</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+      </div>
+      <p class="post-body">MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.</p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> onOrderCompleted(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">KO heading: Nanum Square Neo · EN heading: JetBrains Mono · Body: Pretendard</p>
+</div>
+
+<!-- C: Pretendard -->
+<div class="section" id="sec-c">
+  <div class="preview-wrap pretend">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <p class="hero-en">// chan99k is a</p>
+      <div class="hero-ko">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 자꾸 파고드는 사람.</span></div>
+      <p class="hero-en-sub">Spring · Kotlin · Giftify · WashFit</p>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12min · 1,204 views</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+      </div>
+      <p class="post-body">MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.</p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> onOrderCompleted(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">KO heading: Pretendard · EN heading: JetBrains Mono · Body: Pretendard</p>
+</div>
+
+<!-- D: Noto Sans KR -->
+<div class="section" id="sec-d">
+  <div class="preview-wrap noto">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <p class="hero-en">// chan99k is a</p>
+      <div class="hero-ko">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 자꾸 파고드는 사람.</span></div>
+      <p class="hero-en-sub">Spring · Kotlin · Giftify · WashFit</p>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12min · 1,204 views</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+      </div>
+      <p class="post-body">MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.</p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> onOrderCompleted(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">KO heading: Noto Sans KR · EN heading: JetBrains Mono · Body: Pretendard</p>
+</div>
+
+<!-- E: Gothic A1 -->
+<div class="section" id="sec-e">
+  <div class="preview-wrap gothic">
+    <div class="preview-nav">
+      <span class="nav-logo">ck.</span>
+      <div class="nav-links"><span>blog</span><span>projects</span><span>about</span></div>
+    </div>
+    <div class="landing-hero">
+      <p class="hero-en">// chan99k is a</p>
+      <div class="hero-ko">백엔드 개발자,<br>기록하는 사람,<br><span class="accent">&amp; 자꾸 파고드는 사람.</span></div>
+      <p class="hero-en-sub">Spring · Kotlin · Giftify · WashFit</p>
+    </div>
+    <div class="blog-section">
+      <p class="post-meta">2026.02.27 · 12min · 1,204 views</p>
+      <div class="post-title">Spring Modulith로 Modular Monolith 설계하기</div>
+      <div>
+        <span class="tag">#Spring-Modulith</span>
+        <span class="tag">#Architecture</span>
+      </div>
+      <p class="post-body">MSA 대비 운영 복잡도를 낮추면서 모듈 경계를 학습하고, 미래 분리 가능성을 확보하는 방향으로 선택했습니다.</p>
+      <div class="code-block">
+<span class="comment">// 모듈 간 이벤트 통신</span>
+<span class="keyword">@ApplicationModuleListener</span>
+<span class="keyword">fun</span> onOrderCompleted(event: OrderCompletedEvent) {
+    notificationService.send(event.userId, <span class="string">"주문이 완료되었습니다."</span>)
+}
+      </div>
+    </div>
+  </div>
+  <p class="font-label">KO heading: Gothic A1 · EN heading: JetBrains Mono · Body: Pretendard</p>
+</div>
+
+<!-- 비교표 -->
+<div class="verdict">
+  <div class="verdict-card">
+    <span class="v-label">A. IBM Plex Sans KR</span>
+    <div class="v-score">★★★★★</div>
+    <p>IBM에서 만든 기술 브랜드 폰트. JetBrains Mono와 철학이 가장 비슷함. 기하학적, 깔끔, 개발자 감성 일치.</p>
+  </div>
+  <div class="verdict-card">
+    <span class="v-label">B. Nanum Square Neo</span>
+    <div class="v-score">★★★☆☆</div>
+    <p>각진 획이 Mono와 어울리나 한국 느낌이 강함. 폰트 무게가 무거워 JetBrains와 온도 차이 있음.</p>
+  </div>
+  <div class="verdict-card">
+    <span class="v-label">C. Pretendard</span>
+    <div class="v-score">★★★★☆</div>
+    <p>이미 검증된 레거시 폰트. 헤딩·본문 동일 폰트라 시스템 단순. 다만 개성이 A보다 약함.</p>
+  </div>
+  <div class="verdict-card">
+    <span class="v-label">D. Noto Sans KR</span>
+    <div class="v-score">★★★☆☆</div>
+    <p>무난하고 안정적. 그러나 너무 중립적이라 JetBrains Mono의 개성을 희석시킴.</p>
+  </div>
+  <div class="verdict-card">
+    <span class="v-label">E. Gothic A1</span>
+    <div class="v-score">★★★☆☆</div>
+    <p>900 굵기에서 임팩트 있음. 하지만 기술 블로그보다 브랜딩/광고 느낌에 가까움.</p>
+  </div>
+</div>
+
+<script>
+function show(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('sec-' + id).classList.add('active');
+  event.target.classList.add('active');
+}
+</script>
+</body>
+</html>
