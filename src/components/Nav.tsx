@@ -62,7 +62,7 @@ export default function Nav() {
   const navLinks = [
     { href: "/blog", label: "blog" },
     { href: "/projects", label: "projects" },
-    { href: "/about", label: "about" },
+    { href: "/about-me", label: "about-me" },
   ];
 
   const isActive = (href: string) => {

@@ -108,13 +108,6 @@ export default function HomePage() {
           </div>
         </div>
 
-        <Link
-          href="/about"
-          className="inline-block rounded-sm border border-[var(--border)] px-6 py-2.5 text-nav text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-          style={{ fontFamily: "var(--font-heading)" }}
-        >
-          more about me
-        </Link>
       </section>
 
       {/* Recent Posts */}

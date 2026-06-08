@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { createMetadata } from "@/lib/metadata";
 
 export const metadata: Metadata = createMetadata({
-  title: "about",
+  title: "about-me",
   description:
     "Spring과 Kotlin을 중심으로 신뢰성 있는 백엔드 시스템을 설계하고 기록하는 개발자 chan99k 소개",
-  path: "/about",
+  path: "/about-me",
 });
 
 const STACK_GROUPS = [
