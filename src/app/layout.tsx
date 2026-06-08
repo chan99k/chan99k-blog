@@ -27,6 +27,11 @@ const ibmPlexSansKR = IBM_Plex_Sans_KR({
 export const metadata: Metadata = {
   title: "chan99k's",
   description: "백엔드 개발자 chan99k의 기술 블로그",
+  alternates: {
+    types: {
+      "application/rss+xml": [{ url: "/feed.xml", title: "chan99k's RSS Feed" }],
+    },
+  },
 };
 
 export default function RootLayout({
