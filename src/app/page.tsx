@@ -31,7 +31,7 @@ export default function HomePage() {
   return (
     <div className="mx-auto max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)] md:py-16">
       {/* Hero */}
-      <section className="border-b border-[var(--border-subtle)] pb-16">
+      <section className="animate-fade-in border-b border-[var(--border-subtle)] pb-16">
         <h1
           className="mb-4 text-hero font-bold leading-tight tracking-heading text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
@@ -45,7 +45,7 @@ export default function HomePage() {
           백엔드 개발자
         </p>
         <p
-          className="text-body italic leading-relaxed text-[var(--text-muted)]"
+          className="text-body italic leading-relaxed text-[var(--text-secondary)]"
           style={{ fontFamily: "var(--font-body)" }}
         >
           망상을 상상으로, 상상을 다시 현상으로
@@ -53,7 +53,7 @@ export default function HomePage() {
       </section>
 
       {/* About Blurb */}
-      <section className="border-b border-[var(--border-subtle)] py-16">
+      <section className="animate-fade-in animate-delay-1 border-b border-[var(--border-subtle)] py-16">
         <div className="mb-8 max-w-[600px] space-y-6">
           <div>
             <p
@@ -124,7 +124,7 @@ export default function HomePage() {
 
       {/* Recent Posts */}
       {displayPosts.length > 0 && (
-        <section className="border-b border-[var(--border-subtle)] py-16">
+        <section className="animate-fade-in animate-delay-2 border-b border-[var(--border-subtle)] py-16">
           <header className="mb-8">
             <p
               className="mb-3 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
@@ -159,7 +159,7 @@ export default function HomePage() {
 
       {/* Featured Projects */}
       {displayProjects.length > 0 && (
-        <section className="py-16">
+        <section className="animate-fade-in animate-delay-3 py-16">
           <header className="mb-8">
             <p
               className="mb-3 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
