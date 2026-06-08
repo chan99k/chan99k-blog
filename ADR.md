@@ -953,6 +953,62 @@ Next.js 16 output: 'export'에서 sitemap.ts, robots.ts, Route Handler 모두 `e
 
 ---
 
+## ADR-024. Cloudflare Pages 빌드 설정 — Static HTML Export + Velite 2단계 빌드
+
+**상태**: 확정
+
+**맥락**
+Cloudflare Pages에서 Next.js 프레임워크 프리셋을 선택하면 두 가지 선택지가 있다:
+- **Next.js** (기본): `npx @cloudflare/next-on-pages@1` — SSR을 Cloudflare Workers에서 실행
+- **Next.js (Static HTML Export)**: `npx next build` — 정적 HTML 생성
+
+이 프로젝트는 `output: 'export'` SSG 모드이므로 "Static HTML Export"가 맞지만, 기본 빌드 명령 `npx next build`를 그대로 사용하면 Velite 콘텐츠 컴파일이 누락된다.
+
+**결정**
+
+| 설정 항목 | 값 |
+|-----------|-----|
+| 프레임워크 프리셋 | Next.js (Static HTML Export) |
+| 빌드 명령 | `npm run build` |
+| 빌드 출력 디렉터리 | `out` |
+| 환경 변수 | `NEXT_PUBLIC_SITE_URL=https://blog.chan99k.dev` |
+
+**근거**
+- `npm run build` = `velite build && next build` (package.json scripts 참조)
+- Velite가 MDX 파일을 먼저 `.velite/` 디렉터리로 컴파일해야 Next.js가 콘텐츠를 읽을 수 있다
+- `npx next build`만 실행하면 `.velite/`가 없어 빌드 실패 또는 빈 콘텐츠 배포
+- SSR용 `@cloudflare/next-on-pages`는 Workers 런타임이 필요하므로 정적 배포에 불필요
+
+**파생 결정**
+- `NEXT_PUBLIC_SITE_URL` 환경 변수로 sitemap, OG 태그, RSS의 절대 URL 결정
+- Custom domain (`blog.chan99k.dev`)은 배포 후 Cloudflare Pages 설정에서 CNAME으로 연결
+
+---
+
+## ADR-025. Pretendard 폰트 로딩 — @fontsource CSS → next/font/local 전환
+
+**상태**: 확정
+
+**맥락**
+T-7.4 QA Lighthouse 측정에서 `@fontsource/pretendard` CSS import가 render-blocking으로 식별됨.
+- FCP 4.8s (점수 11/100)
+- render-blocking 리소스 4,160ms 차단
+
+**결정**
+`@fontsource/pretendard` CSS import를 제거하고 `next/font/local`로 전환한다.
+- `src/fonts/` 디렉터리에 woff2 파일 배치 (400, 500 weight)
+- `globals.css`에서 `'Pretendard'` 하드코딩을 `var(--font-pretendard)` CSS 변수로 변경
+
+**근거**
+- `next/font/local`은 빌드 타임에 `<link rel="preload">` 태그를 HTML에 인라인하여 render-blocking 체인 제거
+- `@fontsource` CSS import는 별도 CSS 파일 파싱 → woff2 다운로드의 2단계 체인 발생
+- 전환 후 FCP 4.8s → 1.3s (점수 11 → 98)
+
+**파생 결정**
+- layout.tsx의 RSS autodiscovery도 `metadata.alternates.types`가 SSG에서 미렌더링 → `<head>`에 `<link>` 직접 삽입으로 변경
+
+---
+
 ## 아티팩트 목록
 
 | 파일 | 내용 | 결정 연결 |
