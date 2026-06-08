@@ -11,22 +11,20 @@ export const metadata: Metadata = createMetadata({
 const STACK_GROUPS = [
   {
     title: "Backend",
-    items: ["Spring Boot", "Spring Modulith", "Kotlin", "Java"],
+    items: ["[placeholder]"],
   },
   {
     title: "Reliability",
-    items: ["Redis", "PostgreSQL", "Kafka", "Outbox", "Idempotency"],
+    items: ["[placeholder]"],
   },
   {
     title: "Delivery",
-    items: ["Docker", "Cloudflare Pages", "GitHub Actions", "Next.js"],
+    items: ["[placeholder]"],
   },
 ];
 
 const PRINCIPLES = [
-  "중복 처리, 이벤트 전달, 장애 전파처럼 운영에서 비용이 커지는 문제를 먼저 의심합니다.",
-  "모듈 경계와 데이터 흐름을 문서화해 팀원이 같은 모델로 시스템을 이해하도록 만듭니다.",
-  "블로그 글은 구현 기록이 아니라 설계 판단과 트레이드오프를 재사용 가능한 형태로 남기는 것을 목표로 합니다.",
+  "[placeholder] focus 항목이 작성될 예정입니다.",
 ];
 
 export default function AboutPage() {
@@ -43,12 +41,10 @@ export default function AboutPage() {
           className="text-section font-bold leading-tight tracking-heading text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
         >
-          백엔드 시스템의 신뢰성과 경계를 기록합니다.
+          [placeholder] 소개 문구가 작성될 예정입니다.
         </h1>
         <p className="mt-6 max-w-[680px] text-body leading-relaxed text-[var(--text-secondary)]">
-          chan99k는 Spring/Kotlin 기반 백엔드 개발자로, 결제 멱등성,
-          이벤트 기반 아키텍처, Modular Monolith 같은 주제를 중심으로
-          실무적인 설계 판단을 탐구합니다.
+          [placeholder] 상세 소개가 작성될 예정입니다.
         </p>
       </header>
 
