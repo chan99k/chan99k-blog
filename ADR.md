@@ -777,6 +777,182 @@ Wave 4는 3개 태스크(T-3.3 다크모드 2개, T-4.1 블로그 목록 3개, T
 
 ---
 
+## ADR-021. Wave 5 — 프로젝트 목록/상세 페이지 구현 결정
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 5는 프로젝트 쇼케이스 기능 구현으로 T-5.1(프로젝트 목록), T-5.2(프로젝트 상세) 2개 태스크에 각 3개 경쟁 에이전트를 배치했다.
+3인 페르소나(CTO/CEO/이승건) 리뷰를 실시했다.
+
+**선택지 비교**
+
+- **T-5.1 프로젝트 목록**:
+  - Agent A: 카드 그리드 + 태그 필터
+  - Agent B: 타임라인 레이아웃
+  - Agent C: 미니멀 카드 그리드 + "// projects" 라벨
+  → Agent C 기반 + Agent A의 "// projects" 라벨 차용
+
+- **T-5.2 프로젝트 상세**:
+  - Agent A: 본문 중심 + tech stack 하단
+  - Agent B: coverImage 최상단 hero 배치
+  - Agent C: 사이드바 meta 정보
+  → Agent C 기반 + Agent B의 coverImage 최상단 배치 패턴 차용
+
+**결정**
+
+- T-5.1: Agent C 기반 + A의 "// projects" 라벨 차용
+- T-5.2: Agent C 기반 + B의 coverImage 최상단 배치 패턴 차용
+- **Critical 버그 발견 및 수정**:
+  1. `dark:` Tailwind prefix가 `[data-theme="dark"]` 시스템과 호환되지 않음 → CSS 변수 기반 색상으로 전면 교체
+  2. ProjectCard의 onClick 이벤트 핸들러가 Server Component에서 빌드 에러 유발 → 제거
+  3. Status 색상: CSS variable 의존 대신 inline style의 getStatusStyle() 함수로 처리
+
+**근거**
+
+- Agent C가 Server Component 제약을 가장 잘 준수
+- `dark:` prefix 버그는 프로젝트 전체에 영향을 미치는 cross-cutting 이슈
+  - Next.js 16 + Tailwind 4 환경에서 `dark:` variant는 기본적으로 `.dark` 클래스를 찾음
+  - 이 프로젝트는 `[data-theme="dark"]` 어트리뷰트를 사용하므로 `dark:` prefix가 작동하지 않음
+  - 해결: CSS 변수(`--color-text-primary`, `--color-bg-surface` 등) 기반 스타일로 전환
+- CTO 리뷰에서 Critical로 식별되어 즉시 수정
+
+**파생 결정**
+
+- 프로젝트 전체에서 `dark:` prefix 사용 금지 → CSS 변수 기반 색상 시스템으로 통일
+- Server Component에서는 이벤트 핸들러 사용 불가 → 인터랙티브 요소는 Client Component로 분리 필요
+- Status 표시는 컴포넌트 내부에서 동적 스타일 생성 패턴 채택
+
+---
+
+## ADR-022. Wave 6 — 홈페이지 구현 및 카피 결정
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 6은 홈페이지(T-6.1) 구현을 3개 경쟁 에이전트로 실행했다.
+
+**선택지 비교**
+
+- **T-6.1 홈페이지**:
+  - Agent A: Tailwind className 일관 + "// label" 패턴 + metadata 완비
+  - Agent B: inline style 과다 사용 (243줄)
+  - Agent C: 미니멀 매니페스토 + About CTA 버튼 스타일
+  → Agent A 기반 + Agent C의 About CTA 버튼 스타일 차용
+
+**결정**
+
+- **Agent A 기반 채택** (Tailwind className + "// label" 패턴 + metadata 완비)
+- **Agent C의 About CTA 버튼 스타일 차용** (border + px-6 py-2.5 버튼, 텍스트 링크 대신)
+- **Agent B의 inline style 방식 탈피** (243줄 → 130줄로 30% 감소)
+- **사용자 직접 카피 반영**:
+  - Hero tagline: "망상을 상상으로, 상상을 다시 현상으로"
+  - About blurb: 3단 라벨 구조 (Backend / Programmatic / Continuous)
+  - Programmatic 부연: "AI로 만든 상상을 결정적인 현상으로 바꾸는 것이 앞으로의 프로그래머 역할이라고 생각합니다"
+
+**근거**
+
+- Agent A가 blog/projects 페이지와 스타일 패턴 일관성이 가장 높음
+- 사용자의 개인 철학을 반영한 카피가 기술 스택 나열보다 포트폴리오 임팩트가 강함
+- 3단 라벨(Backend/Programmatic/Continuous)이 "// label" 코드 코멘트 패턴의 About 변주로 자연스러움
+- Agent C의 tsconfig/gitignore 수정 부작용은 제외
+
+**파생 결정**
+
+- 홈페이지 Hero 섹션은 개인 철학 중심 카피로 확정
+- "// label" 패턴은 코드뿐 아니라 About 서사에서도 일관성 있게 적용
+- CTA는 텍스트 링크보다 버튼 스타일이 시각적 계층 구조를 명확히 함
+
+---
+
+## ADR-023. Wave 7 — SEO 인프라 구현 결정
+
+**상태**: 확정 (2026-06-08)
+
+**맥락**
+
+Wave 7은 SEO 인프라 구축 태스크로 T-7.1 (sitemap+robots), T-7.2 (RSS feed), T-7.3 (404 페이지)를 각 2개 경쟁 에이전트로 구현했다 (총 6개 에이전트).
+
+배포 환경은 Next.js 16 output: 'export' (SSG) + Cloudflare Pages로, 서버리스 런타임에서 동작해야 한다.
+
+3인 페르소나(CTO/CEO/이승건) 리뷰를 실시했다.
+
+**선택지 비교**
+
+**T-7.1 Sitemap + Robots**:
+- Agent A: priority 단순 (blog/projects/posts/pages 모두 0.8)
+- Agent B: priority 세밀 (blog=0.9, projects=0.8, posts=0.7, pages=0.6)
+
+**T-7.2 RSS Feed**:
+- Agent A: Route Handler (`app/feed.xml/route.ts`)
+  - 장점: 의존성 제로, Next.js 네이티브 방식
+  - 단점: CDATA 미사용, autodiscovery title 누락
+- Agent B: 빌드 스크립트 (`scripts/generate-rss.ts`)
+  - 장점: CDATA 래핑, autodiscovery title 포함
+  - 단점: tsx 의존성 추가, package.json scripts 수정 필요
+
+**T-7.3 404 페이지**:
+- Agent A: 한국어 헤딩 + 3버튼 네비게이션 (홈/블로그/프로젝트)
+- Agent B: 영어 헤딩 + createMetadata() OG 태그 + 2버튼 네비게이션
+
+**결정**
+
+**T-7.1 Sitemap + Robots**: Agent B 채택
+- priority 배분이 더 세밀함 (blog=0.9, projects=0.8, posts=0.7, pages=0.6)
+- 두 에이전트 모두 `export const dynamic = 'force-static'` 누락 → 통합 시 추가
+
+**T-7.2 RSS Feed**: Agent A 기반 + Agent B 차용
+- Route Handler (`app/feed.xml/route.ts`) 방식 채택 (Next.js 네이티브, 의존성 제로)
+- Agent B의 CDATA 래핑 및 autodiscovery title 차용
+- `export const dynamic = 'force-static'` 필수 설정 추가
+- 빌드 검증: Route Handler + force-static으로 `out/feed.xml` 정상 생성 확인
+
+**T-7.3 404 페이지**: 절충안 (Agent A + Agent B 혼합)
+- Agent A에서: 한국어 헤딩 "페이지를 찾을 수 없습니다" (비개발자 채용담당자 친화)
+- Agent B에서: createMetadata() 활용 (OG 태그 자동 생성, 일관성)
+- 네비게이션: 홈 1개 강조 CTA 버튼 + blog/projects 텍스트 링크로 약하게 (Choice Overload 회피)
+
+**근거**
+
+1. **Route Handler가 빌드 스크립트보다 우수한 이유**:
+   - Next.js 생태계 네이티브 방식
+   - 외부 의존성(tsx) 불필요
+   - package.json scripts 수정 불필요
+   - `export const dynamic = 'force-static'`로 SSG 호환성 확보
+
+2. **CDATA 사용 이유**:
+   - escapeXml의 이중 이스케이프 위험 회피
+   - HTML 태그 및 특수문자 안전 처리
+   - RSS 리더기 호환성 향상
+
+3. **autodiscovery title 포함 형식**:
+   ```typescript
+   [{ url: "/feed.xml", title: "chan99k's RSS Feed" }]
+   ```
+
+4. **404 페이지 절충안 이유**:
+   - 한국어 헤딩: 비개발자 채용담당자 친화성
+   - createMetadata(): OG 태그 자동 생성으로 일관성 유지
+   - 홈 강조 + 나머지 텍스트 링크: CTO의 Choice Overload 우려 반영
+   - 이승건의 `return null;` 반대 의견 반영: "포트폴리오는 채용 설득용이지 기술 과시용이 아니다"
+
+**핵심 발견**
+
+Next.js 16 output: 'export'에서 sitemap.ts, robots.ts, Route Handler 모두 `export const dynamic = 'force-static'` 필수.
+- 6개 경쟁 에이전트 중 아무도 이 설정을 포함하지 않음
+- 통합 빌드 검증 단계에서 발견
+- 3인 리뷰(CTO/CEO/이승건)에서 의견 충돌 시 실제 빌드 검증으로 팩트 기반 결정 가능
+
+**파생 결정**
+
+- `export const dynamic = 'force-static'`을 sitemap.ts, robots.ts, app/feed.xml/route.ts 모두에 추가
+- RSS autodiscovery를 layout.tsx에 추가
+- 404 페이지는 한국어 헤딩 + createMetadata() + 홈 강조 CTA 버튼 패턴 확정
+
+---
+
 ## 아티팩트 목록
 
 | 파일 | 내용 | 결정 연결 |
