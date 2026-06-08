@@ -10,6 +10,30 @@
   --font-heading: var(--font-jetbrains-mono), var(--font-ibm-plex-kr), monospace;
   --font-body:    'Pretendard', var(--font-ibm-plex-kr), sans-serif;
   --font-code:    var(--font-jetbrains-mono), monospace;
+
+  /* --- 타이포그래피 스케일 (DESIGN.md 2-2) --- */
+  --font-size-hero:    3.5rem;    /* 56px → text-hero */
+  --font-size-section: 2.25rem;   /* 36px → text-section */
+  --font-size-post:    1.5rem;    /* 24px → text-post */
+  --font-size-nav:     0.8125rem; /* 13px → text-nav */
+  --font-size-body:    1rem;      /* 16px → text-body */
+  --font-size-meta:    0.6875rem; /* 11px → text-meta */
+  --font-size-code:    0.875rem;  /* 14px → text-code */
+
+  /* --- 자간 (Tailwind 내장 충돌 회피) --- */
+  --letter-spacing-heading: -0.03em; /* tracking-heading (Hero) */
+  --letter-spacing-title:   -0.02em; /* tracking-title (Section/로고) */
+  --letter-spacing-label:    0.08em; /* tracking-label (Meta/캡션) */
+
+  /* --- 행간 --- */
+  --line-height-tight:   1.2;  /* leading-tight (헤딩) */
+  --line-height-normal:  1.5;  /* leading-normal (기본) */
+  --line-height-relaxed: 1.75; /* leading-relaxed (본문) */
+
+  /* --- 레이아웃 (DESIGN.md 4-1) --- */
+  --width-content:       860px;  /* max-w-content */
+  --spacing-page:        3rem;   /* 48px → p-page */
+  --spacing-page-mobile: 1.5rem; /* 24px → p-page-mobile */
 }
 
 /* --- 라이트 모드 --- */
