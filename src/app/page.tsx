@@ -68,6 +68,12 @@ export default function HomePage() {
             >
               Java/Spring 기반 백엔드 개발자입니다.
             </p>
+            <p
+              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
+              style={{ fontFamily: "var(--font-body)" }}
+            >
+              [placeholder]
+            </p>
           </div>
 
           <div>
@@ -87,8 +93,8 @@ export default function HomePage() {
               className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
               style={{ fontFamily: "var(--font-body)" }}
             >
-              AI로 만든 상상을 결정적인 현상으로 바꾸는 것이 앞으로의
-              프로그래머 역할이라고 생각합니다.
+              AI로 만든 상상을 결정적인 현상으로 바꾸는 것이 프로그래머가
+              앞으로 가져야 할 역할이라 생각합니다.
             </p>
           </div>
 
@@ -104,6 +110,12 @@ export default function HomePage() {
               style={{ fontFamily: "var(--font-body)" }}
             >
               학습 기록을 남기고, 그를 바탕으로 피드백 루프를 만들어갑니다.
+            </p>
+            <p
+              className="mt-1 text-meta leading-relaxed text-[var(--text-secondary)]"
+              style={{ fontFamily: "var(--font-body)" }}
+            >
+              [placeholder]
             </p>
           </div>
         </div>
