@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, IBM_Plex_Sans_KR } from "next/font/google";
-import "@fontsource/pretendard/400.css";
-import "@fontsource/pretendard/500.css";
+import localFont from "next/font/local";
 import "./globals.css";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
@@ -13,6 +12,16 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "700"],
   style: ["normal", "italic"],
+  display: "swap",
+});
+
+/* --- Pretendard: 본문 (Latin subset) --- */
+const pretendard = localFont({
+  src: [
+    { path: "../fonts/pretendard-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../fonts/pretendard-latin-500-normal.woff2", weight: "500", style: "normal" },
+  ],
+  variable: "--font-pretendard",
   display: "swap",
 });
 
@@ -42,10 +51,11 @@ export default function RootLayout({
   return (
     <html
       lang="ko"
-      className={`${jetbrainsMono.variable} ${ibmPlexSansKR.variable}`}
+      className={`${jetbrainsMono.variable} ${pretendard.variable} ${ibmPlexSansKR.variable}`}
       suppressHydrationWarning
     >
       <head>
+        <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="chan99k's RSS Feed" />
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){try{var t=localStorage.getItem('theme');if(t==='dark'||(t==='system'||!t)&&matchMedia('(prefers-color-scheme:dark)').matches){document.documentElement.setAttribute('data-theme','dark')}}catch(e){}})()`,

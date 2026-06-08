@@ -8,7 +8,7 @@
 @theme {
   /* --- 폰트 (next/font CSS 변수 → Tailwind 유틸리티 연결) --- */
   --font-heading: var(--font-jetbrains-mono), var(--font-ibm-plex-kr), monospace;
-  --font-body:    'Pretendard', var(--font-ibm-plex-kr), sans-serif;
+  --font-body:    var(--font-pretendard), var(--font-ibm-plex-kr), sans-serif;
   --font-code:    var(--font-jetbrains-mono), monospace;
 
   /* --- 타이포그래피 스케일 (DESIGN.md 2-2) --- */
