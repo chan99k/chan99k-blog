@@ -22,13 +22,12 @@ const computedSlug = s
   })
 
 const CATEGORIES = [
-  'backend',
-  'database',
-  'infrastructure',
+  'spring',
+  'kotlin',
+  'java',
+  'infra',
   'algorithm',
-  'career',
-  'retrospective',
-  'frontend',
+  'retro',
 ] as const
 
 const POST_STATUS = ['published', 'draft'] as const
