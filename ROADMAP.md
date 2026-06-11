@@ -244,14 +244,14 @@ At the end of each session:
 
 | Wave | Target Session | Status | Notes |
 |------|---------------|--------|-------|
-| Wave 1 | Session 1 | Not started | |
-| Wave 2 | Session 2 | Not started | |
-| Wave 3 | Session 3 | Not started | |
-| Wave 4 | Session 4 | Not started | |
-| Wave 5 | Session 5 | Not started | |
-| Wave 6 | Session 6 | Not started | |
+| Wave 1 | Session 1 | Done | Logo, Footer, Typography 토큰 (188a370) |
+| Wave 2 | Session 2 | Done | 빌드 파이프라인, Nav, 컨텐츠 헬퍼 (e2bb2f6) |
+| Wave 3 | Session 3 | Done | metadata, MDX, About + 4-persona 리뷰 8건 수정 (91a0a1e, 38a9637) |
+| Wave 4 | Session 4 | Done | 다크모드(B안), 블로그 목록(C안), 블로그 상세(A안) — 3-agent 경쟁 채택 |
+| Wave 5 | Session 5 | Done | 프로젝트 목록(B안), 홈 페이지(B안), SEO, 404 — 3-agent 경쟁 채택 |
+| Wave 6 | Session 6 | Done | Cloudflare Pages 배포 + Lighthouse QA (A11y 96, BP 100, SEO 100) |
 
 ---
 
-*Last updated: 2026-06-08*
+*Last updated: 2026-06-09 — Phase 1 완료*
 *Timeline: Phase 1 target 2026-06-22, Phase 1.5 post-deployment, Phase 2 after 5 posts*

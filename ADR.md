@@ -1009,6 +1009,299 @@ T-7.4 QA Lighthouse 측정에서 `@fontsource/pretendard` CSS import가 render-b
 
 ---
 
+## ADR-027. DB 호스팅 — GCP e2-micro PostgreSQL, Phase 2 면접 구현 시 셋업
+
+**상태**: 확정 (2026-06-11)
+
+**맥락**
+
+ADR-003에서 GCP e2-micro (US Always Free) + PostgreSQL 직접 운영을 결정했다. ADR-026에서 개인용 벡터 검색은 Cloudflare Vectorize로 결정하여 DB 없이 시작할 수 있게 되었다. 이제 "언제 DB를 셋업하는가"와 "어떤 기능이 DB를 필요로 하는가"를 명확히 해야 한다.
+
+**DB 필요 기능 분류**
+
+| 기능 | 저장소 | DB 필요 여부 | 현재 결정 |
+|------|--------|-------------|----------|
+| 블로그 SSG | 없음 | 불필요 | Velite + MDX |
+| 댓글 | 외부 | 불필요 | Giscus (GitHub Discussions) |
+| AI 면접 벡터 검색 | 벡터 DB | 불필요 | Cloudflare Vectorize (ADR-026) |
+| AI 면접 키 관리 | KV | 불필요 | Worker KV (ADR-023) |
+| rate limit 카운터 | KV | 불필요 | Worker KV (ADR-024) |
+| Cmd+K 검색 | 없음 | 불필요 | 빌드타임 인덱스 |
+| **조회수** | 카운터 | **필요** | PostgreSQL |
+| **면접 세션 이력** | 관계형 | **필요** | PostgreSQL |
+| **모범 답안 DB (하네스)** | 관계형 | **필요** | PostgreSQL |
+| **Leitner Box (복습 이메일)** | 관계형 | **필요** | PostgreSQL |
+
+**선택지 비교**
+
+| 옵션 | 비용 | 포폴 가치 | 비고 |
+|------|------|----------|------|
+| C1. GCP e2-micro PostgreSQL | 0원 (Always Free) | ★★★★★ 직접 운영 경험 | ADR-003 유지 |
+| C2. Supabase | 0원 (무료 tier 500MB) | ★★★ BaaS 경험 | 관리형, 운영 경험 약함 |
+| C3. Cloudflare D1 | 0원 (무료 tier 5GB) | ★★ CF 생태계 완결 | SQLite 기반, pgvector 불가 |
+| C4. DB 도입 지연 | 0원 | 없음 | 조회수=CF Analytics, 면접 이력=localStorage |
+
+**결정**
+
+C1. GCP e2-micro PostgreSQL (ADR-003 유지). 단, **셋업 시점은 Phase 2 AI 면접 구현 시**로 지연.
+
+Phase 1 (현재): DB 없이 운영. 블로그 SSG + Giscus + Worker KV만으로 완결.
+Phase 2 (면접 구현 시): GCP e2-micro + PostgreSQL + CF Tunnel 셋업 → 조회수, 면접 이력, 모범 답안, Leitner Box 순차 도입.
+
+**근거**
+
+- ADR-003의 결정 근거가 여전히 유효: PostgreSQL 직접 운영 경험이 신입 백엔드 포트폴리오 차별화 요소.
+- Phase 1에서 DB가 필요한 기능이 없으므로 인프라 셋업을 미루는 것이 합리적.
+- SaaS 확장 시 Supabase pgvector로 마이그레이션해도 PostgreSQL → PostgreSQL이라 스키마 호환.
+- Cloudflare D1(SQLite)은 pgvector 불가하여 AI 면접 SaaS 확장 시 벡터 검색 마이그레이션이 복잡해짐.
+
+**파생 결정**
+
+- Phase 2 진입 시 GCP VM 셋업 작업 (US 리전 e2-micro + CF Tunnel + pg_dump → R2 백업)
+- 조회수는 Phase 2 전까지 도입하지 않음 (CF Analytics로 대체 가능하나 별도 구현 불필요)
+
+---
+
+## ADR-029. 이미지 최적화 — 빌드타임 sharp + next/image custom loader
+
+**상태**: 확정 (2026-06-11)
+
+**맥락**
+
+현재 블로그의 모든 이미지가 `<img>` 태그로 직접 렌더링되고 있다. next/image 미사용, 포맷 변환 없음, 반응형 srcset 없음, lazy loading 미적용. `output: 'export'` (SSG) 환경에서 next/image의 서버 최적화를 사용할 수 없으므로 대안이 필요하다.
+
+**현재 문제**
+
+| 문제 | 영향 |
+|------|------|
+| `<img>` 직접 사용 | lazy loading 없음, CLS(레이아웃 시프트) 발생 |
+| 포맷 변환 없음 | PNG/JPG 원본 그대로 전송 (WebP 대비 2~5배 용량) |
+| 반응형 srcset 없음 | 모바일에서도 데스크탑 크기 이미지 로드 |
+| eslint-disable 억제 중 | no-img-element 경고를 무시하고 있음 |
+
+**선택지 비교**
+
+| 옵션 | 비용 | 구현 복잡도 | SSG 호환 | 비고 |
+|------|------|-----------|---------|------|
+| D1. CF Images / Polish | $20/월 | ★☆☆☆☆ | 호환 | 과금 발생 |
+| D2. next/image unoptimized만 | 0원 | ★★☆☆☆ | 호환 | lazy loading + CLS 방지만, 포맷/리사이즈 없음 |
+| D3. 빌드타임 sharp + next/image custom loader | 0원 | ★★★☆☆ | 호환 | 완전한 최적화 |
+| D4. 현상 유지 + 수동 최적화 | 0원 | ★☆☆☆☆ | — | 스케일 불가 |
+
+**결정**
+
+D3. 빌드타임 sharp + next/image custom loader.
+
+**아키텍처**
+
+```
+역할 분담
+═══════════════════════════════════════════════════
+
+sharp (빌드타임)              next/image (런타임)
+  포맷 변환 (WebP/AVIF) ✓      lazy loading (viewport 감지) ✓
+  리사이즈 (640/1024/1440) ✓   srcset + sizes 자동 선택 ✓
+  blur placeholder 생성 ✓      placeholder="blur" 렌더 ✓
+                                CLS 방지 (width/height 강제) ✓
+
+sharp = 파일 생성기
+next/image = 브라우저 전달 최적화기
+```
+
+**빌드 파이프라인**
+
+```
+npm run build
+  = velite build → optimize-images → next build
+
+velite build
+  │  MDX → .velite/ (이미지 경로 목록 포함)
+  v
+optimize-images.js
+  │  각 이미지에 대해:
+  │    sharp(input)
+  │      .resize(640)  → public/optimized/{slug}-640w.webp/.avif
+  │      .resize(1024) → public/optimized/{slug}-1024w.webp/.avif
+  │      .resize(1440) → public/optimized/{slug}-1440w.webp/.avif
+  │    blur placeholder → base64 (Velite 메타데이터에 주입)
+  v
+next build
+  │  next/image + custom loader가 빌드타임 결과물 참조
+  v
+out/ (정적 HTML + 최적화된 이미지)
+```
+
+**증분 빌드 + 캐시 전략**
+
+빌드 시간 증가를 완화하기 위해 3가지 캐시 전략을 적용한다.
+
+```
+전략 1: 콘텐츠 해시 기반 증분 처리
+═══════════════════════════════════════════════════
+
+.image-cache/manifest.json
+  {
+    "content/posts/my-post/hero.png": {
+      "hash": "a3f2c1...",         // 원본 파일 SHA-256
+      "outputs": [
+        "public/optimized/my-post/hero-640w.webp",
+        "public/optimized/my-post/hero-1024w.webp",
+        ...
+      ]
+    }
+  }
+
+빌드 시:
+  원본 해시 계산 → manifest에 동일 해시 존재?
+    → YES: 건너뜀 (이미 최적화된 파일이 있음)
+    → NO:  sharp 변환 실행 → manifest 갱신
+
+효과: 글 1편 추가 시 해당 이미지만 변환. 기존 100장은 스킵.
+```
+
+```
+전략 2: Cloudflare Pages 빌드 캐시
+═══════════════════════════════════════════════════
+
+CF Pages는 빌드 간 캐시 디렉터리를 유지할 수 있다.
+  - .image-cache/ 를 캐시 대상에 포함
+  - public/optimized/ 도 캐시 대상에 포함
+
+첫 빌드: 전체 이미지 변환 (~30초)
+이후 빌드: manifest 비교 → 변경된 이미지만 변환 (~1~2초)
+```
+
+```
+전략 3: 병렬 처리
+═══════════════════════════════════════════════════
+
+sharp는 libvips 기반으로 C++ 네이티브 병렬 처리를 지원.
+
+Promise.all(
+  images.map(img => processImage(img))  // CPU 코어 수만큼 병렬
+)
+
+이미지 100장 기준:
+  직렬 처리: ~30초
+  병렬 처리: ~8초 (4코어 기준)
+  증분 처리: ~1초 (변경분만)
+```
+
+**빌드 시간 영향 요약**
+
+| 시나리오 | 소요 시간 | 비고 |
+|---------|----------|------|
+| 첫 빌드 (이미지 100장) | ~8초 추가 | 병렬 처리 |
+| 증분 빌드 (글 1편 추가) | ~1초 추가 | 해시 비교 + 신규만 변환 |
+| 증분 빌드 (이미지 변경 없음) | ~0.1초 추가 | manifest 비교만 |
+
+**브라우저 동작**
+
+```
+모바일 (375px 화면)
+  → sizes 계산: 100vw = 375px
+  → hero-640w.webp (48KB) 로드
+  → AVIF 지원 브라우저면 hero-640w.avif (36KB)
+
+데스크탑 (1440px 화면)
+  → hero-1440w.webp (156KB) 로드
+
+공통:
+  → lazy loading (viewport 진입 시 로드)
+  → blur placeholder 먼저 표시 → 원본 페이드인
+  → CLS 0 (width/height 명시)
+```
+
+**근거**
+
+- `output: 'export'`에서 next/image 서버 최적화를 사용할 수 없으므로, 빌드타임에 sharp로 미리 생성하는 것이 유일한 0원 완전 최적화 방법.
+- next/image의 lazy loading + CLS 방지 + srcset 자동 선택은 브라우저 레이어에서 동작하므로 SSG와 무관하게 사용 가능.
+- 콘텐츠 해시 기반 증분 처리로 빌드 시간 영향을 최소화.
+- 이미지가 적은 지금 파이프라인을 구축해두면 콘텐츠 증가 시 추가 작업 없이 자동 적용.
+
+**파생 결정**
+
+- `scripts/optimize-images.js` 스크립트 구현 필요
+- `src/lib/image-loader.ts` custom loader 구현 필요
+- MdxImage.tsx, blog/[slug]/page.tsx, projects/[slug]/page.tsx의 `<img>` → `next/image` 전환 필요
+- `.image-cache/` 를 `.gitignore`에 추가
+- `public/optimized/` 를 `.gitignore`에 추가 (빌드 생성물)
+- Velite 스키마에 `blurDataURL` 필드 추가 필요
+- package.json의 build 스크립트 수정: `velite build && node scripts/optimize-images.js && next build`
+
+---
+
+## ADR-028. Cloudflare Exit Strategy — 이탈 계획 및 완화 전략
+
+**상태**: 확정 (2026-06-11)
+
+**맥락**
+
+ADR-003(CF Pages + GCP), ADR-023~024(Worker KV), ADR-026(Vectorize) 결정이 누적되면서 Cloudflare 의존도가 높아졌다. 벤더 종속 위험을 평가하고 이탈 계획을 문서화한다.
+
+**현재 Cloudflare 의존 맵**
+
+```
+blog.chan99k.dev
+      │
+      ├── CF Pages ─── SSG 호스팅 (정적 HTML)
+      ├── CF Workers ── API 프록시 (키 검증 + rate limit + Claude API)
+      ├── CF DNS ────── 도메인 라우팅
+      ├── Worker KV ─── 체험 키 목록 + rate limit 카운터
+      ├── Vectorize ─── 블로그 글 임베딩 벡터 검색
+      └── R2 (예정) ─── pg_dump 백업
+```
+
+**위험 시나리오 평가**
+
+| 시나리오 | 영향 | 발생 확률 |
+|---------|------|----------|
+| CF Pages 무료 tier 축소/폐지 | SSG 호스팅 이전 필요 | 낮음 |
+| CF Workers 과금 정책 변경 | API 프록시 비용 발생 | 중간 |
+| Vectorize 무료 tier 축소 | 벡터 검색 이전 필요 | 중간 (신규 서비스) |
+| Worker KV 과금 변경 | 키/rate limit 이전 필요 | 낮음 |
+| CF 전체 장애 | 블로그 전면 다운 | 극히 낮음 |
+
+**컴포넌트별 이탈 계획**
+
+| 컴포넌트 | 이탈 대상 | 난이도 | 소요 시간 | 비고 |
+|---------|----------|--------|----------|------|
+| CF Pages | Vercel / Netlify / GitHub Pages | ★☆☆☆☆ | 30분 | output:'export' 정적 HTML, 어디든 배포 |
+| CF DNS | 임의 DNS | ★☆☆☆☆ | 10분 + 전파 대기 | 도메인 CF 구매 아님, CNAME 변경만 |
+| CF Workers | Vercel Edge Functions / AWS Lambda@Edge | ★★★☆☆ | 2~4시간 | 로직 단순 (키 검증 + rate limit + 프록시) |
+| Worker KV | Vercel KV / Upstash Redis / DynamoDB | ★★☆☆☆ | 1시간 | 단순 key-value, export → import |
+| Vectorize | Supabase pgvector / Pinecone | ★★★☆☆ | 2~4시간 | 원본 MDX가 git에 있으므로 파이프라인 재실행으로 재생성 |
+| R2 | AWS S3 / GCS | ★☆☆☆☆ | 30분 | S3 호환 API, rclone 마이그레이션 |
+
+**최악의 경우 전체 이탈 소요**: ~1일 (8~12시간 작업)
+
+**결정**
+
+선제적 추상화 레이어를 추가하지 않는다. 아래 4가지 구조적 완화 전략이 이미 충분한 exit strategy를 제공한다.
+
+**완화 전략**
+
+| 전략 | 설명 | 보호 대상 |
+|------|------|----------|
+| SSG 유지 | output:'export'인 한 호스팅은 어디든 가능. 가장 비용이 큰 "프론트엔드 이전"이 사실상 무비용. | CF Pages |
+| Worker 로직 경량 유지 | Worker에 복잡한 비즈니스 로직을 넣지 않음. 키 검증 + rate limit + API 프록시만. | CF Workers |
+| 벡터는 캐시, 원본은 git | 임베딩의 원본 = MDX 파일 (git에 있음). Vectorize가 사라져도 파이프라인 재실행으로 복구. | Vectorize |
+| DB는 CF 밖 | ADR-027에서 DB를 GCP PostgreSQL에 배치. 가장 이전이 어려운 관계형 데이터가 CF에 종속되지 않음. | 데이터 독립성 |
+
+**근거**
+
+- 현재 CF 의존 컴포넌트는 모두 재생성 가능하거나 대체제가 명확하다.
+- SSG + DB 외부 배치가 exit strategy의 핵심이며, 이 두 가지는 이미 확보되어 있다.
+- 추상화 레이어(Worker 코드를 플랫폼 무관하게 래핑 등)를 추가하면 복잡도만 증가하고 실제 이탈 시 시간 절감은 미미하다.
+- 개인 포트폴리오 블로그 규모에서 멀티 클라우드 대비는 과잉 설계.
+
+**파생 결정**
+
+- CF 과금 정책 변경 시 이 ADR을 참조하여 이탈 계획 실행
+- SaaS 확장 시 CF 종속 컴포넌트(Vectorize → Supabase pgvector) 마이그레이션 검토 (ADR-026 파생)
+
+---
+
 ## 아티팩트 목록
 
 | 파일 | 내용 | 결정 연결 |
@@ -1019,3 +1312,438 @@ T-7.4 QA Lighthouse 측정에서 `@fontsource/pretendard` CSS import가 render-b
 | `logo-final.html` | 최종 로고 시스템 (라이트/다크, 크기별, Nav 컨텍스트, Spec 표) | ADR-007 |
 | `bg-compare.html` | 배경색 1~3방울 vs 베이지 비교 | ADR-005 |
 | `bg-subtle.html` | 배경색 0.3~0.7방울 정밀 비교 | ADR-005 |
+
+---
+
+## ADR-023. 인증 전략 — 키 기반 게이팅 + 4계층 방어
+
+**상태**: 확정 (2026-06-11)
+
+**맥락**
+
+Phase 2에서 AI 모의면접 체험 기능을 블로그 랜딩 페이지에 탑재한다. Claude API 호출 비용이 발생하므로 무분별한 사용을 방지하되, 면접관·지인에게 체험 기회를 제공해야 한다. 기존 AI 면접 독립 SaaS 설계(Supabase Auth)와는 별도로, 블로그 내장 체험판의 경량 접근 제어가 필요.
+
+**의사결정 과정 (Q&A 기록)**
+
+> Q1. Phase 2에서 블로그 자체에 인증이 필요한 기능이 있는가?
+>
+> A1. Giscus 댓글은 GitHub OAuth를 Giscus 자체에서 처리하고, View count는 익명 카운터이며, AI 면접 독립 SaaS는 별도 서브도메인(interview.chan99k.dev)에서 Supabase Auth로 처리한다. 따라서 blog.chan99k.dev 자체에는 full auth가 불필요하다.
+
+> Q2. AI 면접 체험을 블로그 랜딩에 넣되, 승인된 사용자만 Claude API를 사용하게 하려면?
+>
+> A2. 관리자가 수동으로 생성한 키를 전달하고, Cloudflare Worker가 키를 검증한 뒤 Claude API를 프록시하는 구조. DB나 Supabase 없이 Worker KV만으로 키 목록을 관리하면 SSG 구조를 유지할 수 있다.
+
+> Q3. 키를 매번 입력하는 것이 불편하다. 안전하게 기억하는 방법은?
+>
+> A3. 3가지 브라우저 저장 방식을 비교 조사함 (context7 MDN/Next.js docs 참조):
+> - localStorage: JS로 접근 가능, XSS 탈취 위험. 영구 저장.
+> - httpOnly Cookie: JS 접근 불가, XSS 안전. 서버만 설정/읽기 가능.
+> - sessionStorage: 탭 닫으면 삭제. 매 세션 재입력 필요.
+> - Web Crypto API로 localStorage 암호화하는 방법도 있으나, 복호화 키 저장 문제가 재귀적으로 발생하여 의미 없음.
+
+> Q4. httpOnly Cookie만으로 충분한가?
+>
+> A4. Cookie 만료 시 또는 새 브라우저에서 재입력이 필요해 UX가 나빠진다. 특히 관리자 본인도 매번 키를 찾아야 하는 문제. 따라서 httpOnly Cookie(보안 주체) + localStorage(편의 백업) 병행이 적절하다.
+
+> Q5. localStorage 탈취 리스크는 개인 개발자 입장에서 수용 가능한가?
+>
+> A5. 체험 키는 Claude API 비용을 보호하는 수준이지 은행 계좌가 아니다. Worker rate limit(키당 일일 N회)으로 피해 상한을 건당 수백 원 수준으로 잡아두면, localStorage 탈취 리스크는 무시할 수 있다. 탈취 발견 시 Worker KV에서 해당 키를 삭제하면 즉시 차단.
+
+> Q6. 면접관에게 키를 전달하는 가장 마찰 없는 방법은?
+>
+> A6. URL 파라미터로 키를 포함하여 전달(blog.chan99k.dev?trial=abc-123). 면접관은 링크 클릭만으로 체험 시작. URL 없이 직접 방문한 사람은 모달에서 키 입력.
+
+**선택지 비교**
+
+| 방식 | 장점 | 단점 |
+|------|------|------|
+| Supabase Auth (full) | 표준 OAuth, 멀티유저 확장 | SSG 구조 훼손, 과잉 인프라 |
+| GitHub OAuth only | 개발자 타겟 적합 | OAuth 서버 필요, SSG 미호환 |
+| 키 기반 게이팅 | SSG 유지, Worker KV만으로 동작, 구현 간단 | 수동 키 관리, 확장성 제한 |
+
+**결정**
+
+블로그 자체 인증 미도입. AI 면접 체험은 수동 발급 키 + Cloudflare Worker 프록시로 접근 제어.
+
+**키 전달 경로 (2가지)**
+
+1. URL 전달 (면접관/지인): `blog.chan99k.dev?trial=abc-123` → Worker 검증 → Cookie 설정 + localStorage 저장 → 파라미터 제거 후 리다이렉트
+2. 모달 입력 (URL 없이 방문): 답변 입력 시 키 입력 모달 → Worker 검증 → Cookie 설정 + localStorage 저장
+
+**인증 플로우**
+
+```
+요청 발생
+  ├─ httpOnly Cookie 있음 → Worker 인증 통과 → Claude API 호출
+  ├─ Cookie 없음 + localStorage 있음 → 자동 재인증 → Cookie 재설정
+  └─ 둘 다 없음 → 키 입력 모달 표시
+```
+
+**4계층 방어**
+
+| 계층 | 역할 | 방어 대상 |
+|------|------|----------|
+| httpOnly Cookie | 실제 인증 수단, JS 접근 불가 | XSS 키 탈취 |
+| localStorage | Cookie 만료 시 자동 재인증 백업 | UX 마찰 |
+| Worker rate limit | 키당 일일 N회 호출 상한 | 비용 폭주 |
+| Worker KV 키 삭제 | 즉시 차단 | 비상 상황 |
+
+**인프라**
+
+```
+클라이언트 (SSG)           Cloudflare Worker          Claude API
+─────────────            ──────────────────         ──────────
+localStorage (키 백업)    KV Store (유효 키 목록)     API 호출
+httpOnly Cookie ───────→ 키 검증 + rate limit ────→ 응답 스트리밍
+```
+
+**근거**
+
+- 포트폴리오 시연 목적에 full auth는 과잉. 키 기반 게이팅이 비용 통제 + 시연 편의성 모두 충족.
+- DB 불필요 (Worker KV로 충분), Supabase Auth 불필요, SSG 구조 유지.
+- 독립 SaaS(interview.chan99k.dev)로 확장 시에는 기존 결정대로 Supabase Auth 적용.
+
+**파생 결정**
+
+- ADR-019 (AI 면접 비용 상한): Worker rate limit 설계 시 구체화
+- ADR-021 (배포 모드 전환): Worker 프록시 도입 시 SSG → SSG + Edge 혼합 고려
+
+---
+
+## ADR-024. AI 면접 비용 상한 — 2-tier 다이내믹 모델 + rate limit
+
+**상태**: 확정 (2026-06-11)
+
+**맥락**
+
+ADR-023에서 키 기반 게이팅을 결정했다. 이제 구체적인 비용 통제 수치가 필요하다. 관리자(본인)는 실전 수준 면접 연습이 목적이고, 체험 키 사용자(면접관)는 포트폴리오 시연 품질이 중요하다.
+
+**의사결정 과정 (Q&A 기록)**
+
+> Q1. 제한 단위를 턴/세션/토큰 중 어떤 것으로?
+>
+> A1. 턴(turn, API 호출 1회) 기반. 세션은 종료 시점 판단이 애매하고, 토큰은 스트리밍 중 정확히 카운팅하기 어렵다. 턴은 1 API call = 1턴으로 명확하다.
+
+> Q2. 체험판에 Haiku면 품질이 괜찮은가?
+>
+> A2. Haiku는 꼬리질문 깊이가 얕다. 면접관이 "AI 면접" 수준에 감탄하려면 최소 Sonnet이 필요. 면접관 체험은 많아야 월 10명 × 2세션이므로 Sonnet 비용(~3,000원/월)은 수용 가능.
+
+> Q3. 본인 연습용으로 Sonnet이면 시니어 면접관 수준의 날카로움이 나오는가?
+>
+> A3. Sonnet은 "괜찮은 면접관"이지 "날카로운 시니어"는 아니다. 답변 행간의 불확실성 포착, 예상치 못한 방향으로의 즉흥 압박, "왜?" 끝까지 파고들기는 Opus가 확실히 우세. 다만 하네스를 정교하게 설계하면 Sonnet도 일상 연습의 80%는 커버 가능.
+
+> Q4. Opus/Sonnet을 다이내믹하게 번갈아 쓸 수 있는가?
+>
+> A4. 가능하고 가장 실용적. 면접 턴의 성격에 따라 모델을 분기하면 비용을 40% 절감하면서 체감 품질은 유지된다:
+> - 답변 분석 + 꼬리질문 심화 → Opus (약점 포착이 핵심인 턴)
+> - 초기 질문 생성, 방향 전환, 종합 피드백 → Sonnet (패턴화 가능한 턴)
+> Worker에서 클라이언트가 보낸 턴 유형 태그를 기준으로 모델 분기.
+
+> Q5. Qwen 등 오픈소스 로컬 모델은?
+>
+> A5. 비용 0원이지만 현 단계에서는 오버엔지니어링. 70B+ 모델 필요(16GB+ VRAM), 응답 속도 ~10 tok/s (API 대비 1/8), RAG 파이프라인도 로컬 구성 필요. Phase 3 독립 SaaS에서 비용 최적화 옵션으로 재검토.
+
+**결정**
+
+2-tier 다이내믹 모델 + 턴 기반 rate limit.
+
+**비용 구조**
+
+```
+1턴 비용 (추정):
+  Opus 4.6:    ~130원 (input 3K + output 1K 토큰)
+  Sonnet 4.6:  ~25원
+
+다이내믹 1세션 (6턴, Opus 3 + Sonnet 3): ~465원
+Sonnet only 1세션 (6턴):                  ~150원
+```
+
+**rate limit 수치**
+
+| | 관리자 (Opus/Sonnet 혼합) | 체험 (Sonnet + 하네스 강화) |
+|---|:---:|:---:|
+| 턴당 입력 상한 | 4,000 토큰 | 4,000 토큰 |
+| 일일 제한 | 20턴 (~3세션) | 15턴 (~2세션) |
+| 월간 제한 | 150턴 (~25세션) | 50턴/키 |
+| 예산 할당 | ~11,500원 | ~3,500원 |
+| 월 총 예산 | **15,000원 hard cap** (초과 시 전체 중단) ||
+
+**다이내믹 모델 분기**
+
+```
+Worker 분기 로직:
+
+  관리자 키:
+    턴 유형 "analyze" | "deep-followup" → Opus
+    턴 유형 "init" | "pivot" | "feedback" → Sonnet
+
+  체험 키:
+    전 턴 → Sonnet (하네스로 품질 보완)
+```
+
+**Worker KV 키 구조**
+
+```json
+{
+  "key": "admin-xxx",
+  "tier": "dynamic",
+  "model": { "heavy": "opus", "light": "sonnet" },
+  "dailyLimit": 20,
+  "monthlyLimit": 150
+}
+
+{
+  "key": "guest-xxx",
+  "tier": "sonnet",
+  "model": { "heavy": "sonnet", "light": "sonnet" },
+  "dailyLimit": 15,
+  "monthlyLimit": 50
+}
+```
+
+**제한 계층**
+
+| 계층 | 적용 대상 | 역할 |
+|------|----------|------|
+| 턴당 입력 상한 | 전체 | 단일 요청 토큰 폭탄 방지 (프롬프트 인젝션) |
+| 일일 제한 | 키별 | 하루 비용 통제 |
+| 월간 제한 | 키별 | 월 누적 통제 |
+| 월 총 예산 | 전체 (모든 키) | 15,000원 hard cap, 초과 시 전체 중단 |
+
+**근거**
+
+- 본인 연습 목적이 더 크므로 Opus 품질이 필요하지만, 전 턴 Opus는 비용 과다 (39,000원/월).
+- 다이내믹 혼합으로 40% 절감하면서 체감 품질 90% 유지.
+- 체험 키는 Sonnet + 하네스 강화로 충분히 인상적인 데모 제공.
+- 15,000원/월 hard cap으로 최악의 경우에도 점심 1끼 수준.
+
+**파생 결정**
+
+- 면접관 페르소나별 SOUL.md 시스템 프롬프트 설계 필요 (AI_INTERVIEW_SYSTEM.md 참조)
+- 하네스 강화: Sonnet 전용 프롬프트 최적화로 꼬리질문 깊이 보완
+- Phase 3에서 오픈소스 로컬 모델(Qwen 70B+) 비용 최적화 재검토
+
+---
+
+## ADR-026. AI 면접 RAG 아키텍처 — Cloudflare Vectorize + 4-phase 면접 플로우
+
+**상태**: 확정 (2026-06-11)
+
+**맥락**
+
+ADR-024에서 2-tier 다이내믹 모델을 결정했다. 이제 면접 질문이 사용자의 블로그 글을 기반으로 맞춤 생성되어야 한다. 기존 AI_INTERVIEW_SYSTEM.md에서 pgvector 기반 RAG를 설계했으나, ADR-023에서 "DB 미도입" 원칙을 세웠으므로 벡터 저장소 선택이 필요하다. 또한 SaaS 확장 시나리오도 설계에 반영해야 한다.
+
+**의사결정 과정 (Q&A 기록)**
+
+> Q1. 블로그 글 기반 맞춤 면접을 구현하려면 RAG가 필요한가?
+>
+> A1. 글이 10편 이하이면 전체를 컨텍스트에 넣을 수도 있지만, 글이 늘어나면 토큰 한계에 걸린다. RAG로 관련 청크만 검색하여 컨텍스트에 포함하는 것이 확장 가능한 설계.
+
+> Q2. RAG 방식 비교 — 빌드타임 키워드 매칭 vs 벡터 검색?
+>
+> A2. 두 가지 경로를 비교:
+> - **A. 빌드타임 RAG**: Velite 빌드 시 MDX → JSON 청크 → Worker KV 저장. 면접 시 키워드 매칭으로 검색. 비용 0원이나 의미 검색 불가 (예: "멱등성" ↔ "재시도 안전성" 매칭 실패).
+> - **B. 벡터 DB**: MDX 섹션을 임베딩 모델에 통과시켜 벡터 저장. 면접 시 답변을 임베딩하여 코사인 유사도로 검색. 의미적으로 유사한 내용 검색 가능.
+> 글이 늘어나고 SaaS로 확장할수록 A의 검색 정밀도는 급락하고, B는 user_id별 필터로 자연스럽게 멀티유저 지원.
+
+> Q3. 벡터 DB 선택지는?
+>
+> A3. 세 가지 비교:
+> - **B1. Cloudflare Vectorize**: CF Workers 생태계 내장, 무료 tier 5M 벡터/30M 쿼리/월. CF 종속.
+> - **B2. Supabase pgvector**: PostgreSQL 확장, 무료 tier 500MB. 독립적, SaaS 자연.
+> - **B3. Neon pgvector**: Serverless PostgreSQL, 무료 tier 512MB. 독립적.
+
+> Q4. 개인용 단계에서 어떤 것을 선택?
+>
+> A4. B1 (Cloudflare Vectorize)로 시작. 이미 Cloudflare Pages + Workers 인프라를 사용 중이므로 추가 인프라 없이 완결. SaaS 단계에서 Supabase pgvector로 마이그레이션 재검토.
+
+**선택지 비교**
+
+| 방식 | 검색 품질 | 비용 | SaaS 확장성 | 인프라 복잡도 |
+|------|----------|------|------------|-------------|
+| A. 빌드타임 RAG (Worker KV) | 키워드만 (의미 매칭 불가) | 0원 | 어려움 | 최소 |
+| B1. Cloudflare Vectorize | 의미 검색 | 무료 tier | CF 종속, 마이그레이션 필요 | 낮음 (CF 내) |
+| B2. Supabase pgvector | 의미 검색 | 무료 tier | 자연스러움 | 중간 (외부 DB) |
+| B3. Neon pgvector | 의미 검색 | 무료 tier | 자연스러움 | 중간 (외부 DB) |
+
+**결정**
+
+B1 (Cloudflare Vectorize) 채택. SaaS 확장 시 B2 (Supabase pgvector) 재검토.
+
+**RAG 도입 트리거 조건**
+
+- 글 30편 미만: 전체 블로그 글을 LLM 컨텍스트에 직접 주입 (RAG 불필요)
+- 글 30편 이상: Vectorize RAG 파이프라인 가동 (아래 설계 적용)
+
+**RAG 파이프라인**
+
+```
+글 발행 시 (임베딩 생성)
+═══════════════════════════════════════════════════
+
+MDX 파일
+  │
+  ├── Velite 빌드: MDX → 섹션별 분할 (## 단위)
+  ├── 512 토큰 sliding window 청킹
+  ├── 임베딩 모델 호출 (Workers AI 내장 모델)
+  │   "멱등성 설계 패턴" → [0.12, -0.34, 0.87, ...] (768차원)
+  └── Cloudflare Vectorize에 저장
+      metadata: {slug, section, tags, publishedAt}
+
+면접 시 (검색 + 컨텍스트 주입)
+═══════════════════════════════════════════════════
+
+사용자 답변
+  │
+  ├── 답변 텍스트 임베딩
+  ├── Vectorize 코사인 유사도 검색 (top-5)
+  ├── 검색된 청크 + 면접 이력을 LLM 컨텍스트에 주입
+  └── LLM이 사용자 글을 인용하며 맞춤 질문 생성
+```
+
+**4-phase 면접 플로우**
+
+```
+Phase 1: 오프닝 (Sonnet, 1턴)
+────────────────────────────────────
+  시스템: 질문 풀에서 랜덤 선택
+    예) "Spring에서 @Transactional의 전파 속성 중
+         REQUIRED와 REQUIRES_NEW의 차이를 설명해주세요"
+  사용자: 답변
+
+  → 답변에서 키워드/의미 추출 → RAG 검색 트리거
+
+Phase 2: 탐색 (Sonnet, 2~3턴)
+────────────────────────────────────
+  면접관: 답변 기반 구체화 질문
+    "실제로 REQUIRES_NEW를 사용해본 경험이 있나요?"
+  사용자: "Giftify에서 결제 처리할 때..."
+  면접관: "결제 실패 시 롤백 범위는 어떻게 설정하셨나요?"
+
+  → 약점/빈틈 탐지 + RAG 글 대조
+
+Phase 3: 공격 (Opus, 2~3턴)
+────────────────────────────────────
+  면접관: 글에서 쓴 내용과 답변의 간극을 파고듦
+    "글에서는 cascade 문제를 분석하셨는데,
+     지금 말씀하신 트랜잭션 경계와 어떤 관계가 있나요?"
+
+  → 사용자가 쓴 글 인용하며 모순/빈틈 추격
+  → 스토리텔링 유지: "이 사람이 정말 이해하고 쓴 건가?"
+
+Phase 4: 마무리 (Sonnet, 1턴)
+────────────────────────────────────
+  면접관: 핵심 요약 질문 + 종합 피드백 생성
+```
+
+**세션 길이**
+
+| 모드 | 시간 | 턴 수 | Phase 구성 |
+|------|------|-------|-----------|
+| 30분 표준 | ~30분 | 6~8턴 | 1사이클 (P1→P2→P3→P4) |
+| 60분 심층 | ~60분 | 12~15턴 | 2사이클 (P1→P2→P3→P2→P3→P4) |
+
+**질문 풀 설계**
+
+| 항목 | 결정 |
+|------|------|
+| 초기 출처 | 직접 큐레이션 (하드코딩) |
+| 카테고리 | Spring, JPA/DB, 인프라, 설계패턴, 자료구조/알고리즘 등 |
+| 출제 로직 | 카테고리 내 랜덤 선택 |
+| 확장 Phase 1 | 사용자 블로그 태그 기반 자동 생성 |
+| 확장 SaaS | 기획, 디자인 등 비개발 직군 커버 + 질문 풀 자동화 |
+
+**SOUL.md 제어 원칙**
+
+```
+1. 처음 1턴은 질문 풀에서 정형화된 질문을 출제한다.
+2. 사용자 답변에서 키워드/의미를 추출하여 RAG 검색을 트리거한다.
+3. Phase 2에서 2~3턴 탐색하며 구체적 경험을 끌어낸다.
+4. Phase 3에서 사용자가 쓴 글을 인용하며 답변과의 간극을 파고든다.
+5. 사용자가 모르는 내용을 가르치지 않는다. 오직 검증만 한다.
+6. 전체 플로우의 스토리텔링 중심을 유지한다:
+   "이 사람이 정말 이해하고 경험한 것인가?"
+```
+
+**근거**
+
+- 키워드 매칭(A)은 글 10편까지는 동작하지만, "멱등성" ↔ "재시도 안전성" 같은 의미 매칭이 불가하여 면접 맞춤도가 떨어진다.
+- Cloudflare Vectorize(B1)는 이미 사용 중인 CF 인프라 안에서 완결되고 무료 tier가 충분하다.
+- SaaS 확장 시 Supabase pgvector(B2)로 마이그레이션하면 user_id별 벡터 분리가 자연스럽다. Vectorize 단계에서 임베딩 파이프라인을 확립해두면 마이그레이션 비용이 낮다.
+- 오프닝을 자기소개가 아닌 정형 기술질문으로 시작하면, 사용자가 즉시 기술 답변 모드에 진입하여 RAG 트리거 포인트가 풍부해진다.
+- 30분/60분 세션 모드는 실제 기술면접 포맷과 일치하여 연습 실효성이 높다.
+- 질문 풀을 직접 큐레이션으로 시작하고 자동화는 후순위. SaaS 확장 시 비개발 직군(기획, 디자인)까지 커버하는 로드맵.
+
+**파생 결정**
+
+- Workers AI 임베딩 모델 선정 필요 (bge-base-en-v1.5 또는 multilingual 모델)
+- SOUL.md 시스템 프롬프트에 4-phase 플로우 제어 로직 설계 필요
+- 질문 풀 초기 카테고리 및 문항 큐레이션 필요
+- SaaS 마이그레이션 체크리스트 별도 관리 (Vectorize → Supabase pgvector)
+
+---
+
+## 3인 페르소나 리뷰 결과 (2026-06-11)
+
+ADR-023 ~ ADR-029에 대해 CEO / CTO / 토스 대표 이승건 3인 페르소나가 경쟁적으로 리뷰를 수행했다.
+
+### 등급 매트릭스
+
+| ADR | CEO | CTO | 이승건 | 핵심 쟁점 |
+|-----|-----|-----|--------|----------|
+| 023 인증 | WARNING | WARNING | PASS | SSG + httpOnly Cookie 구조적 모순, URL 키 노출 |
+| 024 비용 | PASS | PASS | WARNING | 다이내믹 분기 과잉? Sonnet 단일로 시작 가능 |
+| 026 RAG+면접 | WARNING | WARNING | WARNING | 글 10편 미만에 RAG 필요한가, 한국어 임베딩 정밀도 |
+| 027 DB | PASS | PASS | PASS | 전원 합의 |
+| 028 CF Exit | PASS | PASS | CRITICAL | 개인 블로그에 exit strategy 과잉 |
+| 029 이미지 | WARNING | PASS | CRITICAL | 이미지 없는데 파이프라인 구축? |
+
+### 주요 지적 사항과 결정
+
+**1. ADR-023 httpOnly Cookie + SSG 구조적 모순 (CTO WARNING)**
+
+> CTO: "`output: 'export'`는 서버가 없으므로 httpOnly Cookie를 설정할 서버 응답이 없다. Worker가 Cookie를 설정하더라도 플로우가 복잡해진다."
+> CTO 대안: localStorage 단일 + Worker 1회용 토큰 교환 방식으로 단순화.
+
+> 이승건: PASS. "링크 하나로 체험 시작"이라는 UX 설계가 적절. httpOnly Cookie 구현 방식은 관심 밖 — 면접관 체험이 매끄러우면 된다.
+
+**결정: 유지.** CTO 지적은 기술적으로 타당하나, SSG 자체에 서버가 없어도 Cloudflare Worker가 API 프록시 역할을 이미 하고 있으므로 Worker 응답 헤더에서 `Set-Cookie`를 설정하는 것이 가능하다. "SSG에 서버가 없다"는 정적 페이지 렌더링 레이어의 이야기이고, 인증 플로우는 Worker 레이어에서 처리되므로 구조적 모순이 아닌 레이어 분리의 문제. ADR 본문에 "Worker가 httpOnly Cookie 설정 주체"임을 명시적으로 보완 필요.
+
+**2. ADR-024 다이내믹 모델 분기 과잉 (이승건 WARNING)**
+
+> 이승건: "Sonnet 단일 모델로 시작하세요. 면접관이 품질 부족하다고 피드백하면 그때 Opus 도입."
+
+**결정: 유지.** 다이내믹 분기는 설계 문서에 옵션으로 남겨두되, 초기 구현은 Sonnet 단일로 시작하고 실측 후 Opus 턴을 추가하는 점진적 접근이 가능. ADR 자체는 "최종 목표 아키텍처"를 기술하므로 수정 불필요.
+
+**3. ADR-026 RAG 시기상조 (전원 WARNING)**
+
+> CEO: "시장 검증 없이 RAG 구현은 위험."
+> CTO: "한국어 임베딩 정밀도 미검증, Vectorize 업데이트 느림."
+> 이승건: "글 10편이면 전체 컨텍스트에 넣어도 10K 토큰. RAG 불필요."
+
+**결정: 유지.** 지적은 타당하나 ADR은 "설계 의사결정"이지 "구현 일정"이 아님. RAG 파이프라인 설계는 확정하되, 실제 구현 시점은 Phase 2 서브페이즈에서 콘텐츠 볼륨에 따라 조정. 글 30편 미만 시점에서는 전체 컨텍스트 방식으로 시작하고, 30편 초과 시 RAG 전환하는 트리거 조건을 운영 가이드에 추가.
+
+**4. ADR-028 Exit Strategy 과잉 (이승건 CRITICAL)**
+
+> 이승건: "개인 블로그에 exit strategy가 필요한가? SSG 자체가 exit strategy. 멀티 클라우드 대비를 강조하면 '생각이 너무 많다'는 인상."
+
+**결정: 유지.** 기록 자체는 가치 있으나, 면접 포트폴리오 발표 시 이 ADR을 전면에 내세우지 않음. 내부 운영 참조 문서로만 활용. 이승건 지적의 핵심은 "과잉 강조 금지"이지 "기록 자체가 나쁘다"는 아님.
+
+**5. ADR-029 이미지 최적화 시기 (CEO WARNING + 이승건 CRITICAL)**
+
+> CEO: "이미지 10장 미만이면 수동 최적화가 더 빠르다."
+> 이승건: "콘텐츠가 없다. 글 10편 쓰는 게 이미지 파이프라인보다 ROI 높다."
+
+**결정: 유지.** 파이프라인을 지금 구축하되 구현 우선순위는 AI 면접(ADR-023~026) 이후로 배치. "글 쓰기"와 "인프라 구축"은 병렬 수행 가능하므로 이미지 파이프라인이 글쓰기를 블로킹하지 않음.
+
+### Phase 2 서브페이즈 분할 (CEO 제안 수용)
+
+CEO 제안을 수용하여 Phase 2를 3단계로 분할:
+
+| 서브페이즈 | 범위 | 목표 |
+|-----------|------|------|
+| P2.1 Core MVP | ADR-023 인증 + ADR-024 비용 + 정형 질문풀 (RAG 없이) | "동작하는 AI 면접" 시연 가능 |
+| P2.2 Personalization | ADR-027 DB + ADR-026 RAG | "블로그 기반 맞춤 면접" 완성 |
+| P2.3 Polish | ADR-029 이미지 최적화 | 성능 튜닝 |
+
+P2.1만으로도 채용 포트폴리오 시연 가능. P2.2가 늦어져도 리스크 통제.
