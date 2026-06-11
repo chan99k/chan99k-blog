@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { getAllPosts, getPostBySlug } from '@/lib/content'
 import { generatePostMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
+import Giscus from '@/components/Giscus'
 
 type PageProps = {
   params: Promise<{ slug: string }>
@@ -160,6 +161,8 @@ export default async function BlogPostPage({ params }: PageProps) {
           </div>
         </nav>
       )}
+
+      <Giscus />
     </main>
   )
 }
