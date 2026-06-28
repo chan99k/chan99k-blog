@@ -90,6 +90,7 @@ const projects = defineCollection({
       startDate: s.isodate(),
       status: s.enum(['completed', 'in-progress', 'archived']),
 
+      draft: s.boolean().default(false),
       endDate: s.isodate().optional(),
       github: s.string().url().optional(),
       demo: s.string().url().optional(),

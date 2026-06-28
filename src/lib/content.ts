@@ -98,12 +98,24 @@ export function getFeaturedPosts() {
 // ─────────────────────────────────────────────────────────────
 
 /**
- * 모든 프로젝트를 startDate 내림차순으로 반환
+ * 모든 프로젝트를 startDate 내림차순으로 반환 (draft 제외)
  */
 export function getAllProjects() {
-  return [...projects].sort((a, b) => {
-    return new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
-  })
+  return [...projects]
+    .filter((project) => !project.draft)
+    .sort((a, b) => {
+      return new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+    })
+}
+
+/**
+ * 모든 프로젝트 slug 반환 (draft 포함) — generateStaticParams 전용
+ *
+ * output: export 모드에서 generateStaticParams가 빈 배열을 반환하면
+ * Next.js 16이 빌드 에러를 발생시키므로, slug 생성에는 draft도 포함한다.
+ */
+export function getAllProjectSlugs() {
+  return projects.map((project) => project.slug)
 }
 
 /**
@@ -117,11 +129,11 @@ export function getProjectBySlug(slug: string) {
 }
 
 /**
- * featured = true인 프로젝트 목록 (startDate 내림차순)
+ * featured = true인 프로젝트 목록 (draft 제외, startDate 내림차순)
  */
 export function getFeaturedProjects() {
   return [...projects]
-    .filter((project) => project.featured === true)
+    .filter((project) => !project.draft && project.featured === true)
     .sort((a, b) => {
       return new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
     })

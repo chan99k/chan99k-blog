@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllProjects, getProjectBySlug } from '@/lib/content'
+import { getAllProjectSlugs, getProjectBySlug } from '@/lib/content'
 import { generateProjectMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import TableOfContents from '@/components/TableOfContents'
@@ -11,10 +11,7 @@ type PageProps = {
 }
 
 export async function generateStaticParams() {
-  const allProjects = getAllProjects()
-  return allProjects.map((project) => ({
-    slug: project.slug,
-  }))
+  return getAllProjectSlugs().map((slug) => ({ slug }))
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -65,7 +62,7 @@ export default async function ProjectPage({ params }: PageProps) {
   const { slug } = await params
   const project = getProjectBySlug(slug)
 
-  if (!project) {
+  if (!project || project.draft) {
     notFound()
   }
 
