@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllPosts, getPostBySlug } from '@/lib/content'
+import { getAllPosts, getAllPostSlugs, getPostBySlug } from '@/lib/content'
 import { generatePostMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import Giscus from '@/components/Giscus'
@@ -11,10 +11,7 @@ type PageProps = {
 }
 
 export async function generateStaticParams() {
-  const allPosts = getAllPosts()
-  return allPosts.map((post) => ({
-    slug: post.slug,
-  }))
+  return getAllPostSlugs().map((slug) => ({ slug }))
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -54,7 +51,7 @@ export default async function BlogPostPage({ params }: PageProps) {
   const { slug } = await params
   const post = getPostBySlug(slug)
 
-  if (!post) {
+  if (!post || post.status !== 'published') {
     notFound()
   }
 

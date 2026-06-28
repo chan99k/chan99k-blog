@@ -58,6 +58,17 @@ export function getPostBySlug(slug: string) {
 }
 
 /**
+ * 모든 포스트를 반환 (draft 포함) — generateStaticParams 전용
+ *
+ * output: export 모드에서 generateStaticParams가 빈 배열을 반환하면
+ * Next.js 16이 빌드 에러를 발생시키므로, slug 생성에는 draft도 포함한다.
+ * 실제 렌더링 시점에 draft 여부를 다시 확인해 notFound()로 처리.
+ */
+export function getAllPostSlugs() {
+  return posts.map((post) => post.slug)
+}
+
+/**
  * 카테고리별 포스트 목록 (발행된 것만, publishedAt 내림차순)
  *
  * @param category - 카테고리 (spring/kotlin/java/infra/algorithm/retro)
