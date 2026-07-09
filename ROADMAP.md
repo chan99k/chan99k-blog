@@ -211,16 +211,21 @@ Exit: **2026-07-31까지 5 posts + 1 project 발행** — 이 기준으로 주�
 - Phase 1.5 complete (5+ posts, 1+ project)
 - ADR-017 ~ ADR-020 decided
 
-### Scope (from PRD Section 10)
+### Scope (2026-07-10 축소 — RAG/DB/다이내믹 모델은 Phase 3로 재분류)
+
+Phase 2는 **MVP만** 담는다. AI 면접은 정형 질문 풀 + 전체 블로그 글 컨텍스트
+직접 주입(RAG 없이, Sonnet 단일)으로 시연 가능한 최소 형태를 만든다.
+근거: ADR-026 후속 재분류 노트 — RAG 트리거(글 30편)는 Phase 2 기간 내 도달 불가.
 
 | Feature | Subdomain | Priority |
 |---------|-----------|----------|
 | Giscus comments | blog.chan99k.dev | **Done** — Phase 1.5 중 선행 구현 (94d3f67) |
+| AI mock interview MVP (질문 풀 + 전체 컨텍스트) | blog.chan99k.dev | High — ADR-023 인증 + ADR-024 비용(Sonnet 단일) |
 | View count system | blog.chan99k.dev | Medium (requires Workers + KV) |
-| AI mock interview | interview.chan99k.dev | Medium (requires DB + Claude API) |
 | Cmd+K search | blog.chan99k.dev | Low (needs content volume) |
 | GSAP landing animation | blog.chan99k.dev | Low (nice-to-have) |
 | GA4 analytics | blog.chan99k.dev | Low (add when traffic matters) |
+| 이미지 최적화 파이프라인 (ADR-029) | blog.chan99k.dev | P2.3 Polish — 포스트 10편 또는 이미지 20개 초과 시 착수 |
 | Leitner Box | TBD | Low (usage viability uncertain) |
 
 ### Architecture Decisions — 확정 완료 (2026-06-11)
@@ -228,17 +233,42 @@ Exit: **2026-07-31까지 5 posts + 1 project 발행** — 이 기준으로 주�
 Phase 2 선행 설계 결정은 모두 확정됐다. 구현 시 해당 ADR 원문을 따른다.
 (초기 계획의 ADR-016~020 번호는 실제 기록 시 ADR-023~029로 재배번됨)
 
-1. ADR-023: 인증 전략 — 키 기반 게이팅 + 4계층 방어
-2. ADR-024: AI 면접 비용 상한 — 2-tier 다이내믹 모델 + rate limit
-3. ADR-026: AI 면접 RAG — Cloudflare Vectorize + 4-phase 플로우
-4. ADR-027: DB 호스팅 — GCP e2-micro PostgreSQL (면접 구현 시 셋업)
-5. ADR-028: Cloudflare exit strategy
-6. ADR-029: 이미지 최적화 — 빌드타임 sharp + custom loader
+Phase 2에서 구현하는 것:
+
+1. ADR-023: 인증 전략 — 키 기반 게이팅 + 4계층 방어 (Cookie 설정 플로우 보강본)
+2. ADR-024: AI 면접 비용 상한 — rate limit (초기 Sonnet 단일, 다이내믹 분기는 Phase 3)
+3. ADR-029: 이미지 최적화 — P2.3 Polish, 트리거 조건 충족 시
+
+설계만 확정, 구현은 Phase 3:
+
+4. ADR-026: AI 면접 RAG — Cloudflare Vectorize + 4-phase 플로우 (글 30편 트리거)
+5. ADR-027: DB 호스팅 — GCP e2-micro PostgreSQL (RAG/SaaS 단계에서 셋업)
+6. ADR-028: Cloudflare exit strategy (운영 참조 문서 — 구현 대상 아님)
 
 ### Timeline
 
 - Not scheduled — depends on hiring outcome and availability
 - Estimated: 4~8 weeks after Phase 1.5
+
+---
+
+## Phase 3 — Personalization & Scale
+
+2026-07-10 신설 — 기존 Phase 2.2(Personalization)를 승격. ADR-026 후속 재분류 참조.
+
+### Entry Criteria
+
+- Phase 2 MVP 운영 중 (AI 면접 시연 가능 상태)
+- 발행 글 30편 도달 (RAG 트리거) — 또는 전체 컨텍스트 주입의 토큰 한계 실측 도달
+
+### Scope
+
+| Item | ADR | 내용 |
+|------|-----|------|
+| Vectorize RAG 파이프라인 | ADR-026 | 임베딩 생성 + 코사인 검색 + 맞춤 질문 |
+| DB 셋업 | ADR-027 | GCP e2-micro PostgreSQL |
+| 2-tier 다이내믹 모델 | ADR-024 | Opus/Sonnet 턴 분기 (비용 40% 절감) |
+| 독립 SaaS 검토 | ADR-026 | interview.chan99k.dev + Supabase 마이그레이션 |
 
 ---
 
