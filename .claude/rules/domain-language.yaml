@@ -1,0 +1,99 @@
+# Blog Bounded Context — Ubiquitous Language
+# status: ACTIVE
+# 이 파일은 블로그 도메인 용어를 정의한다. 코드·문서·대화에서 일관되게 사용한다.
+# 스키마 SSOT는 velite.config.ts — 필드 변경 시 이 파일도 함께 갱신한다.
+
+bounded_context: blog
+
+terms:
+
+  Post:
+    ko: 포스트
+    definition: 기술 블로그 글. Velite posts 컬렉션의 단위 문서
+    fields:
+      - "title: string(1..100)  # 필수"
+      - "summary: string(1..300)  # 목록·SEO 노출"
+      - "publishedAt: isodate  # 정렬 기준 (내림차순)"
+      - "category: Category  # 6종 enum"
+      - "tags: string[](1..10)  # 소문자 kebab-case"
+      - "status: Status  # 기본값 draft"
+      - "featured: boolean  # 홈 노출 (기본 false)"
+    note: >
+      slug는 파일명에서 파생되며 발행 후 불변 (URL 계약).
+      readingTime·wordCount·permalink·toc는 Velite가 빌드 시 자동 생성 —
+      frontmatter에 작성하지 않는다.
+    code: velite.config.ts posts 컬렉션 → .velite/ Post 타입
+
+  Project:
+    ko: 프로젝트
+    definition: 프로젝트 쇼케이스. 채용 포트폴리오의 핵심 단위
+    fields:
+      - "title: string(1..80)"
+      - "role: string  # 프로젝트 내 역할"
+      - "techStack: string[]"
+      - "status: ProjectStatus  # completed | in-progress | archived"
+      - "draft: boolean  # 기본 false — Post의 status와 달리 boolean"
+      - "highlights: string[]  # 쇼케이스 카드 bullet, 측정 수치 포함 권장"
+    note: >
+      Post는 status enum(published/draft)으로, Project는 draft boolean으로
+      공개 여부를 표현한다 — 두 컬렉션의 가드 조건이 다름에 주의.
+      (post.status !== 'published' vs project.draft)
+    code: velite.config.ts projects 컬렉션 → .velite/ Project 타입
+
+  Category:
+    ko: 카테고리
+    kind: enum
+    definition: 포스트의 광역 분류 축. 면접관이 훑어보는 단위 (PRD 5.2)
+    values:
+      - spring     # 핵심 포지션 (목표 비중 35%)
+      - kotlin
+      - java
+      - infra
+      - algorithm
+      - retro      # 회고 — Tone B (인간적 어조) 영역
+    note: >
+      URL 계층에 영향 없음 — content/posts/{category}/ 파일 위치가 곧 분류.
+      velite.config.ts CATEGORIES와 src/lib/content.ts CATEGORIES가 수동 동기화
+      관계이므로 변경 시 두 곳 모두 수정한다.
+    code: velite.config.ts CATEGORIES / src/lib/content.ts CATEGORIES
+
+  Tag:
+    ko: 태그
+    definition: 포스트의 세부 필터. 셀프 리뷰 시 검색 단위 (PRD 5.2)
+    constraints:
+      - 소문자 영문·숫자·하이픈만 (kebab-case)
+      - 1~10개
+      - "기술명은 공식 표기의 소문자화: postgresql, spring-boot"
+
+  Status:
+    ko: 발행 상태
+    kind: enum
+    definition: 포스트의 공개 여부
+    values:
+      - published  # 목록·sitemap·feed·메타데이터 노출
+      - draft      # 전 노출 경로에서 제외, 상세 접근 시 404
+    note: >
+      draft 가드는 이중이다 — 렌더링(notFound)과 generateMetadata(기본값 폴백).
+      새 노출 경로 추가 시 published-only 헬퍼 사용이 기본.
+
+  Featured:
+    ko: 추천
+    definition: 홈 페이지 쇼케이스 노출 플래그. Post·Project 공통
+    note: published/non-draft 필터와 AND 조건으로만 노출된다
+
+  Slug:
+    ko: 슬러그
+    definition: URL 경로 식별자. 파일명(확장자 제외)에서 파생
+    constraints:
+      - kebab-case 영문
+      - 발행 후 불변 (URL 계약)
+    note: draft 상태여도 push 시 슬러그는 공개 열거 가능 — 슬러그 자체의 정보 노출에 주의
+
+  Permalink:
+    ko: 영구 링크
+    definition: "게시물의 정식 경로. /blog/{slug} 또는 /projects/{slug}"
+    note: Velite transform이 자동 생성 — 수동 조립 금지, 항상 permalink 필드 사용
+
+# ── Phase 2 예약 용어 (착수 시 구체화) ─────────────────────
+#   Interview(AI 모의면접), InterviewKey(체험 키, ADR-023),
+#   Persona(면접관 페르소나, ADR-015), CostTier(2-tier 모델, ADR-024)

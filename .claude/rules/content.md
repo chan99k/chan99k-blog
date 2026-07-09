@@ -1,0 +1,35 @@
+# 콘텐츠 규칙
+
+`content/**` 작업 시 적용. 작성 상세(frontmatter 전체 필드, MDX 문법, 이미지 규칙)는
+**`WRITING.md`가 SSOT** — 이 문서는 AI 작업 시 지켜야 할 상위 규칙만 정의한다.
+
+## 스키마 SSOT
+
+- frontmatter 스키마의 SSOT는 **`velite.config.ts`** — WRITING.md·이 문서와 어긋나면
+  velite가 맞고, 문서를 고친다
+- 카테고리(6종): `spring` / `kotlin` / `java` / `infra` / `algorithm` / `retro`
+- 파일 위치: `content/posts/{category}/{slug}.mdx`, `content/projects/{slug}.mdx`
+- **slug(파일명)는 발행 후 불변** — URL이므로 변경 금지. 오타는 발행 전에만 수정
+
+## draft 워크플로
+
+- 신규 포스트는 `status: draft`로 시작 (스키마 기본값), 프로젝트는 `draft: true`
+- draft여도 **push하면 슬러그가 공개적으로 열거 가능**해진다 (본문·메타는 404 처리) —
+  슬러그 자체가 스포일러인 글은 발행 직전까지 로컬에만 둔다
+- 발행 절차: 퇴고 완료 → `status: published` → `npm run build` 통과 확인 →
+  커밋 → push (= 즉시 프로덕션 공개)
+
+## 본문 작성 원칙 (PRD 5.3)
+
+이 블로그는 채용 포트폴리오다. 기술 포스트는:
+
+1. **검토한 대안과 기각 사유**를 반드시 포함한다
+2. **측정 가능한 수치**(지연시간, 처리량, 테스트 수)를 반드시 포함한다
+3. "이만큼 파본 주니어" 수준의 깊이를 목표로 한다
+
+## AI 보조 경계
+
+- 포스트 본문을 AI가 처음부터 대필하지 않는다 — 사용자 초안·경험 기반으로
+  구조 제안, 퇴고, 팩트체크만 보조한다 (채용 담당자가 읽는 글이다)
+- placeholder 문구(`[placeholder]`, `작성될 예정`)가 포함된 콘텐츠는
+  published/draft 해제 상태로 커밋하지 않는다 — 2026-07 라이브 노출 사고 이력

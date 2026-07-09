@@ -1,0 +1,69 @@
+# chan99k's Blog — PRD 캡처 + 구현 현황
+# 출처: PRD.md (2026-06-08 확정) — 상세는 원문 참조, 이 파일은 현황 추적용
+# completed 판정: 2026-07-10 코드·라이브 검증 (main 78e80a5)
+# 개발 시 이 파일을 보고 구현 여부를 판단·갱신한다.
+
+product: chan99k's Blog (blog.chan99k.dev)
+source: PRD.md
+captured_at: 2026-07-10
+
+vision: Spring/Kotlin 백엔드 개발자의 채용 포트폴리오 + 퍼스널 브랜드 자산
+goals:
+  - priority: primary
+    goal: 채용 포트폴리오 — 면접관에게 3분 내 "파고든 깊이" 증명
+  - priority: primary
+    goal: 퍼스널 브랜딩 — Spring/Kotlin 생태계 장기 투자
+  - priority: secondary
+    goal: 학습 정리 — 장기 기억을 위한 셀프 리뷰 도구
+
+phase_1_static_blog:
+  completed: true  # 2026-06-09 배포 완료. Lighthouse A11y 96 / BP 100 / SEO 100
+  items:
+    - SSG 블로그 (Next.js 16 output:export + Velite)
+    - Cloudflare Pages 배포 (blog.chan99k.dev)
+    - 전체 라우트 (홈/blog/projects/about-me/404/robots/sitemap/feed)
+    - 다크모드, MDX 렌더링, 코드 하이라이팅
+  post_phase1_additions:  # 로드맵 외 선행 구현
+    - Giscus 댓글 (Phase 2 항목이었으나 2026-06 선행 구현)
+    - draft 지원 (posts status enum + projects draft boolean)
+    - draft 메타데이터 누출 가드 (2026-07-10)
+
+phase_1_5_content:
+  completed: false  # 발행 콘텐츠 0건 — 현재 병목
+  target:
+    posts_published: 5     # 현황 0 (멱등성 포스트 draft 상태로 퇴고 대기)
+    projects_published: 1  # 현황 0 (Giftify 본문 작성 완료, draft 대기)
+    categories_covered: 3  # of 6
+  notes:
+    - 멱등성 포스트(spring-idempotency-design)가 가장 빠른 발행 1호 후보 — 본문 완성도 높음
+    - Giftify 프로젝트 draft 해제 시점 결정 필요 (현재 라이브 프로젝트 목록 0건)
+
+phase_2_dynamic:
+  completed: false
+  entry_criteria: Phase 1.5 완료 (포스트 5+, 프로젝트 1+)
+  items:
+    - name: Giscus 댓글
+      status: done  # 선행 구현됨
+    - name: AI 모의면접 (interview.chan99k.dev)
+      status: not_started
+      adr: [ADR-023 인증, ADR-024 비용, ADR-026 RAG, ADR-027 DB]
+    - name: 조회수 시스템
+      status: not_started  # Workers + KV 필요
+    - name: Cmd+K 검색
+      status: not_started  # 포스트 10+ 이후
+    - name: GA4 / GSAP 랜딩 / Leitner Box
+      status: not_started  # low priority
+
+content_principles:  # PRD 5.3 — 모든 기술 포스트의 필수 요건
+  - 검토한 대안과 기각 사유 포함
+  - 측정 가능한 수치 포함 (지연시간·처리량·테스트 수)
+  - '"이만큼 파본 주니어" 깊이 시그널'
+
+known_issues:
+  - id: I1
+    issue: ROADMAP.md의 Phase 2 ADR 번호(016~020)가 실제 ADR.md 번호(023~029)와 불일치
+    severity: LOW  # 문서 드리프트 — ROADMAP 갱신 시 함께 정리
+  - id: I2
+    issue: 라이브 프로젝트 목록이 0건 (Giftify draft) — 포트폴리오 공백 상태
+    severity: MED
+    action: Giftify 퇴고 → draft 해제가 최우선 콘텐츠 작업
