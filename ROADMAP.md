@@ -207,7 +207,7 @@ T-0.2 build split is confirmed — no longer a blocking risk. The highest remain
 
 | Feature | Subdomain | Priority |
 |---------|-----------|----------|
-| Giscus comments | blog.chan99k.dev | High (client-side, easy to add) |
+| Giscus comments | blog.chan99k.dev | **Done** — Phase 1.5 중 선행 구현 (94d3f67) |
 | View count system | blog.chan99k.dev | Medium (requires Workers + KV) |
 | AI mock interview | interview.chan99k.dev | Medium (requires DB + Claude API) |
 | Cmd+K search | blog.chan99k.dev | Low (needs content volume) |
@@ -215,14 +215,17 @@ T-0.2 build split is confirmed — no longer a blocking risk. The highest remain
 | GA4 analytics | blog.chan99k.dev | Low (add when traffic matters) |
 | Leitner Box | TBD | Low (usage viability uncertain) |
 
-### Architecture Decisions Required
+### Architecture Decisions — 확정 완료 (2026-06-11)
 
-Before Phase 2 implementation:
-1. ADR-016: Cloudflare exit strategy
-2. ADR-017: Database hosting (GCP e2-micro vs Neon vs Supabase)
-3. ADR-018: Authentication strategy
-4. ADR-019: AI interview cost ceiling
-5. ADR-020: Image optimization pipeline
+Phase 2 선행 설계 결정은 모두 확정됐다. 구현 시 해당 ADR 원문을 따른다.
+(초기 계획의 ADR-016~020 번호는 실제 기록 시 ADR-023~029로 재배번됨)
+
+1. ADR-023: 인증 전략 — 키 기반 게이팅 + 4계층 방어
+2. ADR-024: AI 면접 비용 상한 — 2-tier 다이내믹 모델 + rate limit
+3. ADR-026: AI 면접 RAG — Cloudflare Vectorize + 4-phase 플로우
+4. ADR-027: DB 호스팅 — GCP e2-micro PostgreSQL (면접 구현 시 셋업)
+5. ADR-028: Cloudflare exit strategy
+6. ADR-029: 이미지 최적화 — 빌드타임 sharp + custom loader
 
 ### Timeline
 
@@ -251,7 +254,14 @@ At the end of each session:
 | Wave 5 | Session 5 | Done | 프로젝트 목록(B안), 홈 페이지(B안), SEO, 404 — 3-agent 경쟁 채택 |
 | Wave 6 | Session 6 | Done | Cloudflare Pages 배포 + Lighthouse QA (A11y 96, BP 100, SEO 100) |
 
+### Phase 1.5 Progress (2026-07-10 기준)
+
+- 발행 포스트: **0/5** — spring-idempotency-design은 draft로 퇴고 대기
+- 발행 프로젝트: **0/1** — Giftify 본문 작성 완료, draft 해제 대기
+- 선행 구현: Giscus 댓글, draft 지원, draft 메타데이터 누출 가드, `/about` → `/about-me`, feed.xml
+- 상세 현황 추적: `.claude/rules/prd.yaml`
+
 ---
 
-*Last updated: 2026-06-09 — Phase 1 완료*
-*Timeline: Phase 1 target 2026-06-22, Phase 1.5 post-deployment, Phase 2 after 5 posts*
+*Last updated: 2026-07-10 — Phase 1.5 진행 중 (문서 드리프트 정리)*
+*Timeline: Phase 1 완료 2026-06-09, Phase 1.5 post-deployment, Phase 2 after 5 posts*
