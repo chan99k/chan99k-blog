@@ -17,6 +17,10 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
   const project = getProjectBySlug(slug)
+  // draft는 렌더링에서 404 처리되지만, 메타데이터도 제목·요약이 새지 않도록 기본값으로 폴백
+  if (!project || project.draft) {
+    return generateProjectMetadata(undefined)
+  }
   return generateProjectMetadata(project)
 }
 
