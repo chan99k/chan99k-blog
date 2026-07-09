@@ -179,20 +179,28 @@ T-0.2 build split is confirmed — no longer a blocking risk. The highest remain
 - blog.chan99k.dev live and rendering
 - At least 1 sample post visible
 
-### Scope
+### Content Pipeline (2026-07-10 확정 — "to be finalized" 종료)
 
-- Author 5 technical posts + 1 project showcase
-- Post candidates (to be finalized):
-  - Giftify-related (spring category, 2~3 posts)
-  - Kotlin/JVM depth (kotlin or java category)
-  - Infrastructure experience (infra category)
-  - Project showcase: Giftify (content/projects/giftify.mdx update)
+| # | 포스트 | 카테고리 | 상태 | Exit 조건 |
+|---|--------|---------|------|----------|
+| 1 | Spring 멱등성 설계 (spring-idempotency-design) | spring | draft (퇴고 대기) | 대안 비교·측정치 점검 → **발행 1호** |
+| 2 | 도메인 소유 UUID와 Hibernate (hibernate-domain-owned-uuid) | spring | draft (초안 완성도 높음) | 마스킹 네이밍 정리, 트레이드오프 퇴고 → 발행 |
+| 3 | @Transactional self-invocation (spring-transactional-self-invocation) | spring | draft (글감 단계) | 글 구성안 따라 본문 완성 → 발행 |
+| 4 | (TBD — kotlin 또는 infra) | kotlin/infra | 미착수 | 글감 선정 → 초고 → 발행 |
+| 5 | (TBD — infra 또는 java) | infra/java | 미착수 | 글감 선정 → 초고 → 발행 |
+| P | Giftify 프로젝트 쇼케이스 | project | draft (본문 완성) | 퇴고 → draft 해제 |
 
-### Timeline
+카테고리 커버 목표(3/6)를 위해 4·5번은 spring 외 카테고리에서 선정한다.
 
-- No fixed deadline — content quality over speed
-- Estimated: 2~4 weeks after Phase 1 deployment
-- Phase 2 entry requires 5 posts + 1 project published
+### Timeline (2026-07-10 ~ 2026-07-31, 3주)
+
+| Week | Target | Milestone |
+|------|--------|----------|
+| W1 (07-10 ~ 07-14) | 멱등성 포스트 퇴고·발행 | **첫 발행 포스트** |
+| W2 (07-15 ~ 07-21) | UUID + self-invocation 발행, Giftify draft 해제 | 누적 3편 + 프로젝트 1건 |
+| W3 (07-22 ~ 07-31) | 4·5번째 포스트 발행 | Phase 1.5 완료 (5 posts + 1 project) |
+
+Exit: **2026-07-31까지 5 posts + 1 project 발행** — 이 기준으로 주간 검증한다.
 
 ---
 
