@@ -10,13 +10,12 @@
 ```
 content/
 ├── posts/
-│   ├── backend/        -- Spring, JVM, API 설계, 이벤트 드리븐
-│   ├── database/       -- PostgreSQL, Redis, pgvector, 인덱스
-│   ├── infrastructure/ -- Cloudflare, GCP, Docker, CI/CD
+│   ├── spring/         -- Spring 생태계 (batch, jpa, security, modulith)
+│   ├── kotlin/         -- Kotlin 언어 (coroutine, dsl, sealed-class)
+│   ├── java/           -- JVM 기초 (concurrency, gc, jvm-internals)
+│   ├── infra/          -- Cloudflare, GCP, Docker, CI/CD, 모니터링
 │   ├── algorithm/      -- 자료구조, 알고리즘, 문제풀이
-│   ├── career/         -- 취준, 회고, 부캠, 면접 경험
-│   ├── retrospective/  -- 프로젝트 회고, 기술 부채 정리
-│   └── frontend/       -- Next.js, React, CSS (부수적)
+│   └── retro/          -- 프로젝트 회고, 취준·부캠 경험 (Tone B)
 └── projects/
     └── *.mdx           -- 프로젝트 쇼케이스 (Giftify, WashFit, bitz 등)
 ```
@@ -43,7 +42,7 @@ SpringIdempotency.mdx                 -- PascalCase 불가
 title: "제목을 여기에"          # 필수, max 100자, 따옴표로 감쌀 것
 summary: "한두 문장 요약"        # 필수, max 300자, 목록 페이지·SEO에 사용됨
 publishedAt: "2026-01-15"       # 필수, ISO 날짜 (YYYY-MM-DD)
-category: backend               # 필수, 아래 허용값 참조
+category: spring                # 필수, 아래 허용값 참조
 tags: [spring, redis]           # 필수, 1~10개, 소문자 kebab-case
 status: published               # 필수, published | draft (draft는 빌드에서 제외)
 
@@ -56,15 +55,16 @@ coverImage: /images/posts/xxx.png  # OG 이미지 등에 사용
 
 ### category 허용값
 
-| 값 | 대상 |
-|----|------|
-| `backend` | Spring, JVM, API 설계, 이벤트 드리븐 |
-| `database` | PostgreSQL, Redis, pgvector |
-| `infrastructure` | Cloudflare, GCP, Docker, CI/CD |
-| `algorithm` | 자료구조, PS |
-| `career` | 취준, 부캠, 면접 |
-| `retrospective` | 프로젝트 회고 |
-| `frontend` | Next.js, React, CSS |
+velite.config.ts `CATEGORIES`가 SSOT — 변경 시 이 표와 `src/lib/content.ts`도 함께 갱신.
+
+| 값 | 대상 | 목표 비중 (PRD 5.1) |
+|----|------|--------------------|
+| `spring` | Spring 생태계 (batch, jpa, security, modulith) | 35% |
+| `kotlin` | Kotlin 언어 (coroutine, dsl, multiplatform) | 15% |
+| `java` | JVM 기초 (concurrency, gc, record) | 10% |
+| `infra` | Cloudflare, GCP, Docker, CI/CD, 모니터링 | 15% |
+| `algorithm` | 자료구조, PS | 10% |
+| `retro` | 프로젝트 회고, 취준·부캠 (Tone B) | 15% |
 
 category는 URL 계층에 영향을 주지 않는다 (파일 위치가 결정).
 필터/탐색 UI에서만 사용된다.
@@ -218,7 +218,7 @@ Velite가 빌드 시 자동으로 계산한다.
 npx velite build
 
 # 오류 예시
-content/posts/backend/my-post.mdx
+content/posts/spring/my-post.mdx
  error Required  title        -- title 누락
  error Invalid enum value     -- category 오타
 ```
