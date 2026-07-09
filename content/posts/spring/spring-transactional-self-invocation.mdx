@@ -1,0 +1,97 @@
+---
+title: "Spring @Transactional self-invocation과 프록시의 한계"
+summary: "PR 리뷰에서 받은 '한 클래스로 합치자' 피드백은 왜 위험한가 — self-invocation이 트랜잭션을 조용히 무효화하는 원리와 빈 분리, TransactionTemplate 등 해법 스펙트럼"
+publishedAt: "2026-07-10"
+category: "spring"
+tags: ["spring", "transactional", "aop", "proxy"]
+status: "draft"
+---
+
+## 글의 훅 (실화 기반)
+
+PR 리뷰에서 "복잡하게 클래스 두 개로 나누지 말고, UseCase 안에 `@Transactional private fun`으로 합치자"는 피드백을 받았다. 겉보기엔 더 깔끔한 코드. 그러나 그 형태는 **컴파일도 되고 실행도 되는데 트랜잭션만 조용히 빠진다**. 에러가 나지 않는다는 점이 가장 위험하다.
+
+리뷰어가 제안한 형태:
+
+```kotlin
+class RegisterCatalogWithItemsUseCase(...) {
+    fun execute(request: RegisterItemsRequest): Long {
+        this.uploadArtifact()          // GCS 업로드
+        this.registerCatalog(novel, works) // ← 프록시를 안 탐!
+    }
+
+    @Transactional
+    private fun registerCatalog(...) { ... }
+}
+```
+
+## 핵심 팩트 (Spring 공식 문서 인용)
+
+두 가지 이유로 트랜잭션이 이중으로 무효화된다.
+
+**1) Self-invocation은 프록시를 우회한다:**
+
+> In the proxy mode (which is the default), only external method calls coming in through the proxy are intercepted. This means that self-invocation (in effect, a method within the target object calling another method of the target object) does not lead to an actual transaction at runtime even if the invoked method is marked with `@Transactional`.
+>
+> — [Spring Framework Reference — Using @Transactional](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html)
+
+**2) `private` 메서드는 프록시 적용 대상이 아니다:**
+
+> The `@Transactional` annotation is typically used on methods with `public` visibility. As of 6.0, `protected` or package-visible methods can also be made transactional for class-based proxies by default.
+>
+> — 같은 문서, "Method visibility and @Transactional" 단락. `private`은 CGLIB이 오버라이드할 수 없어 어떤 모드에서도 불가.
+
+**원리:** Spring의 `@Transactional`은 위임(delegate) 프록시로 동작한다. 주입받은 참조는 프록시지만, 객체 내부의 `this`는 원본 타깃 객체다. CGLIB이 서브클래스를 만들어도 내부에 별도 타깃 인스턴스를 두고 위임하는 구조라서, 서브클래싱을 하고도 `this` 우회 문제가 남는다.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant P as Proxy (트랜잭션 어드바이스)
+    participant T as Target (원본 객체)
+    C->>P: execute()
+    P->>T: execute() 위임
+    T->>T: this.registerCatalog() — 프록시 미경유, 트랜잭션 없음
+```
+
+## 해법 스펙트럼
+
+1. **빈 분리 (채택했던 정석)** — 트랜잭션 경계를 다른 빈의 public 메서드로. `RegisterCatalogWithItemsUseCase`(업로드 오케스트레이션, 트랜잭션 밖) + `CatalogRegistrationService.saveBundle`(`@Transactional`, DB 저장만)으로 분리. 부수 효과: GCS 업로드 같은 외부 I/O를 DB 트랜잭션 밖에 두어 커넥션 점유 시간 감소.
+2. **`TransactionTemplate` (리뷰 역제안)** — 프록시가 아니라 콜백 패턴이라 self-invocation 제약이 원천적으로 없음. "한 클래스"를 원하면 유일하게 정합적인 방법.
+
+    ```kotlin
+    fun execute(request: RegisterItemsRequest): Long {
+        val workResults = uploadArtifacts(request)                    // 트랜잭션 밖
+        return requireNotNull(
+            transactionTemplate.execute { saveBundle(workResults) }, // 트랜잭션 안
+        )
+    }
+    ```
+
+    공식 문서도 소수의 트랜잭션 연산에는 정식 옵션으로 안내: [Choosing Between Programmatic and Declarative Transaction Management](https://docs.spring.io/spring-framework/reference/data-access/transaction/tx-decl-vs-prog.html). 비용: 트랜잭션 코드가 로직에 섞임, `execute`의 nullable 반환 처리, 테스트에서 mock이 람다를 실행하도록 스텁 필요.
+3. **AspectJ 위빙** — 바이트코드에 직접 심어 해결. 설정 비용 큼.
+4. **`AopContext.currentProxy()`** — 공식 문서 스스로 "avoided if possible" 비권장.
+
+## 시야 확장: 이건 Spring의 문제지, 어노테이션의 문제가 아니다
+
+문제의 조건은 단 하나 — "장식된 코드"와 "원본 객체"가 분리돼 있고 `this`가 원본을 가리키는 구조.
+
+| 메커니즘 | 예시 | self-invocation |
+| --- | --- | --- |
+| 런타임 위임 프록시 | Spring(기본), CDI/EJB | 문제 있음 |
+| 바이트코드 위빙 | AspectJ 모드 | 문제 없음 |
+| 빌드 타임 서브클래싱 | Quarkus(ArC), Micronaut | 문제 없음 — 빈 인스턴스 자체가 생성된 서브클래스 |
+| 함수 데코레이션 | Python `@transaction.atomic`, TS 데코레이터 | 문제 없음 — 함수 자체를 교체 |
+| 명시적 블록 | Rails `transaction do`, Go GORM, .NET `TransactionScope` | 해당 없음 |
+
+- Spring이 런타임 프록시를 고수하는 건 트레이드오프: 특수 컴파일러 없이 순수 JVM만으로 동작하는 이식성 vs `this` 우회 구멍.
+- Quarkus/Micronaut의 해결은 GraalVM 네이티브 지원과 같은 뿌리(런타임 리플렉션을 빌드 타임으로 이동)의 부산물.
+- "트랜잭션 빈 분리" 패턴은 Spring 생태계 특유의 관용구 — **프레임워크의 구현 메커니즘이 애플리케이션 아키텍처까지 역류한 사례**라는 게 글의 결론 후보.
+
+## 글 구성 아이디어
+
+1. 리뷰 코멘트 실화로 시작 (겉보기 깔끔함 vs 조용한 무효화)
+2. 프록시 동작 원리 — 왜 `this`는 배신하는가 (시퀀스 다이어그램)
+3. 공식 문서로 못 박기 (인용 2개)
+4. 해법 스펙트럼과 각 트레이드오프
+5. 타 언어/프레임워크 비교로 확장 — "어노테이션이 아니라 구현 방식의 죄"
+6. 결론: 프레임워크 내부를 아는 것이 아키텍처 결정의 근거가 된다
