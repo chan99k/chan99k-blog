@@ -867,7 +867,10 @@ Wave 6은 홈페이지(T-6.1) 구현을 3개 경쟁 에이전트로 실행했다
 
 ---
 
-## ADR-023. Wave 7 — SEO 인프라 구현 결정
+## ADR-030. Wave 7 — SEO 인프라 구현 결정
+
+> NOTE: 원래 ADR-023이었으나 이후 Phase 2 설계 배치(ADR-023~029)와 번호가 충돌하여
+> ADR-030으로 재부여. 결정 시점은 번호와 무관하게 Wave 7 (2026-06-08).
 
 **상태**: 확정 (2026-06-08)
 
@@ -953,7 +956,10 @@ Next.js 16 output: 'export'에서 sitemap.ts, robots.ts, Route Handler 모두 `e
 
 ---
 
-## ADR-024. Cloudflare Pages 빌드 설정 — Static HTML Export + Velite 2단계 빌드
+## ADR-031. Cloudflare Pages 빌드 설정 — Static HTML Export + Velite 2단계 빌드
+
+> NOTE: 원래 ADR-024였으나 이후 Phase 2 설계 배치(ADR-023~029)와 번호가 충돌하여
+> ADR-031로 재부여. 결정 시점은 번호와 무관하게 배포 시점 (2026-06-09).
 
 **상태**: 확정
 
