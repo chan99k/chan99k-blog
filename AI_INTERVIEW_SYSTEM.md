@@ -5,6 +5,23 @@ chan99k's 블로그에 탑재되는 개인화 기술 면접 AI 시스템.
 
 ---
 
+> **정합성 노티스 (2026-07-10)** — 이 문서는 2026-06-08 원안이며, 이후 확정된
+> ADR-023~028 및 Phase 2 MVP 축소(ADR-026 후속 재분류)와 아래 항목이 충돌한다.
+> **충돌 시 ADR이 우선한다.** Phase 2 착수 시 이 표를 기준으로 본문을 재작성하고
+> 노티스를 제거할 것.
+>
+> | 이 문서 (원안) | 확정 결정 | 근거 |
+> |---------------|----------|------|
+> | pgvector(PostgreSQL) 전면 사용 | 벡터 스토어는 Cloudflare Vectorize. DB 자체가 Phase 3 (그 전까지 무DB, 상태는 Workers KV) | ADR-026, ADR-027 |
+> | Phase 1(개인) / Phase 2(멀티유저 SaaS) 구분 | 현행: Phase 2 = MVP(정형 질문 풀 + 전체 글 컨텍스트, RAG 없이), Phase 3 = Personalization(RAG·DB·다이내믹 모델) + SaaS 검토 | ROADMAP.md, ADR-026 후속 재분류 |
+> | 임베딩 파이프라인 (청킹, text-embedding-3-small, Route Handler 트리거) | Phase 3 — Vectorize 기준으로 재설계. Next.js Route Handler는 SSG 제약상 불가 (별도 Workers) | ADR-026, ADR-031 |
+> | `claude-opus-4-5` 면접 / haiku 채점 | Sonnet 단일로 시작, 모델 분리는 Phase 3 | ADR-024 |
+> | Supabase Auth + RLS (멀티유저) | 인증은 키 기반 게이팅 + Workers KV. Supabase는 Phase 3 독립 SaaS 검토 시에만 | ADR-023 |
+> | 구현 로드맵 (Phase 1a/1b/2) | ROADMAP.md Phase 2/3 섹션으로 대체됨 | ROADMAP.md |
+> | 다중 에이전트 채점·페르소나·가중치·모범 답안 하네스 | 설계는 유지하되 MVP 포함 범위 미확정 — Phase 2 착수 시 결정 | — |
+
+---
+
 ## 목적 및 범위
 
 - **Phase 1**: chan99k 개인 블로그 전용 (단일 유저, 로그인 없음)

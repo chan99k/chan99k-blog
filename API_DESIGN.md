@@ -5,6 +5,23 @@ Next.js 16 App Router Route Handlers 기반, Cloudflare Workers Edge Runtime 배
 
 ---
 
+> **정합성 노티스 (2026-07-10)** — 이 문서는 2026-06-08 원안이며, 이후 확정된
+> ADR-023~031 및 Phase 2 MVP 축소(ADR-026 후속 재분류)와 아래 항목이 충돌한다.
+> **충돌 시 ADR이 우선한다.** Phase 2 착수 시 이 표를 기준으로 본문을 재작성하고
+> 노티스를 제거할 것. 그 전까지 본문은 Phase 3 지향 원안 참고자료로만 사용한다.
+>
+> | 이 문서 (원안) | 확정 결정 | 근거 |
+> |---------------|----------|------|
+> | Next.js Route Handler + Edge Runtime, ISR | 블로그는 순수 SSG (`output: 'export'`) — 동적 API는 별도 Cloudflare Workers로 격리 | ADR-031, backend.md 배포 경계 |
+> | 인증: Phase 1 없음 → Phase 2 Supabase JWT | 키 기반 게이팅 + 4계층 방어 + httpOnly Cookie 플로우. 키·세션은 Workers KV (DB 미도입) | ADR-023 |
+> | 모델 `claude-opus-4-5` | Sonnet 단일로 시작, 2-tier 다이내믹 분기는 Phase 3 | ADR-024 |
+> | RAG 검색(`retrieveRelevantChunks`) + 임베딩 내부 API | MVP는 정형 질문 풀 + 전체 블로그 글 컨텍스트 직접 주입. RAG(Cloudflare Vectorize — pgvector 아님)는 Phase 3 | ADR-026 후속 재분류 |
+> | PostgreSQL 저장 (`onFinish` DB 저장, 세션 히스토리) | MVP는 무DB — 세션 상태는 Workers KV. DB(GCP e2-micro)는 Phase 3 | ADR-027 |
+> | 블로그 콘텐츠 API (`GET /api/posts` 등) | SSG가 정적으로 제공하므로 콘텐츠 API 불필요. 동적 필요분은 조회수뿐 | ADR-031 |
+> | Rate Limiting 표 | ADR-024 비용 상한 설계와 대조해 재산정 필요 | ADR-024 |
+
+---
+
 ## 기술 결정 요약
 
 | 항목 | 선택 | 이유 |

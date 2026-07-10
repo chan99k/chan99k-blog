@@ -209,7 +209,7 @@ Exit: **2026-07-31까지 5 posts + 1 project 발행** — 이 기준으로 주�
 ### Entry Criteria
 
 - Phase 1.5 complete (5+ posts, 1+ project)
-- ADR-017 ~ ADR-020 decided
+- ADR-023 ~ ADR-029 decided — 충족 (2026-06-11, 아래 Architecture Decisions 참조)
 
 ### Scope (2026-07-10 축소 — RAG/DB/다이내믹 모델은 Phase 3로 재분류)
 
