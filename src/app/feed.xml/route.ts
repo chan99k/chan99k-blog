@@ -12,7 +12,6 @@ import {
   SITE_URL,
   SITE_NAME,
   SITE_DESCRIPTION,
-  SITE_AUTHOR,
 } from '@/lib/metadata'
 
 /**

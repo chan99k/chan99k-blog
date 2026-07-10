@@ -12,6 +12,9 @@ export default function ThemeToggle() {
   useEffect(() => {
     const storedTheme = localStorage.getItem("theme") as Theme | null;
     if (storedTheme) {
+      // hydration-safe mounted 가드: 저장된 테마를 마운트 후 1회 동기화.
+      // 의도된 단발성 재렌더 (frontend.md 다크모드 패턴)
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setTheme(storedTheme);
     } else {
       // cookie에서 읽기 (SSR future-proofing)

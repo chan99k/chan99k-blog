@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // 프로젝트 코드가 아닌 로컬 작업 버퍼:
+    ".remember/**",
   ]),
 ]);
 

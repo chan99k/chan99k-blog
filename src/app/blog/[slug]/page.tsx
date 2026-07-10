@@ -76,7 +76,7 @@ export default async function BlogPostPage({ params }: PageProps) {
           className="mb-4 text-meta uppercase tracking-label text-[var(--text-muted)]"
           style={{ fontFamily: 'var(--font-code)' }}
         >
-          // {post.category}
+          {`// ${post.category}`}
         </div>
 
         <h1

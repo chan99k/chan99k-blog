@@ -12,6 +12,9 @@ export default function Giscus() {
   useEffect(() => {
     const root = document.documentElement
     const currentTheme = root.getAttribute("data-theme") === "dark" ? "dark" : "light"
+    // hydration-safe mounted 가드: SSR에서 알 수 없는 테마를 마운트 후 1회 동기화.
+    // 의도된 단발성 재렌더 (frontend.md 다크모드 패턴)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setGiscusTheme(currentTheme)
     setMounted(true)
 

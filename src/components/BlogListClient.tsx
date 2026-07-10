@@ -65,7 +65,7 @@ export default function BlogListClient({
             marginBottom: "16px",
           }}
         >
-          // categories
+          {"// categories"}
         </h2>
 
         {/* 전체 보기 */}
@@ -222,7 +222,7 @@ export default function BlogListClient({
               marginBottom: "8px",
             }}
           >
-            // blog
+            {"// blog"}
           </p>
           <h1
             style={{
