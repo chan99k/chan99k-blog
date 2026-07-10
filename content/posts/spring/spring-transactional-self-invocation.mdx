@@ -17,7 +17,7 @@ PR 리뷰에서 "복잡하게 클래스 두 개로 나누지 말고, UseCase 안
 class RegisterCatalogWithItemsUseCase(...) {
     fun execute(request: RegisterItemsRequest): Long {
         this.uploadArtifact()          // GCS 업로드
-        this.registerCatalog(novel, works) // ← 프록시를 안 탐!
+        this.registerCatalog(catalog, items) // ← 프록시를 안 탐!
     }
 
     @Transactional
@@ -60,9 +60,9 @@ sequenceDiagram
 
     ```kotlin
     fun execute(request: RegisterItemsRequest): Long {
-        val workResults = uploadArtifacts(request)                    // 트랜잭션 밖
+        val uploadResults = uploadArtifacts(request)                    // 트랜잭션 밖
         return requireNotNull(
-            transactionTemplate.execute { saveBundle(workResults) }, // 트랜잭션 안
+            transactionTemplate.execute { saveBundle(uploadResults) }, // 트랜잭션 안
         )
     }
     ```

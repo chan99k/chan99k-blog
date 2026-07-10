@@ -18,16 +18,16 @@ status: "draft"
 ```kotlin
 // domain
 class Catalog(val id: UUID = UUID.randomUUID(), /* ... */)
-class Item(val id: UUID = UUID.randomUUID(), val novelId: UUID, /* ... */) {
-    fun buildSourceKey(): ArtifactKey =            // novels/{novelId}/works/{id}/source.txt
-        ArtifactKey.of("novels/$novelId/works/$id/source.txt")
+class Item(val id: UUID = UUID.randomUUID(), val catalogId: UUID, /* ... */) {
+    fun buildSourceKey(): ArtifactKey =            // catalogs/{catalogId}/items/{id}/source.txt
+        ArtifactKey.of("catalogs/$catalogId/items/$id/source.txt")
 }
 ```
 
 ```kotlin
 // application — 저장 전에 id가 이미 있어야 경로를 만들고 업로드할 수 있다
-val work = Item(novelId = novel.id, metadata = input.toItemMetadata())
-val sourceKey = work.buildSourceKey()          // ← persist 이전
+val item = Item(catalogId = catalog.id, metadata = input.toItemMetadata())
+val sourceKey = item.buildSourceKey()          // ← persist 이전
 objectStorage.upload(sourceKey.toStorageKey(), converted, "text/plain")
 // ... 그 다음에야 DB save
 ```
@@ -217,8 +217,8 @@ register=create, edit=update로 의도가 이미 명확하다. isNew 추측을 �
 
 ```kotlin
 interface ItemRepository {
-    fun create(work: Item): Item   // → em.persist
-    fun update(work: Item): Item   // → em.merge
+    fun create(item: Item): Item   // → em.persist
+    fun update(item: Item): Item   // → em.merge
 }
 ```
 
