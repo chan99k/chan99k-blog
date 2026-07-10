@@ -44,7 +44,7 @@ phase_1_5_content:
     - title: 도메인 소유 UUID와 Hibernate
       slug: hibernate-domain-owned-uuid
       status: draft_review        # 초안 완성도 높음
-      blocker: 마스킹 네이밍(novelId 등 소문자 잔재) 정리 + 퇴고
+      blocker: 퇴고 (마스킹 잔재 정리 완료 — 2026-07-10)
       target_publish: 2026-07-21  # W2
     - title: "@Transactional self-invocation과 프록시의 한계"
       slug: spring-transactional-self-invocation
