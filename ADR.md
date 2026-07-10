@@ -1098,6 +1098,15 @@ Phase 2 (면접 구현 시): GCP e2-micro + PostgreSQL + CF Tunnel 셋업 → �
 
 D3. 빌드타임 sharp + next/image custom loader.
 
+**도입 트리거 조건 (2026-07-10 보강 — 3인 페르소나 리뷰 후속)**
+
+CEO WARNING·이승건 CRITICAL("이미지가 없는데 파이프라인 구축?")에 대한 보완.
+설계는 확정하되, 구현 착수는 아래 조건 중 하나를 충족할 때로 미룬다.
+
+- 발행 포스트 10편 도달, **또는** 콘텐츠 내 이미지 20개 초과
+- 그 전까지는 현상 유지: `<img>` + 수동 최적화 (squoosh 등으로 WebP 변환)
+- 구현 시점은 Phase 2.3 Polish — AI 면접 MVP(ADR-023~024)보다 후순위
+
 **아키텍처**
 
 ```
@@ -1384,6 +1393,36 @@ Phase 2에서 AI 모의면접 체험 기능을 블로그 랜딩 페이지에 탑
   ├─ Cookie 없음 + localStorage 있음 → 자동 재인증 → Cookie 재설정
   └─ 둘 다 없음 → 키 입력 모달 표시
 ```
+
+**Cookie 설정 플로우 (2026-07-10 보강 — 3인 페르소나 리뷰 후속)**
+
+CTO WARNING("SSG에는 httpOnly Cookie를 설정할 서버가 없다")에 대한 보완.
+Cookie 설정 주체는 정적 페이지가 아니라 **Cloudflare Worker**다. SSG는 렌더링
+레이어의 이야기이고, 인증은 Worker 레이어에서 처리된다.
+
+```
+클라이언트                          Cloudflare Worker
+─────────                          ─────────────────
+POST /api/trial/verify
+  body: { key: "abc-123" }  ────→  1. KV에서 키 존재/유효성 검증
+                                   2. 유효 시 응답 헤더에 Set-Cookie:
+                                      trial_token=<서명 토큰>;
+                                      HttpOnly; Secure; SameSite=Strict;
+                                      Max-Age=<TTL>
+응답 수신                    ←────  3. 200 + Set-Cookie
+  └─ 성공 시 키를 localStorage에
+     백업 저장 (편의 백업 레이어)
+
+이후 요청 (면접 API)
+  fetch(..., credentials: 'include')
+  → 브라우저가 Cookie 자동 첨부  ─→  Worker가 Cookie의 토큰 검증
+                                    → 통과 시 Claude API 프록시
+```
+
+- Worker와 블로그가 같은 사이트(`blog.chan99k.dev` + Worker 라우트)여야
+  `SameSite=Strict` Cookie가 첨부된다 — Worker를 커스텀 도메인 라우트로 바인딩.
+- Cookie 만료 시: 클라이언트가 401 수신 → localStorage 백업 키로
+  `/api/trial/verify` 자동 재호출 → Cookie 재설정 (인증 플로우 2번째 분기).
 
 **4계층 방어**
 
@@ -1686,6 +1725,18 @@ Phase 4: 마무리 (Sonnet, 1턴)
 - SOUL.md 시스템 프롬프트에 4-phase 플로우 제어 로직 설계 필요
 - 질문 풀 초기 카테고리 및 문항 큐레이션 필요
 - SaaS 마이그레이션 체크리스트 별도 관리 (Vectorize → Supabase pgvector)
+
+**후속 재분류 (2026-07-10)**
+
+이 ADR의 설계(Vectorize RAG, 4-phase 플로우)는 유지하되, **구현 시점을 Phase 3로
+재분류**한다. 근거는 3인 페르소나 리뷰 전원 WARNING과 본문의 트리거 조건(글 30편) —
+Phase 1.5 목표가 5편이므로 Phase 2 기간 내 30편 도달 가능성이 없다.
+
+- **Phase 2 (MVP)**: 정형 질문 풀 + 전체 블로그 글 컨텍스트 직접 주입 (RAG 없이).
+  ADR-023 인증 + ADR-024 비용 통제(Sonnet 단일 시작)만으로 "동작하는 AI 면접" 시연.
+- **Phase 3 (Personalization)**: 글 30편 도달 시 이 ADR의 RAG 파이프라인 가동.
+  ADR-027 DB 셋업, ADR-024의 2-tier 다이내믹 모델도 이 단계에서 함께 도입.
+- 기존 P2.2(Personalization)는 Phase 3로 승격 — ROADMAP.md Phase 2/3 구분 참조.
 
 ---
 

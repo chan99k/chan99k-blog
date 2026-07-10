@@ -66,21 +66,39 @@ phase_1_5_content:
       blocker: 퇴고 후 draft 해제 (현재 라이브 프로젝트 목록 0건 — MED)
       target_publish: 2026-07-21  # W2
 
-phase_2_dynamic:
+phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 phase_3로 (ADR-026 후속 재분류)
   completed: false
   entry_criteria: Phase 1.5 완료 (포스트 5+, 프로젝트 1+)
   items:
     - name: Giscus 댓글
       status: done  # 선행 구현됨
-    - name: AI 모의면접 (interview.chan99k.dev)
+    - name: AI 모의면접 MVP (정형 질문 풀 + 전체 블로그 컨텍스트 주입, RAG 없이)
       status: not_started
-      adr: [ADR-023 인증, ADR-024 비용, ADR-026 RAG, ADR-027 DB]
+      adr: [ADR-023 인증(Cookie 플로우 보강), ADR-024 비용(Sonnet 단일 시작)]
     - name: 조회수 시스템
       status: not_started  # Workers + KV 필요
     - name: Cmd+K 검색
       status: not_started  # 포스트 10+ 이후
+    - name: 이미지 최적화 파이프라인 (ADR-029)
+      status: not_started  # P2.3 Polish — 포스트 10편 또는 이미지 20개 초과 시 착수
     - name: GA4 / GSAP 랜딩 / Leitner Box
       status: not_started  # low priority
+
+phase_3_personalization:  # 2026-07-10 신설 — 기존 P2.2 승격 (ROADMAP Phase 3 참조)
+  completed: false
+  entry_criteria: Phase 2 MVP 운영 중 + 발행 글 30편 (RAG 트리거)
+  items:
+    - name: Vectorize RAG 파이프라인
+      status: not_started
+      adr: [ADR-026 RAG]
+    - name: DB 셋업 (GCP e2-micro PostgreSQL)
+      status: not_started
+      adr: [ADR-027 DB]
+    - name: 2-tier 다이내믹 모델 (Opus/Sonnet 턴 분기)
+      status: not_started
+      adr: [ADR-024 비용]
+    - name: 독립 SaaS 검토 (interview.chan99k.dev + Supabase)
+      status: not_started
 
 content_principles:  # PRD 5.3 — 모든 기술 포스트의 필수 요건
   - 검토한 대안과 기각 사유 포함
@@ -90,7 +108,8 @@ content_principles:  # PRD 5.3 — 모든 기술 포스트의 필수 요건
 known_issues:
   - id: I1
     issue: ROADMAP.md의 Phase 2 ADR 번호(016~020)가 실제 ADR.md 번호(023~029)와 불일치
-    severity: LOW  # 문서 드리프트 — ROADMAP 갱신 시 함께 정리
+    severity: LOW
+    resolved: 2026-07-10  # ROADMAP Phase 2 섹션에 재배번 주석 반영 완료
   - id: I2
     issue: 라이브 프로젝트 목록이 0건 (Giftify draft) — 포트폴리오 공백 상태
     severity: MED
