@@ -4,17 +4,28 @@
 
 ## 현재 상태 (2026-07-10)
 
-자동화된 테스트 프레임워크 없음. main 직커밋 + push 즉시 프로덕션 배포 구조이므로,
-**빌드 통과가 최소 안전망**이다.
+Vitest 도입됨 (단위 테스트 17건 — `content.ts` draft 필터링, `metadata.ts` 메타 생성).
+main 직커밋 + push 즉시 프로덕션 배포 구조이므로 **빌드+테스트 통과가 안전망**이다.
+CI가 없어 검증은 전부 로컬 책임이다.
 
 ## 커밋 전 필수 검증
 
 ```bash
-npm run build        # velite 스키마 검증 + TypeScript + SSG 생성 — 실패 시 커밋 금지
+npm run build        # velite 스키마 검증 + TypeScript + SSG 생성 + draft 누출 스모크(postbuild)
+npm test             # vitest run — 단위 테스트
 npx eslint .         # lint
 ```
 
 `src/**` 또는 `content/**`를 수정한 커밋은 예외 없이 로컬 빌드 통과 후 커밋한다.
+
+## 단위 테스트 규칙
+
+- 위치: 소스 옆 co-locate (`src/lib/content.test.ts`), 설정: `vitest.config.ts` (node 환경)
+- **`.velite` 실데이터를 테스트에서 직접 쓰지 않는다** — `vi.mock('../../.velite')`로
+  픽스처 주입. 실콘텐츠 의존 시 글 추가·발행마다 테스트가 깨진다
+- 1순위 보호 대상 (누출 사고 이력): published-only 필터, `getAll*Slugs`의 draft 포함
+  (빈 배열 = output:export 빌드 실패), `generate*Metadata(undefined)` → defaultMetadata 폴백
+- draft 가드 관련 코드 수정 시 여기에 테스트를 먼저 추가한다
 
 ## draft 누출 스모크 (자동 — 2026-07-10 스크립트화)
 
@@ -31,13 +42,7 @@ npx eslint .         # lint
 draft 가드 코드(`content.ts`, `[slug]/page.tsx`, `metadata.ts`)를 수정했다면
 draft 콘텐츠가 최소 1건 존재하는 상태에서 빌드해 이 검사가 실제로 도는지 확인한다.
 
-## 테스트 프레임워크 도입 시 (미결)
+## 보류 항목
 
-콘텐츠·컴포넌트가 늘어나 회귀가 반복되면 도입을 검토한다:
-
-- 단위/컴포넌트: Vitest + React Testing Library
-- 1순위 대상: draft 필터링 헬퍼(`content.ts`), metadata 생성(`metadata.ts`) —
-  누출 사고 이력이 있는 로직부터
-- E2E(Playwright)는 Phase 2 동적 기능 도입 전까지 보류
-
-도입 시 이 문서를 실제 규칙으로 갱신한다.
+- **React Testing Library**: 컴포넌트 테스트 수요가 생기면 도입 (현재 대상 0건 — 과설계 방지)
+- **E2E(Playwright)**: Phase 2 동적 기능 도입 전까지 보류

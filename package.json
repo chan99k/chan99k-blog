@@ -8,7 +8,9 @@
     "build": "velite build && next build",
     "postbuild": "node scripts/check-draft-leak.mjs",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@fontsource/pretendard": "^5.2.5",
@@ -29,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.7",
     "typescript": "^5",
-    "velite": "^0.3.1"
+    "velite": "^0.3.1",
+    "vitest": "^4.1.10"
   }
 }
