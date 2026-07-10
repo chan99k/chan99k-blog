@@ -16,19 +16,20 @@ npx eslint .         # lint
 
 `src/**` 또는 `content/**`를 수정한 커밋은 예외 없이 로컬 빌드 통과 후 커밋한다.
 
-## draft 누출 스모크 (수동)
+## draft 누출 스모크 (자동 — 2026-07-10 스크립트화)
 
-draft 가드 관련 코드(`content.ts`, `[slug]/page.tsx`, `metadata.ts`)를 수정하면
-빌드 후 산출물을 직접 검사한다:
+`scripts/check-draft-leak.mjs`가 `postbuild`로 자동 실행된다 — `npm run build`가
+성공해도 누출이 있으면 exit 1로 실패하므로 별도 수동 절차가 필요 없다.
 
-```bash
-# draft 슬러그의 exported HTML에 제목/요약이 없어야 한다 (0이면 정상)
-grep -c "<draft 포스트 제목 일부>" out/blog/<draft-slug>.html
-# 404 타이틀이어야 한다
-grep -o "<title>[^<]*</title>" out/blog/<draft-slug>.html
-```
+검사 내용 (draft = `posts.status !== 'published'`, `projects.draft === true`):
 
-sitemap.xml / feed.xml에 draft 슬러그가 없는지도 함께 확인한다.
+1. `out/` 전체 텍스트 산출물에 draft의 title/summary 미등장 (HTML escape 변형 포함)
+2. draft 페이지 `<title>`이 404 폴백인지
+3. sitemap.xml / feed.xml에 draft 슬러그 부재
+
+단독 실행: `node scripts/check-draft-leak.mjs` (빌드 산출물 필요).
+draft 가드 코드(`content.ts`, `[slug]/page.tsx`, `metadata.ts`)를 수정했다면
+draft 콘텐츠가 최소 1건 존재하는 상태에서 빌드해 이 검사가 실제로 도는지 확인한다.
 
 ## 테스트 프레임워크 도입 시 (미결)
 

@@ -6,6 +6,7 @@
     "dev": "next dev",
     "velite": "velite build",
     "build": "velite build && next build",
+    "postbuild": "node scripts/check-draft-leak.mjs",
     "start": "next start",
     "lint": "eslint"
   },
