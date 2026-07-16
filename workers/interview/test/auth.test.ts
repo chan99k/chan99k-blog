@@ -1,0 +1,54 @@
+import { env } from "cloudflare:test";
+import { describe, it, expect } from "vitest";
+import { Hono } from "hono";
+import { authMiddleware } from "../src/middleware/auth";
+import { sign } from "../src/lib/token";
+import { AppError, type Env } from "../src/types";
+
+function appWithAuth() {
+  const app = new Hono<{ Bindings: Env; Variables: { key: string } }>();
+  app.use("/guarded", authMiddleware);
+  app.get("/guarded", (c) => c.json({ key: c.get("key") }));
+  app.onError((e, c) =>
+    e instanceof AppError ? c.json({ error: e.code }, e.status as never) : c.json({ error: "X" }, 500),
+  );
+  return app;
+}
+
+describe("authMiddleware", () => {
+  it("passes with a valid cookie and exposes the key", async () => {
+    const token = await sign("admin-1", env.TOKEN_SIGNING_SECRET);
+    const res = await appWithAuth().request(
+      "/guarded",
+      { headers: { cookie: `trial_token=${token}` } },
+      env,
+    );
+    expect(res.status).toBe(200);
+    expect((await res.json() as { key: string }).key).toBe("admin-1");
+  });
+
+  it("rejects when no cookie is present (키 없음)", async () => {
+    const res = await appWithAuth().request("/guarded", {}, env);
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects a forged token (위조)", async () => {
+    const forged = await sign("admin-1", "attacker-secret");
+    const res = await appWithAuth().request(
+      "/guarded",
+      { headers: { cookie: `trial_token=${forged}` } },
+      env,
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects an expired token (만료)", async () => {
+    const expired = await sign("admin-1", env.TOKEN_SIGNING_SECRET, -1);
+    const res = await appWithAuth().request(
+      "/guarded",
+      { headers: { cookie: `trial_token=${expired}` } },
+      env,
+    );
+    expect(res.status).toBe(401);
+  });
+});
