@@ -103,7 +103,7 @@ public ResponseEntity<PaymentResponse> processPayment(
 ### 장단점 분석
 
 **장점:**
-- 초저지연 (Redis 조회 ~1ms)
+- 초저지연 (로컬 Redis 조회 ~1ms 수준, 추정치)
 - 구현 간단
 - 읽기 부하 오프로드
 
@@ -113,7 +113,7 @@ public ResponseEntity<PaymentResponse> processPayment(
 - 응답 직렬화 오버헤드
 
 <Callout tone="note">
-Redis는 **최종 일관성** 모델이므로, 분산 락 없이는 동시 쓰기를 막을 수 없다.
+단일 Redis 명령 자체는 원자적이지만, **조회→처리→캐싱이 하나의 원자적 연산이 아니다**(check-then-act). 두 요청이 동시에 캐시 미스를 만나면 둘 다 처리 단계로 진입해 중복이 발생한다 — 이를 막으려면 분산 락이나 `SET NX`가 필요하다. (Redis Cluster의 복제는 비동기라 별도의 최종 일관성 이슈가 있으나, 여기서의 race condition은 그와 무관하다.)
 </Callout>
 
 ---
@@ -216,11 +216,27 @@ public class PaymentService {
 PostgreSQL의 경우 `ON CONFLICT DO NOTHING` 구문으로 예외 없이 처리 가능하지만, **JPA에서는 영속성 컨텍스트 동기화 문제**가 발생할 수 있다.
 </Callout>
 
+### 장단점 분석
+
+**장점:**
+- 강력한 보장: DB Unique 제약이 **물리적으로** 중복을 차단하므로 애플리케이션 레벨의 경쟁 조건과 무관하다
+- 인프라 단순: 별도 캐시 계층이 없어 운영 부담이 적다
+- Redis 장애의 영향을 받지 않는다
+
+**단점:**
+- **모든 요청이 DB를 조회**한다 — 중복이 드문(신규 요청이 대다수인) 워크로드에서는 "중복이 아님을 확인하기 위한" 조회가 전체 트래픽에 부과된다
+- 멱등키 인덱스가 있어도 커넥션 풀·DB CPU를 소모하므로, 트래픽 급증 시 DB가 병목 지점이 된다
+- 캐시 계층이 없어 반복 조회를 오프로드할 수 없다
+
+→ **DB only는 정합성은 완벽하지만 읽기 부하를 애플리케이션이 온전히 DB에 떠넘긴다.** 이 지점이 다음 하이브리드 접근의 출발점이다.
+
 ---
 
 ## 접근법 3: 하이브리드 (Redis + DB)
 
 **최상의 성능과 안정성**을 모두 확보하는 전략. Redis로 빠른 중복 검사, DB로 최종 보장.
+
+이 조합이 유리한 이유는 **워크로드 특성**에 있다. 결제·주문 API는 실제 중복 요청 비율이 낮아 대부분 신규 요청인데, DB only는 그 신규 요청 전부에 멱등키 조회를 부과한다. Redis를 앞단에 두면 **이미 처리된 요청만 캐시 히트로 걸러내고**, 신규 요청의 최종 방어선은 DB Unique 제약이 맡는다 — 즉 **Redis는 성능 최적화, DB는 정합성 보증**으로 역할이 분리된다. 두 접근의 단점(Redis의 경쟁 조건, DB의 읽기 부하)을 서로가 상쇄하는 구조다.
 
 ### 구현 패턴
 
@@ -256,8 +272,14 @@ public class HybridIdempotencyService {
         try {
             paymentRepository.save(payment);
         } catch (DataIntegrityViolationException e) {
-            // Race condition — 재귀 호출로 처리된 결과 반환
-            return processPayment(idempotencyKey, request);
+            // Race condition — 먼저 성공한 트랜잭션의 결과를 재조회해 반환.
+            // 재귀 호출은 충돌이 반복될 경우 스택 오버플로 위험이 있어 지양한다.
+            Payment persisted = paymentRepository.findByIdempotencyKey(idempotencyKey)
+                .orElseThrow(() -> new IllegalStateException("멱등키 처리 실패: " + idempotencyKey));
+            PaymentResponse cachedResponse = PaymentResponse.from(persisted);
+            redisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(cachedResponse),
+                                            Duration.ofHours(24));
+            return cachedResponse;
         }
         
         // 외부 처리
@@ -291,7 +313,7 @@ public class HybridIdempotencyService {
          │ Not Found           └─────────────┘
          ▼
 ┌────────────────┐   Conflict  ┌─────────────┐
-│ DB INSERT      │────────────▶│ 재귀 호출   │
+│ DB INSERT      │────────────▶│ DB 재조회   │
 └────────┬───────┘             └─────────────┘
          │ Success
          ▼
@@ -312,8 +334,22 @@ public class HybridIdempotencyService {
 | **Hybrid** | **~2ms** (캐시), ~15ms (miss) | **높음** | **가능** | 높음 |
 
 <Callout tone="note">
-벤치마크 환경: PostgreSQL 14, Redis 7, Spring Boot 3.2, 로컬 테스트
+위 수치는 **로컬 환경 추정치**다 (PostgreSQL 14, Redis 7, Spring Boot 3.2, 단일 머신). DB·Redis가 같은 머신에 있어 **네트워크 RTT가 배제**되어 있으므로, 실제 프로덕션에서는 왕복 지연(보통 1~3ms)이 더해진다. 정확한 p99·TPS는 별도 부하 테스트로 측정해야 한다.
 </Callout>
+
+---
+
+## 실무 적용: Giftify 결제/지갑 API
+
+토이 예제를 넘어, 실제 서비스([Giftify](https://github.com/prgrms-be-adv-devcourse/beadv4_4_Team201_BE))에서는 앞의 하이브리드에 세 가지를 더했다.
+
+1. **AOP로 분리** — `@Idempotent(prefix, ttl)` 애너테이션 하나로 컨트롤러에서 멱등성 로직을 걷어냈다. 관심사 분리로 결제·주문·정산이 같은 메커니즘을 공유한다.
+
+2. **SETNX 락 + 상태머신** — 접근법 1의 check-then-act 대신 `setIfAbsent`(SETNX)로 키를 선점하고 `PROCESSING → COMPLETED`로 전이시킨다. 동시 요청 중 하나만 실제 처리에 진입하며, 나머지는 처리 중(`202 Accepted`)/완료(`200 OK`)를 구분해 응답한다. 비즈니스 로직이 실패하면 키를 삭제해 재시도를 허용한다.
+
+3. **Payload 해시 검증** — 같은 멱등키인데 요청 본문이 다르면 `PAYLOAD_MISMATCH`로 거부한다. 멱등키 재사용이나 클라이언트 버그를 잡는 방어선이다.
+
+최종 정합성은 여전히 DB Unique 제약(`transaction_key`, `history_key`)이 보증하고, `RepositoryExceptionTranslator`(AOP)가 제약 위반을 도메인 예외로 중앙 변환한다. Redis 일시 장애는 `@Retryable`(backoff 100ms×2)로 흡수한다.
 
 ---
 
@@ -376,7 +412,7 @@ public class HybridIdempotencyService {
 - **DB Unique 제약조건**: 최종 안전망 (필수)
 - **Hybrid**: 성능 + 안정성 균형 (프로덕션 권장)
 
-이 글의 코드는 [GitHub 저장소](https://github.com/chan99k/spring-idempotency-examples)에서 확인할 수 있으며, 실제 프로젝트에 적용 시 **트랜잭션 격리 수준, 타임아웃 설정, 모니터링**을 함께 고려해야 한다.
+이 글의 하이브리드 패턴을 실제로 적용한 코드는 [Giftify 멱등성 모듈](https://github.com/prgrms-be-adv-devcourse/beadv4_4_Team201_BE/tree/develop/support/web/src/main/java/giftify/support/web/idempotency)에서 확인할 수 있으며, 실제 프로젝트에 적용 시 **트랜잭션 격리 수준, 타임아웃 설정, 모니터링**을 함께 고려해야 한다.
 
 ---
 
