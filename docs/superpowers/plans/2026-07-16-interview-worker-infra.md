@@ -255,11 +255,15 @@ Expected: 2 tests PASS (`/health` 200, `/nope` 404).
 
 - [ ] **Step 10: 루트 .gitignore에 .dev.vars 추가**
 
-`.gitignore` 끝에 append:
+`.gitignore` 끝에 append (시크릿 + Worker 하위 node_modules — 루트 `/node_modules`는 루트만 무시하므로 명시 필요):
 ```
 # Worker 로컬 시크릿 (실값 — 커밋 금지)
 workers/*/.dev.vars
+# Worker 하위 의존성
+workers/*/node_modules
 ```
+
+이 스텝은 Step 9(`npm install`) **전에** 적용해 node_modules가 추적되지 않게 한다.
 
 - [ ] **Step 11: Commit**
 
