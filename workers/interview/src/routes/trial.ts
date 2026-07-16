@@ -7,7 +7,7 @@ const TOKEN_TTL_SEC = 86400;
 const trial = new Hono<{ Bindings: Env }>();
 
 trial.post("/api/trial/verify", async (c) => {
-  const body = await c.req.json<{ key?: string }>().catch(() => ({}));
+  const body = await c.req.json<{ key?: string }>().catch(() => ({}) as { key?: string });
   if (!body.key) throw new AppError("VALIDATION_ERROR", 400, "key가 필요합니다");
 
   const rec = await getKey(c.env, body.key);

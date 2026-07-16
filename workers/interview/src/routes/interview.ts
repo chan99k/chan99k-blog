@@ -8,7 +8,7 @@ import { AppError, type Env, type SessionState } from "../types";
 const interview = new Hono<{ Bindings: Env; Variables: { key: string } }>();
 
 interview.post("/api/interview/sessions", authMiddleware, async (c) => {
-  const body = await c.req.json<{ postSlugs?: string[]; mode?: "standard" | "deep" }>().catch(() => ({}));
+  const body = await c.req.json<{ postSlugs?: string[]; mode?: "standard" | "deep" }>().catch(() => ({}) as { postSlugs?: string[]; mode?: "standard" | "deep" });
   const session: SessionState = {
     sessionId: crypto.randomUUID(),
     key: c.get("key"),
@@ -30,7 +30,7 @@ interview.post(
   rateLimitMiddleware,
   async (c) => {
     const id = c.req.param("id");
-    const body = await c.req.json<{ content?: string }>().catch(() => ({}));
+    const body = await c.req.json<{ content?: string }>().catch(() => ({}) as { content?: string });
     if (!body.content) throw new AppError("VALIDATION_ERROR", 400, "content가 필요합니다");
 
     const session = await getSession(c.env, id);
