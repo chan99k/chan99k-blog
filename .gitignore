@@ -51,3 +51,8 @@ next-env.d.ts
 
 # subagent-driven-development 진행 원장 (scratch — 버전 관리 대상 아님)
 /.superpowers/
+
+# Worker 로컬 시크릿 (실값 — 커밋 금지)
+workers/*/.dev.vars
+# Worker 하위 의존성
+workers/*/node_modules
