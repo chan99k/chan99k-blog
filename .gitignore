@@ -42,3 +42,6 @@ next-env.d.ts
 
 # Velite 빌드 출력물 (next build 시 자동 재생성)
 .velite
+
+# graphify 지식 그래프 산출물 (commit hook이 자동 재생성 — 버전 관리 대상 아님)
+/graphify-out/
