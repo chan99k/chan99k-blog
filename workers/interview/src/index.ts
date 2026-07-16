@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import { AppError, type Env } from "./types";
+import trial from "./routes/trial";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/health", (c) => c.json({ ok: true }));
+app.route("/", trial);
 
 app.onError((err, c) => {
   if (err instanceof AppError) {
