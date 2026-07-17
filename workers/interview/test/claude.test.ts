@@ -44,4 +44,19 @@ describe("claudeStreamer", () => {
       claudeStreamer(env, { system: "S", messages: [{ role: "user", content: "hi" }] }),
     ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
   });
+
+  it("텍스트가 아닌 이벤트(message_start/stop)는 건너뛰고 텍스트 델타만 방출한다", async () => {
+    const fixture =
+      'data: {"type":"message_start","message":{"id":"x"}}\n\n' +
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"A"}}\n\n' +
+      'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"B"}}\n\n' +
+      'data: {"type":"message_stop"}\n\n';
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, fixture, { headers: { "content-type": "text/event-stream" } });
+
+    const source = await claudeStreamer(env, { system: "S", messages: [{ role: "user", content: "hi" }] });
+    expect(await collect(source)).toEqual(["A", "B"]);
+  });
 });

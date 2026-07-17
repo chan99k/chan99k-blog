@@ -52,7 +52,7 @@ function extractTextDelta(rawEvent: string): string | null {
   for (const line of rawEvent.split("\n")) {
     if (!line.startsWith("data:")) continue;
     const json = line.slice(5).trim();
-    if (!json || json === "[DONE]") return null;
+    if (!json || json === "[DONE]") continue;
     try {
       const evt = JSON.parse(json) as {
         type?: string;
@@ -64,7 +64,6 @@ function extractTextDelta(rawEvent: string): string | null {
     } catch {
       // 부분 프레임/비JSON 라인 무시
     }
-    return null;
   }
   return null;
 }
