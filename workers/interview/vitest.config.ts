@@ -9,6 +9,7 @@ export default defineWorkersConfig({
           bindings: {
             TOKEN_SIGNING_SECRET: "test-signing-secret",
             TRIAL_KEY_SEED: "test-key-seed",
+            ANTHROPIC_API_KEY: "test-anthropic-key",
           },
         },
       },

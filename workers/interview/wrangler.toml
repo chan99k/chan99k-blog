@@ -16,3 +16,7 @@ id = "placeholder_sessions"
 [[kv_namespaces]]
 binding = "COUNTERS"
 id = "placeholder_counters"
+
+[[kv_namespaces]]
+binding = "CORPUS"
+id = "placeholder_corpus"

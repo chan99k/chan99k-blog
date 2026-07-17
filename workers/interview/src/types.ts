@@ -2,8 +2,10 @@ export interface Env {
   KEYS: KVNamespace;
   SESSIONS: KVNamespace;
   COUNTERS: KVNamespace;
+  CORPUS: KVNamespace;
   TOKEN_SIGNING_SECRET: string;
   TRIAL_KEY_SEED: string;
+  ANTHROPIC_API_KEY: string;
 }
 
 export class AppError extends Error {
