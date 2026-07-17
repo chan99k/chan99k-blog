@@ -47,4 +47,34 @@ describe("sse", () => {
     expect(body.indexOf('"w0 "')).toBeLessThan(body.indexOf('"w499"'));
     expect(body.indexOf('"w499"')).toBeLessThan(body.indexOf('"type":"finish"'));
   });
+
+  it("onFinish 성공 시 finish 프레임이 나온다", async () => {
+    const res = streamResponse(stubStreamer("a b"), async () => {});
+    const body = await readAll(res);
+    expect(body).toContain('"type":"finish"');
+    expect(body).not.toContain('"type":"error"');
+  });
+
+  it("onFinish 실패 시 finish 대신 error 프레임이 나온다", async () => {
+    const res = streamResponse(stubStreamer("a b"), async () => {
+      throw new Error("KV write 실패");
+    });
+    const body = await readAll(res);
+    expect(body).toContain('"type":"error"');
+    expect(body).not.toContain('"type":"finish"');
+    // 텍스트 청크는 error 이전에 이미 전송됨
+    expect(body.indexOf('"type":"text"')).toBeLessThan(body.indexOf('"type":"error"'));
+  });
+
+  it("소스가 스트림 도중 throw하면 error 프레임을 낸다 (Claude 스트림 중단)", async () => {
+    async function* broken(): AsyncIterable<string> {
+      yield "부분 ";
+      throw new Error("스트림 끊김");
+    }
+    const res = streamResponse(broken());
+    const body = await readAll(res);
+    expect(body).toContain('"type":"text","text":"부분 "');
+    expect(body).toContain('"type":"error"');
+    expect(body).not.toContain('"type":"finish"');
+  });
 });

@@ -13,17 +13,25 @@ export function streamResponse(
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let full = "";
-      for await (const chunk of source) {
-        full += chunk;
+      try {
+        for await (const chunk of source) {
+          full += chunk;
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ type: "text", text: chunk })}\n\n`),
+          );
+        }
+        if (onFinish) await onFinish(full); // 세션 저장 + 예산 누적
         controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ type: "text", text: chunk })}\n\n`),
+          encoder.encode(`data: ${JSON.stringify({ type: "finish", finishReason: "stop" })}\n\n`),
         );
+      } catch {
+        // 스트림 중단 또는 onFinish(저장) 실패 — close 이전이므로 enqueue 유효
+        controller.enqueue(
+          encoder.encode(`data: ${JSON.stringify({ type: "error", message: "스트림 처리 실패" })}\n\n`),
+        );
+      } finally {
+        controller.close();
       }
-      controller.enqueue(
-        encoder.encode(`data: ${JSON.stringify({ type: "finish", finishReason: "stop" })}\n\n`),
-      );
-      controller.close();
-      if (onFinish) await onFinish(full);
     },
   });
   return new Response(stream, {
