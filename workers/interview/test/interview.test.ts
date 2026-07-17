@@ -22,6 +22,10 @@ beforeAll(async () => {
     "admin-1",
     JSON.stringify({ key: "admin-1", tier: "sonnet", dailyLimit: 20, monthlyLimit: 150 }),
   );
+  await env.KEYS.put(
+    "admin-2",
+    JSON.stringify({ key: "admin-2", tier: "sonnet", dailyLimit: 20, monthlyLimit: 150 }),
+  );
   await env.CORPUS.put("persona:default", "너는 채용 면접관이다");
   cookie = `trial_token=${await sign("admin-1", env.TOKEN_SIGNING_SECRET)}`;
   fetchMock.activate();
@@ -122,5 +126,17 @@ describe("interview routes", () => {
       body: JSON.stringify({ content: "hi" }),
     });
     expect(res.status).toBe(404);
+  });
+
+  it("다른 키로 생성한 세션에 메시지 전송 시 403 SESSION_FORBIDDEN", async () => {
+    const id = await createSession(); // admin-1(기존 cookie)로 생성
+    const otherCookie = `trial_token=${await sign("admin-2", env.TOKEN_SIGNING_SECRET)}`;
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: otherCookie },
+      body: JSON.stringify({ content: "안녕하세요" }),
+    });
+    expect(res.status).toBe(403);
+    expect((await res.json() as { error: string }).error).toBe("SESSION_FORBIDDEN");
   });
 });

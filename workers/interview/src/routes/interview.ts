@@ -48,6 +48,9 @@ interview.post(
 
     const session = await getSession(c.env, id);
     if (!session) throw new AppError("SESSION_NOT_FOUND", 404, "세션을 찾을 수 없습니다");
+    if (session.key !== c.get("key")) {
+      throw new AppError("SESSION_FORBIDDEN", 403, "다른 키로 생성한 세션에 접근할 수 없습니다");
+    }
 
     const persona = await getPersona(c.env);
     const posts = await getPublishedPosts(c.env);
