@@ -53,6 +53,17 @@ describe("interview routes", () => {
     expect(sess?.turnCount).toBe(1);
   });
 
+  it("rejects an empty-content message with 400", async () => {
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "" }),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
   it("returns 404 for messages to an unknown session", async () => {
     const res = await SELF.fetch("https://example.com/api/interview/sessions/nope/messages", {
       method: "POST",

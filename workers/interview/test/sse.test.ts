@@ -35,4 +35,16 @@ describe("sse", () => {
     await readAll(res);
     expect(captured).toBe("x y");
   });
+
+  it("streams large content without dropping chunks (과대 입력)", async () => {
+    const words = Array.from({ length: 500 }, (_, i) => `w${i}`);
+    const res = streamResponse(stubStreamer(words.join(" ")));
+    const body = await readAll(res);
+    // 단어 수만큼 text 프레임 + finish 프레임 1개, 순서·개수 보존 확인
+    expect(body.match(/"type":"text"/g)?.length).toBe(500);
+    expect(body.match(/"type":"finish"/g)?.length).toBe(1);
+    // 첫 청크는 후행 공백("w0 "), 마지막은 공백 없음("w499") — 순서 보존 확인
+    expect(body.indexOf('"w0 "')).toBeLessThan(body.indexOf('"w499"'));
+    expect(body.indexOf('"w499"')).toBeLessThan(body.indexOf('"type":"finish"'));
+  });
 });
