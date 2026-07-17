@@ -1,15 +1,36 @@
-import { env, SELF } from "cloudflare:test";
-import { describe, it, expect, beforeAll } from "vitest";
+import { env, SELF, fetchMock } from "cloudflare:test";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { sign } from "../src/lib/token";
+import { budgetKey } from "../src/lib/budget";
 
 let cookie: string;
+
+const SSE_FIXTURE =
+  'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"좋은 "}}\n\n' +
+  'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"답변입니다"}}\n\n' +
+  'data: {"type":"message_stop"}\n\n';
+
+function mockClaudeOnce() {
+  fetchMock
+    .get("https://api.anthropic.com")
+    .intercept({ path: "/v1/messages", method: "POST" })
+    .reply(200, SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+}
 
 beforeAll(async () => {
   await env.KEYS.put(
     "admin-1",
     JSON.stringify({ key: "admin-1", tier: "sonnet", dailyLimit: 20, monthlyLimit: 150 }),
   );
+  await env.CORPUS.put("persona:default", "너는 채용 면접관이다");
   cookie = `trial_token=${await sign("admin-1", env.TOKEN_SIGNING_SECRET)}`;
+  fetchMock.activate();
+  fetchMock.disableNetConnect();
+});
+
+afterEach(async () => {
+  // 예산 카운터 정리(L4 테스트 격리)
+  await env.COUNTERS.delete(budgetKey(new Date()));
 });
 
 async function createSession(): Promise<string> {
@@ -37,20 +58,50 @@ describe("interview routes", () => {
     expect(res.status).toBe(401);
   });
 
-  it("streams a stub SSE reply and updates the session", async () => {
+  it("실 Claude SSE 응답을 스트리밍하고 세션을 갱신한다", async () => {
+    mockClaudeOnce();
     const id = await createSession();
     const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie },
-      body: JSON.stringify({ content: "hello there" }),
+      body: JSON.stringify({ content: "저는 트랜잭션 전파를 이렇게 이해합니다" }),
     });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const text = await res.text();
+    expect(text).toContain("좋은 ");
+    expect(text).toContain("답변입니다");
     expect(text).toContain('"type":"finish"');
-    // 세션 turnCount 갱신 확인
-    const sess = await env.SESSIONS.get<{ turnCount: number }>(`sess:${id}`, "json");
+    const sess = await env.SESSIONS.get<{
+      turnCount: number;
+      messages: { role: string; content: string }[];
+    }>(`sess:${id}`, "json");
     expect(sess?.turnCount).toBe(1);
+    // 어시스턴트 응답이 세션에 저장됨
+    expect(sess?.messages.at(-1)).toMatchObject({ role: "assistant", content: "좋은 답변입니다" });
+  });
+
+  it("계층1: content 추정 토큰이 4,000 초과면 400 TOKEN_LIMIT", async () => {
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "가".repeat(6001) }), // ceil(6001/1.5)=4001 > 4000
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toBe("TOKEN_LIMIT");
+  });
+
+  it("계층4: 월 전역 예산 도달 시 503 BUDGET_EXCEEDED", async () => {
+    await env.COUNTERS.put(budgetKey(new Date()), "15000");
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "안녕하세요" }),
+    });
+    expect(res.status).toBe(503);
+    expect((await res.json() as { error: string }).error).toBe("BUDGET_EXCEEDED");
   });
 
   it("rejects an empty-content message with 400", async () => {
