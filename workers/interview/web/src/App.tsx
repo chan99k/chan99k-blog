@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { KeyGate } from "./screens/KeyGate";
+import { Chat } from "./screens/Chat";
+
 export default function App() {
-  return <main>면접 UI 준비 중</main>;
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  return sessionId ? <Chat sessionId={sessionId} /> : <KeyGate onEnter={setSessionId} />;
 }
