@@ -6,6 +6,7 @@ export interface Env {
   TOKEN_SIGNING_SECRET: string;
   TRIAL_KEY_SEED: string;
   ANTHROPIC_API_KEY: string;
+  ASSETS: Fetcher; // 정적 SPA 서빙
 }
 
 export class AppError extends Error {

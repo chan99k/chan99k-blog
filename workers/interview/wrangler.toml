@@ -20,3 +20,10 @@ id = "placeholder_counters"
 [[kv_namespaces]]
 binding = "CORPUS"
 id = "placeholder_corpus"
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+# API가 아닌 경로는 SPA로 폴백. run_worker_first로 워커가 라우팅을 소유.
+not_found_handling = "single-page-application"
+run_worker_first = true
