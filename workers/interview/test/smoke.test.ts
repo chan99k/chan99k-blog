@@ -8,10 +8,11 @@ describe("scaffold", () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 
-  it("returns typed AppError JSON on 500", async () => {
-    // onError는 이후 태스크에서 AppError를 던지는 라우트로 검증된다.
-    // 여기서는 존재하지 않는 경로가 404 텍스트임만 확인 (골격 sanity).
+  it("delegates unknown non-API paths to SPA (Task 5)", async () => {
+    // Task 5에서 추가된 catch-all 라우트가 워커가 처리하지 않는 경로를
+    // 정적 SPA(index.html 폴백)로 위임한다. onError/AppError 검증은
+    // 실제 라우트(interview.test.ts 등)에서 다룬다.
     const res = await SELF.fetch("https://example.com/nope");
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200); // SPA fallback
   });
 });
