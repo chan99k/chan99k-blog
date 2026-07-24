@@ -54,5 +54,8 @@ next-env.d.ts
 
 # Worker 로컬 시크릿 (실값 — 커밋 금지)
 workers/*/.dev.vars
-# Worker 하위 의존성
-workers/*/node_modules
+# Worker 하위 의존성 및 빌드 산출물
+workers/*/node_modules/
+workers/*/dist/
+workers/*/*/node_modules/
+workers/*/*/dist/
