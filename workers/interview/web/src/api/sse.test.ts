@@ -48,4 +48,65 @@ describe("parseSseStream", () => {
     await parseSseStream(stream, { onText: vi.fn(), onFinish: vi.fn(), onError });
     expect(onError).toHaveBeenCalledWith("스트림 처리 실패");
   });
+
+  it("파싱 불가능한 data 라인은 건너뛰고 이후 유효 프레임은 정상 전달", async () => {
+    const onText = vi.fn();
+    const onFinish = vi.fn();
+    const onError = vi.fn();
+    const stream = streamOf([
+      `data: {oops\n\n`,
+      `data: ${JSON.stringify({ type: "text", text: "유효한 텍스트" })}\n\n`,
+      `data: ${JSON.stringify({ type: "finish", finishReason: "stop" })}\n\n`,
+    ]);
+    await parseSseStream(stream, { onText, onFinish, onError });
+    expect(onText).toHaveBeenCalledOnce();
+    expect(onText).toHaveBeenCalledWith("유효한 텍스트");
+    expect(onFinish).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("빈 data 라인은 건너뛴다", async () => {
+    const onText = vi.fn();
+    const onFinish = vi.fn();
+    const onError = vi.fn();
+    const stream = streamOf([
+      `data: \n\n`,
+      `data: ${JSON.stringify({ type: "finish", finishReason: "stop" })}\n\n`,
+    ]);
+    await parseSseStream(stream, { onText, onFinish, onError });
+    expect(onFinish).toHaveBeenCalledOnce();
+    expect(onText).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("data가 아닌 라인은 건너뛴다", async () => {
+    const onText = vi.fn();
+    const onFinish = vi.fn();
+    const onError = vi.fn();
+    const stream = streamOf([
+      `: ping\n\n`,
+      `data: ${JSON.stringify({ type: "text", text: "정상 메시지" })}\n\n`,
+      `data: ${JSON.stringify({ type: "finish", finishReason: "stop" })}\n\n`,
+    ]);
+    await parseSseStream(stream, { onText, onFinish, onError });
+    expect(onText).toHaveBeenCalledOnce();
+    expect(onText).toHaveBeenCalledWith("정상 메시지");
+    expect(onFinish).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("text 프레임에 text 필드가 없으면 빈 문자열로 onText 호출", async () => {
+    const onText = vi.fn();
+    const onFinish = vi.fn();
+    const onError = vi.fn();
+    const stream = streamOf([
+      `data: ${JSON.stringify({ type: "text" })}\n\n`,
+      `data: ${JSON.stringify({ type: "finish", finishReason: "stop" })}\n\n`,
+    ]);
+    await parseSseStream(stream, { onText, onFinish, onError });
+    expect(onText).toHaveBeenCalledOnce();
+    expect(onText).toHaveBeenCalledWith("");
+    expect(onFinish).toHaveBeenCalledOnce();
+    expect(onError).not.toHaveBeenCalled();
+  });
 });
