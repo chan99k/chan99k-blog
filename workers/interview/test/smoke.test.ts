@@ -15,4 +15,10 @@ describe("scaffold", () => {
     const res = await SELF.fetch("https://example.com/nope");
     expect(res.status).toBe(200); // SPA fallback
   });
+
+  it("returns 404 for unmatched /api/* paths (not SPA)", async () => {
+    // 미지의 API 경로는 SPA HTML(200)로 위임하지 않고 404를 준다.
+    const res = await SELF.fetch("https://example.com/api/does-not-exist");
+    expect(res.status).toBe(404);
+  });
 });

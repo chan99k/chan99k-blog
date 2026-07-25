@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { sendMessage, ApiError } from "../api/client";
 import { parseSseStream } from "../api/sse";
 
@@ -17,9 +17,13 @@ export function useInterview(sessionId: string): UseInterview {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 스트리밍 중 재진입 가드 — state는 클로저에 stale하게 갇히므로 ref로 동기 판정
+  const inFlight = useRef(false);
 
   const send = useCallback(
     async (content: string) => {
+      if (inFlight.current) return; // 진행 중이면 중복 전송 무시
+      inFlight.current = true;
       setError(null);
       setStreaming(true);
       // 사용자 메시지 + 어시스턴트 빈 말풍선을 미리 추가
@@ -37,13 +41,18 @@ export function useInterview(sessionId: string): UseInterview {
               };
               return next;
             }),
-          onFinish: () => setStreaming(false),
+          onFinish: () => {
+            inFlight.current = false;
+            setStreaming(false);
+          },
           onError: (message) => {
+            inFlight.current = false;
             setError(message);
             setStreaming(false);
           },
         });
       } catch (e) {
+        inFlight.current = false;
         const message = e instanceof ApiError ? mapError(e) : "전송 중 오류가 발생했습니다";
         setError(message);
         setStreaming(false);

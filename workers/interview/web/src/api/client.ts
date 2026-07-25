@@ -38,7 +38,7 @@ export async function createSession(): Promise<{ sessionId: string }> {
     method: "POST",
     credentials: "include",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify({}),
   });
   if (!res.ok) return throwFromResponse(res);
   return res.json();

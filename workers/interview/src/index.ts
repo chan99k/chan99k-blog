@@ -9,7 +9,9 @@ app.get("/health", (c) => c.json({ ok: true }));
 app.route("/", trial);
 app.route("/", interview);
 
-// API가 아닌 요청은 정적 SPA(web/dist)로 위임. run_worker_first=true이므로 워커가 먼저 실행됨.
+// 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — SPA HTML(200) 대신 404를 준다.
+app.all("/api/*", (c) => c.notFound());
+// 그 외 요청은 정적 SPA(web/dist)로 위임. run_worker_first=true이므로 워커가 먼저 실행됨.
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.onError((err, c) => {
