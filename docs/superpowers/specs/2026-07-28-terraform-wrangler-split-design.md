@@ -42,8 +42,9 @@ ADR-028은 "선제적 추상화 레이어를 추가하지 않는다 / 멀티 클
 | TF 관리 범위 | KV×4(KEYS/SESSIONS/COUNTERS/CORPUS) + `interview.chan99k.dev` route/도메인 + Vectorize 인덱스 + R2 버킷 |
 | TF 비관리 | blog Cloudflare Pages(git 연동 자동배포 유지), 워커 스크립트 배포(=wrangler), SPA dist |
 | state 백엔드 | R2 원격 백엔드(S3-compat). state 버킷은 bootstrap로 최초 1회 생성 |
-| 시크릿 | TF에 더미 선언 + `lifecycle.ignore_changes`, 실값은 `wrangler secret put` |
+| 시크릿 | **wrangler 전담**(`wrangler secret put`). TF는 이름만 문서화 — provider v5에서 `cloudflare_workers_secret` 리소스가 삭제됨 |
 | ID 주입 | TF가 템플릿에서 배포용 wrangler 설정을 자동 생성 |
+| provider | cloudflare provider **v5** 핀 고정 |
 | 생성 대상 (R1) | `wrangler.deploy.toml`(배포 전용, gitignore). 기존 `wrangler.toml`(placeholder)은 테스트/로컬dev용으로 커밋 유지 |
 
 ## 3. 경계 원칙
@@ -57,12 +58,15 @@ ADR-028은 "선제적 추상화 레이어를 추가하지 않는다 / 멀티 클
                  소유권 경계 (값의 수명 기준)
    Terraform (형상)          │          wrangler (값+코드)
  ─────────────────────────── │ ───────────────────────────
-  KV namespace ×4 (존재)     │   시크릿 실값 (secret put)
+  KV namespace ×4 (존재)     │   시크릿 실값 (secret put)  ← 전담
   Vectorize 인덱스 (스펙)    │   워커 스크립트 (deploy)
   R2 버킷 (존재)             │   SPA web/dist (deploy)
   route/커스텀 도메인        │
-  시크릿 "바인딩" (더미)     │   시크릿 "값"  ← ignore_changes로 분리
 ```
+
+시크릿은 provider v5에서 독립 리소스가 사라졌고(워커 스크립트 binding으로만 존재),
+워커 스크립트는 wrangler가 배포하므로 시크릿은 전적으로 wrangler가 소유한다.
+TF는 시크릿 "이름"만 문서화한다(§6).
 
 ## 4. 디렉터리 구조
 
@@ -76,7 +80,6 @@ infra/terraform/
   ├─ variables.tf           # account_id, zone_id, 도메인 등
   ├─ main.tf                # KV×4, R2 버킷, route/custom domain
   ├─ vectorize.tf           # Vectorize 인덱스 (차원 확정 시 활성, R4)
-  ├─ secrets.tf             # 시크릿 3개 더미 + ignore_changes
   ├─ wrangler.tf            # templatefile + local_file → wrangler.deploy.toml
   ├─ templates/
   │   └─ wrangler.deploy.toml.tftpl   # 배포 설정 SoT (KV ID 보간)
@@ -104,29 +107,24 @@ fresh checkout에서 `npm test`(vitest pool-workers)가 파일 부재로 전부 
 이로써 테스트/로컬dev는 인프라 프로비저닝 없이 동작하고, 실배포만 TF 산출물에 의존한다.
 vitest.config.ts는 변경하지 않는다.
 
-## 6. 시크릿 흐름 (더미 + ignore_changes)
+## 6. 시크릿 흐름 (wrangler 전담)
 
-Cloudflare 워커 시크릿은 이름으로 스크립트에 귀속된다. TF가 더미로 만들고 wrangler가
-실값으로 덮으면, 다음 `apply`에서 TF가 drift로 감지해 더미로 되돌린다. 이를 막는다:
+provider v5에서 `cloudflare_workers_secret` 독립 리소스가 삭제되었다(v5 업그레이드 가이드:
+"removed … use the Secrets Store, the `secret_text` binding on `cloudflare_workers_script`,
+or the Workers Secrets API"). v5에서 시크릿은 워커 스크립트의 binding으로만 존재하는데,
+워커 스크립트는 TF가 아니라 wrangler가 배포하므로 TF가 더미를 심을 대상이 없다.
 
-```hcl
-resource "cloudflare_workers_secret" "anthropic_api_key" {
-  account_id  = var.account_id
-  script_name = var.worker_name
-  name        = "ANTHROPIC_API_KEY"
-  secret_text = "PLACEHOLDER_managed_by_wrangler"   # 최초 1회
+따라서 시크릿은 **전적으로 wrangler가 소유**한다:
 
-  lifecycle {
-    ignore_changes = [secret_text]   # 이후 값은 wrangler가 소유, TF 무시
-  }
-}
-```
+- 실값 주입: `wrangler secret put <NAME>` (또는 대시보드/Workers Secrets API)
+- TF는 시크릿 **이름만 문서화**한다 — `variables.tf`에 목록 변수(값 없음, validation용) +
+  `README.md`에 주입 절차. "무엇을 넣어야 하는가"는 코드로 남되, 값은 state/코드에 없다.
 
 대상 시크릿(3개): `TOKEN_SIGNING_SECRET`, `TRIAL_KEY_SEED`, `ANTHROPIC_API_KEY`
-(`.dev.vars.example` + 코드 참조와 이름 일치 유지). state에는 무해한 더미만 남는다.
+(`.dev.vars.example` + 워커 코드 참조와 이름 일치 유지).
 
-주의(R3): 최초 apply가 더미를 심으므로 **apply 직후 `wrangler secret put ×3`으로
-실값 주입**이 배포 절차의 필수 단계다.
+절차(R3): 인프라 `apply` 후 워커를 배포하기 전 **`wrangler secret put ×3`으로 실값 주입**이
+배포 절차의 필수 단계다. Secrets Store(v5 신기능)는 3개 시크릿 규모에서 과설계라 채택하지 않는다.
 
 ## 7. 배포 플로우
 
@@ -139,10 +137,9 @@ resource "cloudflare_workers_secret" "anthropic_api_key" {
   ├─ KV namespace ×4 생성 → 실 ID (outputs)
   ├─ R2 버킷 · route/custom domain 생성
   ├─ (차원 확정 시) Vectorize 인덱스 생성
-  ├─ 시크릿 더미 3개 생성 (ignore_changes)
   └─ local_file: templates/*.tftpl + 실 ID → workers/interview/wrangler.deploy.toml
 
-[wrangler secret put ×3 — 실 시크릿]   # apply 직후, 순서 중요 (R3)
+[wrangler secret put ×3 — 실 시크릿]   # 워커 배포 전, 순서 중요 (R3)
 
 [코드 배포]
   cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml
@@ -176,7 +173,7 @@ workers/interview/wrangler.deploy.toml
 | # | 이슈 | 대응 |
 |---|------|------|
 | R4 | Vectorize 인덱스 차원/metric 미확정(ADR-026 임베딩 모델 의존) | `vectorize.tf`만 후속 apply로 분리. 나머지 리소스 선행 |
-| R5 | cloudflare provider 버전 ↔ 로컬 wrangler 3.114.17(toml) 정합 | provider v4/v5 확인, 생성물은 toml 포맷 유지 |
+| R5 | cloudflare provider 버전 ↔ 로컬 wrangler 3.114.17(toml) 정합 | **provider v5 핀 고정**(v5에서 secret 리소스 삭제 확인됨). 생성물은 toml 포맷 유지. 각 리소스 속성은 v5 스키마 기준 |
 | — | route vs custom domain 방식 선택 | 구현 계획에서 `cloudflare_workers_custom_domain` 우선 검토 |
 
 ## 11. 스코프 아웃
@@ -189,7 +186,7 @@ workers/interview/wrangler.deploy.toml
 ## 12. 성공 기준
 
 1. `terraform validate` / `terraform fmt -check` 통과, `terraform plan`이 의도한
-   리소스(KV×4, R2, route, 시크릿 더미)만 생성으로 표시.
+   리소스(KV×4, R2, route)만 생성으로 표시. 시크릿은 TF 관리 밖(wrangler 전담).
 2. `cd workers/interview && npm test` 여전히 통과(R1 — 커밋 wrangler.toml 유지 확인).
 3. 새 ADR에 "TF=재현성 도구(ADR-028 파생)" 근거·경계 원칙 기록.
 4. README에 bootstrap → apply → secret put → deploy 순서가 재현 가능하게 문서화.
