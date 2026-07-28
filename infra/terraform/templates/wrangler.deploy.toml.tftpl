@@ -1,0 +1,26 @@
+name = "${worker_name}"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "KEYS"
+id = "${keys_id}"
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "${sessions_id}"
+
+[[kv_namespaces]]
+binding = "COUNTERS"
+id = "${counters_id}"
+
+[[kv_namespaces]]
+binding = "CORPUS"
+id = "${corpus_id}"
+
+[assets]
+directory = "./web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
