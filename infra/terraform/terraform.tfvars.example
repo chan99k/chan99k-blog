@@ -1,0 +1,2 @@
+account_id = "<your-cloudflare-account-id>"
+zone_id    = "<chan99k.dev-zone-id>"

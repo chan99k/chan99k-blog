@@ -59,3 +59,13 @@ workers/*/node_modules/
 workers/*/dist/
 workers/*/*/node_modules/
 workers/*/*/dist/
+
+# Terraform
+infra/terraform/**/.terraform/
+infra/terraform/**/*.tfstate
+infra/terraform/**/*.tfstate.*
+infra/terraform/**/*.tfvars
+infra/terraform/**/backend.hcl
+infra/terraform/**/.terraform.tfstate.lock.info
+# TF가 생성하는 배포 전용 wrangler 설정
+workers/interview/wrangler.deploy.toml
