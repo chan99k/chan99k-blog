@@ -1,11 +1,74 @@
+/* 블로그 코드블록 모티프 토큰 — pixel-match를 위해 blog globals.css @theme에서 복사 */
 :root {
-  --bg: #ffffff;
-  --fg: #1a1a1a;
-  --muted: #6b7280;
-  --accent: #2563eb;
-  --border: #e5e7eb;
+  --bg-base: #FCFDFF;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F5F7FC;
+  --text-primary: #1E2231;
+  --text-secondary: #6B7280;
+  --text-muted: #6F7785;
+  --accent: #3B5FCC;
+  --border: rgba(59, 95, 204, 0.12);
+  --border-subtle: rgba(59, 95, 204, 0.07);
+  --shadow-sm: 0 1px 3px rgba(59, 95, 204, 0.08), 0 1px 2px rgba(59, 95, 204, 0.06);
+  --shadow-md: 0 4px 12px rgba(59, 95, 204, 0.12);
+  --font-code: "JetBrains Mono", monospace;
+  --font-body: "Pretendard", sans-serif;
+
+  /* 기존 변수 매핑 (기존 코드 호환) */
+  --bg: var(--bg-base);
+  --fg: var(--text-primary);
+  --muted: var(--text-muted);
   --user-bubble: #eef2ff;
   --error: #dc2626;
 }
+
+[data-theme="dark"] {
+  --bg-base: #171C2A;
+  --bg-surface: #1E2231;
+  --bg-subtle: #252B3B;
+  --text-primary: #F0EDE6;
+  --text-secondary: rgba(240, 237, 230, 0.6);
+  --text-muted: rgba(240, 237, 230, 0.55);
+  --accent: #7B9FD4;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.10);
+  --shadow-md: 0 4px 16px rgba(245, 197, 130, 0.13);
+
+  --bg: var(--bg-base);
+  --fg: var(--text-primary);
+}
+
+/* 코드블록 모티프 진입 프레임 — 블로그 CTA와 pixel-match */
+.entry-frame {
+  max-width: 860px;
+  margin: 15vh auto 0;
+  padding: 2rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-code);
+  view-transition-name: composer;
+}
+
+.code-label {
+  font-family: var(--font-code);
+  font-size: 12px;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  opacity: 0.7;
+  margin-bottom: 1rem;
+}
+
+/* View Transitions API 애니메이션 */
+::view-transition-old(composer),
+::view-transition-new(composer) {
+  animation-duration: 0.4s;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+body { margin: 0; font-family: var(--font-body), system-ui, sans-serif; background: var(--bg); color: var(--fg); }
