@@ -1804,3 +1804,21 @@ CEO 제안을 수용하여 Phase 2를 3단계로 분할:
 | P2.3 Polish | ADR-029 이미지 최적화 | 성능 튜닝 |
 
 P2.1만으로도 채용 포트폴리오 시연 가능. P2.2가 늦어져도 리스크 통제.
+
+---
+
+## ADR-032. IaC 도입 — Terraform(인프라) + wrangler(코드배포) 분리
+
+**상태**: 확정 (2026-07-28)
+
+**맥락**: interview-worker가 프로덕션 배포된 적 없고 wrangler.toml KV ID가 placeholder.
+최초 셋업을 비재현적 수작업 대신 IaC로 고정한다.
+
+**결정**: 인프라(KV×4/route/R2/Vectorize)는 Terraform(cloudflare provider v5, R2 remote state),
+코드배포·시크릿은 wrangler. TF가 배포용 wrangler.deploy.toml 생성.
+
+**ADR-028과의 정합성**: ADR-028이 기각한 것은 "코드 추상화 레이어"다. Terraform은 단일
+프로바이더(CF) 리소스 재현 도구이지 멀티클라우드 추상화가 아니며, 인프라를 코드로 문서화해
+exit strategy를 강화한다. 포트폴리오 근거는 ADR-027(직접 운영 경험) 논리와 동일.
+
+**경계**: 시크릿은 v5에서 secret 리소스가 삭제되어 wrangler 전담. blog Pages는 git 자동배포 유지.
