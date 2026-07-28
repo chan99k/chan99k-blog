@@ -142,8 +142,8 @@
 
 .animate-delay-1 { animation-delay: 0.1s; }
 .animate-delay-2 { animation-delay: 0.2s; }
-.animate-delay-3 { animation-delay: 0.35s; }
-.animate-delay-4 { animation-delay: 0.5s; }
+.animate-delay-3 { animation-delay: 0.3s; }
+.animate-delay-4 { animation-delay: 0.4s; }
 
 /* --- // comment 라벨 (코드 에디터 감성 아이덴티티) --- */
 .code-label {

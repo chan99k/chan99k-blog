@@ -9,6 +9,7 @@ import {
 } from "@/lib/content";
 import PostCard from "@/components/PostCard";
 import ProjectCard from "@/components/ProjectCard";
+import InterviewCTA from "@/components/InterviewCTA";
 
 export const metadata: Metadata = createMetadata({
   title: "chan99k's",
@@ -73,9 +74,11 @@ export default function HomePage() {
         </div>
       </section>
 
+      <InterviewCTA />
+
       {/* Recent Posts */}
       {displayPosts.length > 0 ? (
-        <section className="animate-fade-in animate-delay-1 mb-16">
+        <section className="animate-fade-in animate-delay-2 mb-16">
           <header className="mb-8">
             <p
               className="code-label mb-3"
@@ -107,7 +110,7 @@ export default function HomePage() {
           </div>
         </section>
       ) : (
-        <section className="animate-fade-in animate-delay-1 mb-16">
+        <section className="animate-fade-in animate-delay-2 mb-16">
           <p
             className="italic text-[var(--text-muted)]"
             style={{ fontFamily: "var(--font-code)" }}
@@ -119,7 +122,7 @@ export default function HomePage() {
 
       {/* Featured Projects */}
       {displayProjects.length > 0 ? (
-        <section className="animate-fade-in animate-delay-2">
+        <section className="animate-fade-in animate-delay-3">
           <header className="mb-8">
             <p
               className="code-label mb-3"
@@ -151,7 +154,7 @@ export default function HomePage() {
           </div>
         </section>
       ) : (
-        <section className="animate-fade-in animate-delay-2">
+        <section className="animate-fade-in animate-delay-3">
           <p
             className="italic text-[var(--text-muted)]"
             style={{ fontFamily: "var(--font-code)" }}
