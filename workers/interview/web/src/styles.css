@@ -1,4 +1,8 @@
-/* 블로그 코드블록 모티프 토큰 — pixel-match를 위해 blog globals.css @theme에서 복사 */
+/* 블로그 코드블록 모티프 토큰 — pixel-match를 위해 blog globals.css @theme에서 복사.
+ * SSOT는 blog globals.css @theme — 아래 값은 그 사본이다. 색상 변경 시 양쪽을 함께 고친다
+ * (누락 시 CTA→진입 프레임 전환에서 색상 점프 위화감 발생).
+ * NOTE(2026-07-27): 이중 정의 부채 — 다크모드 팔레트 첫 변경 시점 또는 2026-10-27 중
+ *   먼저 오는 때에 토큰 공유 방식(빌드타임 export/import 등)으로 재검토한다. */
 :root {
   --bg-base: #FCFDFF;
   --bg-surface: #FFFFFF;

@@ -58,3 +58,6 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - 색상·타이포는 ADR-005/006/009 팔레트를 따른다. 임의 hex 하드코딩 금지
 - 다크모드는 hydration-safe 패턴 유지 (`suppressHydrationWarning` + 인라인 스크립트)
 - 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지
+- **팔레트 이중정의 동기화**: interview SPA(`workers/interview/web/src/styles.css`)는 pixel-match
+  목적으로 `globals.css @theme` 팔레트를 복사해 둔다. 색상 토큰을 바꾸면 **양쪽을 함께 수정**한다
+  (누락 시 CTA→진입 프레임 전환에서 색상 점프). 재검토 트리거는 styles.css 상단 NOTE 참조
