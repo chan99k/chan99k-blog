@@ -1822,3 +1822,124 @@ P2.1만으로도 채용 포트폴리오 시연 가능. P2.2가 늦어져도 리�
 exit strategy를 강화한다. 포트폴리오 근거는 ADR-027(직접 운영 경험) 논리와 동일.
 
 **경계**: 시크릿은 v5에서 secret 리소스가 삭제되어 wrangler 전담. blog Pages는 git 자동배포 유지.
+
+---
+
+## ADR-033. AI 면접 진입 재설계 — freeplay + 리뷰어 초대 토큰 (ADR-023/024 개정)
+
+**상태**: 확정 (2026-07-30)
+
+**맥락**
+
+ADR-023은 "키 기반 게이팅"을 정했다 — 방문자는 키 없이는 아무것도 못 하고, 없으면
+키 입력 모달을 만난다. 2026-07-27 persona-review(ceo/cto/cpo)가 이 "KeyGate-first"
+진입을 급소로 지목했다: **체험 키가 없는 채용 담당자는 첫 화면에서 문전박대당한다.**
+
+포트폴리오의 목적은 담당자·지인이 마찰 없이 AI 면접을 체험하게 하는 것인데, 현재
+설계는 (1) 작성자가 담당자의 contact를 받아 키를 직접 전달해야 하고(수동 브로커링),
+(2) 그렇게 전달한 키를 탈락시킨 담당자가 무기한 우려먹을 수 있다. 지원서에 링크만
+실어 보내면 되는 전달 경로, 그리고 유출돼도 가치가 고갈되는 접근권이 필요하다.
+
+상세 설계는 `docs/design/2026-07-30-freeplay-entry-redesign.md`.
+
+**의사결정 과정 (Q&A 기록)**
+
+> Q1. 키 없는 담당자를 문전박대하지 않으려면 첫 진입을 어떻게 여는가?
+>
+> A1. 익명 freeplay를 기본 진입으로 둔다. 키·토큰 없이 방문한 사람도 즉시 면접을
+> 시작하되, IP당 일 5턴으로 맛보기만 제공하고 그 이상은 리뷰어 링크로 유도한다.
+> 익명 무제한은 비용/봇 위험이므로 진입에 Turnstile 1회를 건다.
+
+> Q2. 이용권을 작성자가 직접 전달하지 않고 배포하려면?
+>
+> A2. freeplay URL(평문)이 곧 전달 메커니즘이다. 지원서·이력서에 링크만 실으면 된다.
+> 담당자 개별 contact를 받아 키를 건네는 수동 브로커링이 사라진다.
+
+> Q3. 그러면 탈락시킨 담당자가 그 링크를 계속 우려먹는 문제는?
+>
+> A3. 핵심 재정의 — 유출을 막는 게 아니라(공개 문서라 어차피 샌다) *유출돼도 가치가
+> 고갈되게* 한다. 공고마다 다른 초대 토큰을 발급하고, 각 토큰을 **총량(15턴) AND
+> 만료(21일)로 바운드**한다. 먼저 걸리는 쪽에서 죽는다. 시간이 아니라 총량으로도
+> 끊으므로, 담당자가 계속 눌러도 15턴이면 죽은 링크가 된다.
+
+> Q4. 초대 토큰을 어떻게 발급·추적·폐기하는가?
+>
+> A4. `sign({k: keyId, exp}, TOKEN_SIGNING_SECRET)` — 기존 서명/검증 로직 재사용.
+> KEYS KV에 `{tier:"reviewer", tag:"회사명", totalLimit:15, totalUsed, expiresAt,
+> revoked}` 레코드를 함께 둔다. `scripts/mint-invite.mjs <회사태그>`로 공고별 발급 →
+> tag로 어느 공고에서 왔는지 추적, `revoked=true`로 개별 폐기 가능.
+
+> Q5. 랜딩은 어디로 가고, 토큰은 어떻게 interview 오리진까지 전달되는가?
+>
+> A5. 랜딩은 interview 서브도메인이 아니라 일반 블로그 랜딩(`blog.chan99k.dev`)이다.
+> blog와 interview는 **서로 다른 오리진**이라(backend.md 격리 원칙) localStorage를
+> 공유하지 못한다 → "랜딩에 저장 후 리다이렉트"는 불가. 대신 토큰을 리다이렉트 URL로
+> 실어 보낸다: `blog.chan99k.dev/?invite=<token>` → blog CTA(client 컴포넌트)가 토큰을
+> `interview.chan99k.dev/?invite=`로 이어붙여 리다이렉트 → interview 오리진에서
+> 쿠키+localStorage 저장 후 URL 정리. 블로그는 SSG 유지(서버 로직 0).
+
+> Q6. 기존 keyGate 모달·checking 프레임은?
+>
+> A6. 제거한다. 진입은 (1) 익명 freeplay, (2) invite/localStorage 자동 재개 2경로로
+> 단순화된다. ADR-023의 "키 입력 모달" 경로(A6/모달 입력)는 폐기된다.
+
+**선택지 비교 (진입 모델)**
+
+| 방식 | 장점 | 단점 |
+|------|------|------|
+| KeyGate-first (ADR-023 현행) | 비용 통제 확실, 구현 존재 | 키 없는 담당자 문전박대, 수동 브로커링, 링크 우려먹기 |
+| 완전 오픈 (무인증 freeplay) | 마찰 0 | 봇·비용 폭주, 담당자 추적 불가 |
+| **freeplay + 초대 토큰 (채택)** | 마찰 최소(링크만), 공고별 추적·폐기, 총량 바운드로 우려먹기 차단 | tier 분기·Turnstile 구현 추가, 익명 tier 비용 노출(일 상한·전역 cap으로 통제) |
+
+**결정**
+
+진입을 3-tier로 재설계한다.
+
+| tier | 진입 | 한도 | 비고 |
+|------|------|------|------|
+| 익명 freeplay | 평문 URL + Turnstile 1회 | IP당 일 5턴 (일 리셋) | 맛보기, 소진 시 리뷰어 링크 유도 |
+| 리뷰어 | 초대 토큰(`?invite=`) | 총 15턴 AND 21일 (먼저 걸리는 것) | 공고별 발급·tag 추적·개별 폐기 |
+| owner | localStorage 키 | 일 20 / 월 150 (기존 유지) | admin 다이내믹 모델(ADR-024) |
+| (전역) | — | 월 15,000원 hard cap (전 tier 합산) | 기존 backstop 유지 |
+
+**ADR-023 개정 사항**
+
+- 진입 모델: "키 없으면 모달" → "키 없으면 익명 freeplay". 키 입력 모달(A6) **폐기**.
+- 키 전달 경로: URL `?trial=` 단일 키 → 공고별 서명 초대 토큰 `?invite=`. tag·만료·폐기 추가.
+- 유지: httpOnly Cookie(인증 주체) + localStorage(백업) 병행, Worker 프록시, KV 키 삭제 즉시 차단.
+- 신설: 익명 tier의 봇 차단 계층으로 Turnstile 추가(4계층 방어를 tier별로 확장).
+
+**ADR-024 개정 사항**
+
+- 리뷰어 tier가 기존 "체험 키(일 15 / 월 50, 리셋)"를 대체한다. **월 리셋 없는 총량
+  15턴 + 21일 만료**로 바꿔 우려먹기를 차단(리셋되면 만료 전까지 매월 되살아남).
+- 익명 freeplay tier 신설: IP 바운드, 일 5턴. 카운터는 COUNTERS KV 재사용(`FREEPLAY:{ip}`).
+- 유지: 턴당 입력 4,000 토큰, 전역 월 15,000원 hard cap, owner 다이내믹 모델·한도.
+- MVP는 Sonnet 단일(다이내믹 분기는 owner에만). RAG(ADR-026)는 Phase 3 유지.
+
+**안티어뷰즈 (계층별)**
+
+| 계층 | 익명 | 리뷰어 | owner |
+|------|------|--------|-------|
+| 진입 | Turnstile 1회 | 서명 검증 + 미폐기·미만료 | localStorage 키 |
+| 카운터 | `FREEPLAY:{ip}` 일 5 | `total:{keyId}` 총 15 + 21일 | 일 20 / 월 150 |
+| 턴당 입력 | 4,000 토큰 (전 tier 공통) | ← | ← |
+| 전역 예산 | 월 15,000원 hard cap (합산) | ← | ← |
+
+**근거**
+
+- 포트폴리오의 병목은 비용이 아니라 "담당자가 첫 화면을 넘느냐"였다(persona-review 급소).
+  freeplay가 그 병목을 제거한다.
+- 우려먹기는 유출 차단(불가능)이 아니라 총량·만료 고갈로 푸는 게 현실적이며, 공고별
+  토큰이 추적·폐기까지 준다.
+- 크로스오리진 제약을 리다이렉트 URL 전달로 우회 — SSG(ADR-031)를 깨지 않는다.
+
+**경계 / 파생**
+
+- 익명 tier 추가는 인증 모델 변경이므로 이 ADR 확정이 구현의 선행 조건이다(backend.md).
+- 프로비저닝 선결: Turnstile site/secret 발급(`TURNSTILE_SECRET`), KV placeholder →
+  실 ID(Terraform, ADR-032). 미배포 상태(interview-worker) 최초 셋업과 함께 진행.
+- 신규 코드: `routes/freeplay.ts`, `lib/turnstile.ts`, `scripts/mint-invite.mjs`.
+  개정: `routes/trial.ts`(invite 검증), `middleware/auth.ts`·`rate-limit.ts`(tier 분기),
+  `types.ts`(KeyRecord 확장), 프론트 `App.tsx`·`Freeplay.tsx`(KeyGate 제거).
+- 후속: 전환 퍼널 측정(토큰 tag 로그), owner 재방문 로딩 UX 정의.
