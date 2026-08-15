@@ -18,9 +18,11 @@ variable "worker_name" {
   default = "interview-worker"
 }
 
-variable "interview_hostname" {
+# 워커가 서빙하는 호스트네임. 면접 API와 블로그 정적 산출물이 같은 오리진이라
+# 별도의 interview 서브도메인이 없다 — 이 하나가 사이트 전체다.
+variable "blog_hostname" {
   type    = string
-  default = "interview.chan99k.dev"
+  default = "blog.chan99k.dev"
 }
 
 # 워커 시크릿 이름 목록 — 문서화 용도. 값은 `wrangler secret put`로 주입(TF는 값 미관리).
