@@ -12,7 +12,11 @@
 - **`generateStaticParams`가 빈 배열을 반환하면 빌드 실패** —
   slug 생성에는 draft 포함 헬퍼(`getAllPostSlugs`/`getAllProjectSlugs`)를 쓰고,
   렌더링에서 draft를 404 처리한다
-- 동적 기능(조회수, AI 면접)은 Phase 2에서 별도 서브도메인/Workers로 분리 — SSG를 깨지 않는다
+- AI 면접 UI는 이 Next 앱 안에 있고(`src/components/interview/`), 동적인 부분은 전부
+  `/api/*` 호출로만 나간다 — 클라이언트 컴포넌트라 SSG를 깨지 않는다. 서버 로직은
+  같은 오리진의 Worker(`workers/interview/`)가 맡는다
+- 면접 질문의 SSOT는 워커 도메인(`@interview-domain/interview/Question`)이다. 블로그는
+  빌드타임에 표시용 사본만 받고, 전송 시 질문 텍스트가 아니라 id를 보낸다
 
 ## 빌드 파이프라인
 
@@ -58,6 +62,5 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - 색상·타이포는 ADR-005/006/009 팔레트를 따른다. 임의 hex 하드코딩 금지
 - 다크모드는 hydration-safe 패턴 유지 (`suppressHydrationWarning` + 인라인 스크립트)
 - 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지
-- **팔레트 이중정의 동기화**: interview SPA(`workers/interview/web/src/styles.css`)는 pixel-match
-  목적으로 `globals.css @theme` 팔레트를 복사해 둔다. 색상 토큰을 바꾸면 **양쪽을 함께 수정**한다
-  (누락 시 CTA→진입 프레임 전환에서 색상 점프). 재검토 트리거는 styles.css 상단 NOTE 참조
+- 팔레트는 `globals.css`가 유일한 정의다. 면접 UI가 Next로 흡수되면서(2026-08-15)
+  SPA의 팔레트 사본과 이중정의 부채가 함께 사라졌다
