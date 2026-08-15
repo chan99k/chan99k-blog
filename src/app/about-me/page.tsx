@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { createMetadata } from "@/lib/metadata";
+import IdentityBlock from "@/components/IdentityBlock";
 
 export const metadata: Metadata = createMetadata({
   title: "about-me",
@@ -42,18 +43,10 @@ export default function AboutPage() {
         >
           chan99k
         </h1>
-        <p
-          className="mb-2 text-[var(--text-secondary)]"
-          style={{ fontFamily: "var(--font-body)", fontSize: "clamp(1.25rem, 2.5vw, 1.75rem)" }}
-        >
-          백엔드 개발자
-        </p>
-        <p
-          className="mb-10 italic text-[var(--text-secondary)]"
-          style={{ fontFamily: "var(--font-body)", fontSize: "clamp(1rem, 2vw, 1.25rem)" }}
-        >
-          망상을 상상으로, 상상을 다시 현상으로
-        </p>
+        {/* 역할·모토는 이 블록이 말한다 — 평문으로 한 번 더 쓰지 않는다. */}
+        <div className="mb-10 mt-6">
+          <IdentityBlock />
+        </div>
 
         <p
           className="max-w-[600px] leading-relaxed text-[var(--text-primary)]"

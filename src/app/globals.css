@@ -35,6 +35,7 @@
   --radius-md:   8px;    /* 카드, 코드블록 */
   --radius-lg:   12px;   /* 검색 오버레이 */
   --radius-xl:   16px;   /* 바텀시트 */
+  --radius-2xl:  20px;   /* 면접 진입 카드 */
   --radius-pill: 9999px; /* 입력바, 칩 */
 
   /* --- Shadow (UIUX.md 1.6, navy-tinted) --- */
@@ -65,6 +66,18 @@
   --accent:          #3B5FCC;
   --border:          rgba(59, 95, 204, 0.12);
   --border-subtle:   rgba(59, 95, 204, 0.07);
+
+  /* --- 면접 진입 화면 ---
+     배경·보더·텍스트는 네이비 팔레트를 그대로 쓰고, 글로우만 연보라다.
+     글로우 위에는 어떤 텍스트도 얹히지 않아 대비비 제약에서 자유롭다 —
+     팔레트에서 색을 자유롭게 고를 수 있는 자리가 여기뿐이라 여기만 벗어난다. */
+  --glow:            rgba(139, 124, 246, 0.30);
+  --glow-wide:       rgba(139, 124, 246, 0.13);
+  --entry-veil:      radial-gradient(
+                       ellipse 78% 58% at 50% 34%,
+                       rgba(59, 95, 204, 0.075),
+                       transparent 72%
+                     );
 }
 
 /* --- 다크 모드 (data-theme 셀렉터 기반, ThemeToggle 제어) --- */
@@ -85,6 +98,17 @@
   --shadow-sm: 0 1px 2px rgba(245, 197, 130, 0.10);
   --shadow-md: 0 4px 16px rgba(245, 197, 130, 0.13);
   --shadow-lg: 0 8px 24px rgba(245, 197, 130, 0.16);
+
+  /* 다크에서는 어두운 배경에 묻히지 않게 연보라를 한 단계 밝히고 알파를 낮춘다.
+     다크 shadow가 골드 계열이라 글로우와 색상이 갈리는데, 글로우는 카드 한 장에만
+     쓰고 그 카드는 shadow를 쓰지 않으므로 한 요소에서 둘이 겹치지 않는다. */
+  --glow:       rgba(167, 152, 255, 0.26);
+  --glow-wide:  rgba(167, 152, 255, 0.11);
+  --entry-veil: radial-gradient(
+                  ellipse 78% 58% at 50% 34%,
+                  rgba(123, 159, 212, 0.10),
+                  transparent 72%
+                );
 
   color-scheme: dark;
 }

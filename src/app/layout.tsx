@@ -78,7 +78,10 @@ export default function RootLayout({
       </head>
       <body>
         <Nav />
-        <main style={{ flex: 1 }}>{children}</main>
+        {/* flex column인 이유: 면접 진입 화면이 flex-1로 "Nav와 Footer를 뺀 나머지"를
+            차지해야 하는데, main에 명시적 높이가 없어 퍼센트 높이가 해석되지 않는다.
+            자식이 flex를 쓰지 않으면 기존과 동일하게 렌더된다. */}
+        <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>{children}</main>
         <Footer />
       </body>
     </html>
