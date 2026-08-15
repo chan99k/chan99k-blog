@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // 발행글(status:published)의 raw 본문 + SOUL.md 페르소나를 CORPUS KV에 업로드한다.
 // 사용: node scripts/upload-corpus.mjs   (workers/interview/ 에서 실행)
-// 선행: 레포 루트에서 `npm run build`로 .velite 생성, SOUL.md 존재.
+// 선행: 레포 루트에서 `npm run build`로 .velite 생성, SOUL.md 존재,
+//       terraform apply로 wrangler.deploy.toml 생성(실 KV ID가 여기 있다).
 // 멱등: 기존 키 덮어쓰기. posts:index 미사용(Worker는 KV.list로 조회).
 
 import { execFileSync } from "node:child_process";
@@ -14,10 +15,19 @@ const POSTS = JSON.parse(readFileSync(join(REPO_ROOT, ".velite", "posts.json"), 
 const SOUL = join(REPO_ROOT, "SOUL.md");
 const tmp = mkdtempSync(join(tmpdir(), "corpus-"));
 
+// 기본 설정(wrangler.toml)의 KV ID는 placeholder라 로컬 시뮬레이터를 가리킨다.
+// TF가 생성한 wrangler.deploy.toml을 명시하고 --remote를 붙이지 않으면, 업로드가
+// 성공한 것처럼 보이면서 프로덕션 코퍼스는 비어 있는 상태가 된다.
+const CONFIG = "wrangler.deploy.toml";
+
 function kvPut(key, filePath) {
   execFileSync(
     "npx",
-    ["wrangler", "kv", "key", "put", "--binding", "CORPUS", key, "--path", filePath],
+    [
+      "wrangler", "kv", "key", "put",
+      "-c", CONFIG, "--binding", "CORPUS", "--remote",
+      key, "--path", filePath,
+    ],
     { stdio: "inherit", cwd: join(import.meta.dirname, "..") },
   );
 }
