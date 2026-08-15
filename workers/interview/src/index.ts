@@ -1,7 +1,8 @@
 import { Hono } from "hono";
-import { AppError, type Env } from "./types";
-import trial from "./routes/trial";
-import interview from "./routes/interview";
+import { AppError } from "./errors";
+import interview from "./interfaces/http/routes/interview";
+import trial from "./interfaces/http/routes/trial";
+import type { Env } from "./types";
 
 const app = new Hono<{ Bindings: Env }>();
 

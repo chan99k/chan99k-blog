@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { stubStreamer, streamResponse } from "../src/lib/sse";
+import { stubStreamer, streamResponse } from "../src/interfaces/http/sse";
 
 async function readAll(res: Response): Promise<string> {
   const reader = res.body!.getReader();

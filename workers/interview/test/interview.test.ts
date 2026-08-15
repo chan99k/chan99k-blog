@@ -1,7 +1,7 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { sign } from "../src/lib/token";
-import { budgetKey } from "../src/lib/budget";
+import { sign } from "../src/infrastructure/crypto/token";
+import { budgetName } from "../src/infrastructure/kv/KvBudgetLedger";
 
 let cookie: string;
 
@@ -34,7 +34,7 @@ beforeAll(async () => {
 
 afterEach(async () => {
   // 예산 카운터 정리(L4 테스트 격리)
-  await env.COUNTERS.delete(budgetKey(new Date()));
+  await env.COUNTERS.delete(budgetName(new Date()));
 });
 
 async function createSession(): Promise<string> {
@@ -97,7 +97,7 @@ describe("interview routes", () => {
   });
 
   it("계층4: 월 전역 예산 도달 시 503 BUDGET_EXCEEDED", async () => {
-    await env.COUNTERS.put(budgetKey(new Date()), "15000");
+    await env.COUNTERS.put(budgetName(new Date()), "15000");
     const id = await createSession();
     const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
       method: "POST",

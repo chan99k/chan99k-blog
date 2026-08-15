@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sign, verify } from "../src/lib/token";
+import { sign, verify } from "../src/infrastructure/crypto/token";
 
 const SECRET = "test-signing-secret";
 

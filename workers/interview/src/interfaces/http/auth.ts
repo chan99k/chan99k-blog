@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "hono";
-import { verify } from "../lib/token";
-import { AppError, type Env } from "../types";
+import { verify } from "../../infrastructure/crypto/token";
+import { AppError } from "../../errors";
+import type { Env } from "../../types";
 
 function readCookie(header: string | undefined, name: string): string | null {
   if (!header) return null;
@@ -11,6 +12,7 @@ function readCookie(header: string | undefined, name: string): string | null {
   return null;
 }
 
+/** 쿠키에서 키를 꺼내 컨텍스트에 심는다. 전송 형식(쿠키)만 아는 얇은 어댑터다. */
 export const authMiddleware: MiddlewareHandler<{
   Bindings: Env;
   Variables: { key: string };

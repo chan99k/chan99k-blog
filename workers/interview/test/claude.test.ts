@@ -1,6 +1,6 @@
 import { env, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { claudeStreamer } from "../src/lib/claude";
+import { claudeInterviewerModel } from "../src/infrastructure/claude/ClaudeInterviewerModel";
 
 // content_block_delta 텍스트 델타 2개 + 종료 이벤트로 구성된 SSE 픽스처
 const SSE_FIXTURE =
@@ -10,6 +10,8 @@ const SSE_FIXTURE =
   'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"하세요"}}\n\n' +
   'event: message_stop\n' +
   'data: {"type":"message_stop"}\n\n';
+
+const model = () => claudeInterviewerModel(env.ANTHROPIC_API_KEY);
 
 async function collect(source: AsyncIterable<string>): Promise<string[]> {
   const out: string[] = [];
@@ -23,14 +25,14 @@ beforeAll(() => {
 });
 afterEach(() => fetchMock.assertNoPendingInterceptors());
 
-describe("claudeStreamer", () => {
+describe("claudeInterviewerModel", () => {
   it("content_block_delta 텍스트 델타를 청크로 방출한다", async () => {
     fetchMock
       .get("https://api.anthropic.com")
       .intercept({ path: "/v1/messages", method: "POST" })
       .reply(200, SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
 
-    const source = await claudeStreamer(env, { system: "S", messages: [{ role: "user", content: "hi" }] });
+    const source = await model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] });
     expect(await collect(source)).toEqual(["안녕", "하세요"]);
   });
 
@@ -41,7 +43,7 @@ describe("claudeStreamer", () => {
       .reply(401, '{"error":"unauthorized"}');
 
     await expect(
-      claudeStreamer(env, { system: "S", messages: [{ role: "user", content: "hi" }] }),
+      model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] }),
     ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
   });
 
@@ -56,7 +58,7 @@ describe("claudeStreamer", () => {
       .intercept({ path: "/v1/messages", method: "POST" })
       .reply(200, fixture, { headers: { "content-type": "text/event-stream" } });
 
-    const source = await claudeStreamer(env, { system: "S", messages: [{ role: "user", content: "hi" }] });
+    const source = await model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] });
     expect(await collect(source)).toEqual(["A", "B"]);
   });
 });

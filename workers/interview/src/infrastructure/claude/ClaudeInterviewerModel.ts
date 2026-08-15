@@ -1,33 +1,33 @@
-import { AppError, type Env } from "../types";
+import type { InterviewerModel, ModelRequest } from "../../application/ports";
+import { AppError } from "../../errors";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 
-export interface ClaudeRequest {
-  system: string;
-  messages: { role: "user" | "assistant"; content: string }[];
-}
-
-export async function claudeStreamer(env: Env, req: ClaudeRequest): Promise<AsyncIterable<string>> {
-  const res = await fetch(ANTHROPIC_URL, {
-    method: "POST",
-    headers: {
-      "x-api-key": env.ANTHROPIC_API_KEY,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
+export function claudeInterviewerModel(apiKey: string): InterviewerModel {
+  return {
+    stream: async (req: ModelRequest) => {
+      const res = await fetch(ANTHROPIC_URL, {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          model: "claude-sonnet-5",
+          max_tokens: 2048,
+          stream: true,
+          thinking: { type: "disabled" }, // 비용 통제: 면접 응답에 사고 토큰 불필요
+          system: req.system,
+          messages: req.messages,
+        }),
+      });
+      if (!res.ok || !res.body) {
+        throw new AppError("CLAUDE_API_ERROR", 502, `Claude API 오류 (${res.status})`);
+      }
+      return parseClaudeStream(res.body);
     },
-    body: JSON.stringify({
-      model: "claude-sonnet-5",
-      max_tokens: 2048,
-      stream: true,
-      thinking: { type: "disabled" }, // 비용 통제: 면접 응답에 사고 토큰 불필요
-      system: req.system,
-      messages: req.messages,
-    }),
-  });
-  if (!res.ok || !res.body) {
-    throw new AppError("CLAUDE_API_ERROR", 502, `Claude API 오류 (${res.status})`);
-  }
-  return parseClaudeStream(res.body);
+  };
 }
 
 async function* parseClaudeStream(body: ReadableStream<Uint8Array>): AsyncIterable<string> {

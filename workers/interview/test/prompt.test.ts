@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { estimateTokens, buildSystemPrompt, wrapAnswer } from "../src/lib/prompt";
+import {
+  estimateTokens,
+  buildSystemPrompt,
+  wrapAnswer,
+} from "../src/domain/interview/Prompt";
 
 describe("prompt", () => {
   it("estimateTokens는 1.5 char/token 보수 추정한다", () => {

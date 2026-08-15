@@ -1,3 +1,7 @@
+/**
+ * SSE 프레이밍 — 전송 계층의 관심사다. 유스케이스는 문자열 스트림만 돌려주고,
+ * 그걸 어떤 프레임으로 감싸 내보낼지는 여기서만 안다.
+ */
 export async function* stubStreamer(content: string): AsyncIterable<string> {
   const words = content.split(" ");
   for (let i = 0; i < words.length; i++) {

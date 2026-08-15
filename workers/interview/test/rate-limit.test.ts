@@ -1,8 +1,9 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import { Hono } from "hono";
-import { rateLimitMiddleware } from "../src/middleware/rate-limit";
-import { AppError, type Env } from "../src/types";
+import { rateLimitMiddleware } from "../src/interfaces/http/rate-limit";
+import { AppError } from "../src/errors";
+import type { Env } from "../src/types";
 
 function appWithLimit(key: string) {
   const app = new Hono<{ Bindings: Env; Variables: { key: string } }>();
