@@ -1,6 +1,7 @@
 # chan99k's Blog — PRD 캡처 + 구현 현황
 # 출처: PRD.md (2026-06-08 확정) — 상세는 원문 참조, 이 파일은 현황 추적용
 # completed 판정: 2026-07-10 코드·라이브 검증 (main 78e80a5)
+#                 2026-08-15 면접 시스템 항목 갱신 (로컬 검증, 프로덕션 미배포)
 # 개발 시 이 파일을 보고 구현 여부를 판단·갱신한다.
 
 product: chan99k's Blog (blog.chan99k.dev)
@@ -20,7 +21,9 @@ phase_1_static_blog:
   completed: true  # 2026-06-09 배포 완료. Lighthouse A11y 96 / BP 100 / SEO 100
   items:
     - SSG 블로그 (Next.js 16 output:export + Velite)
-    - Cloudflare Pages 배포 (blog.chan99k.dev)
+    - Cloudflare 배포 (blog.chan99k.dev)
+      # 2026-08-15: Pages → Workers Static Assets 단일 오리진으로 전환 결정 (ADR-034).
+      # 코드·TF는 준비됐고 도메인 전환은 미실행 — 라이브는 아직 Pages다
     - 전체 라우트 (홈/blog/projects/about-me/404/robots/sitemap/feed)
     - 다크모드, MDX 렌더링, 코드 하이라이팅
   post_phase1_additions:  # 로드맵 외 선행 구현
@@ -73,8 +76,18 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
     - name: Giscus 댓글
       status: done  # 선행 구현됨
     - name: AI 모의면접 MVP (정형 질문 풀 + 전체 블로그 컨텍스트 주입, RAG 없이)
-      status: not_started
-      adr: [ADR-023 인증(Cookie 플로우 보강), ADR-024 비용(Sonnet 단일 시작)]
+      status: built_not_deployed  # 코드·테스트 완료(108건), 프로덕션 프로비저닝 미실행
+      adr: [ADR-034 배포구조, ADR-035 계층경계, ADR-036 접근모델, ADR-037 질문 SSOT]
+      done:
+        - 루트(`/`)가 면접 진입 화면 — 랜덤 질문 + 답변 입력 → 같은 페이지에서 채팅 전환
+        - owner(/admin Cloudflare Access) + reviewer(초대 링크) 2-tier, 익명은 모델 호출 0
+        - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
+        - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
+      remaining:
+        - Terraform apply (KV 실 ID·R2·custom domain) — 현재 placeholder
+        - wrangler secret put ×2, Access 앱 생성 후 ACCESS_AUD 실값
+        - Pages → Worker 도메인 전환
+        - 실측 미완: 스트리밍 정상 경로, Access 경로 게이팅
     - name: 조회수 시스템
       status: not_started  # Workers + KV 필요
     - name: Cmd+K 검색
@@ -97,8 +110,9 @@ phase_3_personalization:  # 2026-07-10 신설 — 기존 P2.2 승격 (ROADMAP Ph
     - name: 2-tier 다이내믹 모델 (Opus/Sonnet 턴 분기)
       status: not_started
       adr: [ADR-024 비용]
-    - name: 독립 SaaS 검토 (interview.chan99k.dev + Supabase)
+    - name: 독립 SaaS 검토 (별도 오리진 + Supabase)
       status: not_started
+      # interview.chan99k.dev는 2026-08-15 폐기(ADR-034) — 분리 시 호스트네임 재선정
 
 content_principles:  # PRD 5.3 — 모든 기술 포스트의 필수 요건
   - 검토한 대안과 기각 사유 포함
@@ -114,3 +128,18 @@ known_issues:
     issue: 라이브 프로젝트 목록이 0건 (Giftify draft) — 포트폴리오 공백 상태
     severity: MED
     action: Giftify 퇴고 → draft 해제가 최우선 콘텐츠 작업
+  - id: I3
+    issue: >
+      rateLimitMiddleware가 answerTurn 검증보다 먼저 턴을 차감한다.
+      reviewer가 SESSION_NOT_FOUND/SESSION_FORBIDDEN으로 실패해도 15턴 중 1턴이 소모된다
+      (모델 호출은 없으므로 비용은 발생하지 않는다)
+    severity: LOW
+    action: 소비 시점을 유스케이스 검증 이후로 옮긴다
+    found: 2026-08-15
+  - id: I4
+    issue: >
+      만료된 초대의 사용턴을 알 수 없다 — 카운터 TTL이 expiresAt+1일이라 집계가 증발한다.
+      list-invites.mjs는 0 대신 "집계 소실"로 표기해 오판만 막고 있다
+    severity: LOW
+    action: 판정용 카운터와 추적용 집계를 분리할지 결정 (보류)
+    found: 2026-08-15

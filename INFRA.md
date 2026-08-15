@@ -43,11 +43,15 @@
 
 ### 1.2 Domain Configuration
 
+> 2026-08-15 갱신 (ADR-034). 블로그와 AI 면접이 **하나의 Worker, 하나의 호스트네임**으로
+> 합쳐졌다. `interview.chan99k.dev`는 노출 전에 폐기됐다.
+> 아래 Target 열은 전환 완료 후의 목표 상태이며, 도메인 전환은 아직 미실행이다.
+
 | Subdomain | Target | Phase | Purpose |
 |-----------|--------|-------|---------|
-| `blog.chan99k.dev` | Cloudflare Pages | 1 | Technical blog |
+| `blog.chan99k.dev` | Cloudflare Workers (static assets + `/api/*`) | 1 | Technical blog + AI mock interview |
 | `chan99k.dev` | Redirect → blog.chan99k.dev | 1 | Root redirect |
-| `interview.chan99k.dev` | TBD | 2 | AI mock interview |
+| ~~`interview.chan99k.dev`~~ | 폐기 (ADR-034) | — | 단일 오리진으로 흡수 |
 | `portfolio.chan99k.dev` | TBD | 2+ | Project showcase (if separated) |
 
 **DNS Records (Phase 1)**:
