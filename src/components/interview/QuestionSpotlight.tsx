@@ -1,4 +1,4 @@
-import type { InterviewQuestion } from "@/data/interview-questions";
+import type { InterviewQuestion } from "@interview-domain/Question";
 
 interface Props {
   question: InterviewQuestion | null;

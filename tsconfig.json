@@ -19,7 +19,8 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@interview-domain/*": ["./workers/interview/src/domain/interview/*"]
     }
   },
   "include": [

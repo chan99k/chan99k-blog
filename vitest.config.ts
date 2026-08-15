@@ -10,6 +10,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // 질문 도메인의 SSOT는 워커에 있다. tsconfig paths와 같은 통로를 열어 둔다.
+      '@interview-domain': fileURLToPath(
+        new URL('./workers/interview/src/domain/interview', import.meta.url),
+      ),
     },
   },
 })

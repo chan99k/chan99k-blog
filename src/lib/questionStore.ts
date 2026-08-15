@@ -1,8 +1,15 @@
-import { INTERVIEW_QUESTIONS, type InterviewQuestion } from "@/data/interview-questions";
-import { pickQuestion } from "./questions";
+import {
+  INTERVIEW_QUESTIONS,
+  pickQuestion,
+  type InterviewQuestion,
+} from "@interview-domain/Question";
 
 /**
- * 현재 띄워진 질문을 담는 모듈 스코프 스토어. useSyncExternalStore용이다.
+ * 진입 화면에 띄울 질문을 담는 모듈 스코프 스토어. useSyncExternalStore용이다.
+ *
+ * 질문의 주인은 워커 도메인이고 여기 있는 건 빌드타임에 번들된 표시용 사본이다 —
+ * 새로고침마다 서버에 물으면 그때마다 워커 요청이 생기므로 왕복을 0으로 둔다.
+ * 답변 전송 시에는 텍스트가 아니라 id만 보내고 서버가 다시 확정한다.
  *
  * useEffect + setState로 하면 하이드레이션 직후 한 번 더 렌더가 돌고
  * (react-hooks/set-state-in-effect가 잡는다), 서버 스냅샷이라는 개념이 없어

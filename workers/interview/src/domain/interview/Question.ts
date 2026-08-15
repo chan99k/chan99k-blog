@@ -1,13 +1,21 @@
 /**
- * 진입 화면에 띄우는 면접 질문 풀.
+ * 면접 질문 도메인. 질문이 무엇이고 어떻게 고르는지는 서버가 정한다.
  *
- * 발행 콘텐츠(content/**)가 아니라 설정이다 — velite 스키마를 타지 않고
- * 빌드타임 정적 데이터로 번들에 실린다. API 호출이 없으므로 비인가 방문자가
- * 새로고침을 아무리 눌러도 비용이 0이다.
+ * 진입 화면(블로그 루트)도 이 모듈을 빌드타임에 import해 번들에 싣는다 —
+ * 새로고침마다 질문을 받아오면 그때마다 워커 요청이 발생하므로, 브라우저에는
+ * 사본을 주고 왕복을 0으로 만든다.
+ *
+ * 그 사본은 **표시 전용**이다. 답변을 보낼 때 클라이언트는 질문 텍스트가 아니라
+ * id만 보내고, 서버가 여기서 텍스트를 다시 확정해 대화 이력에 심는다. 그래서
+ * 사본이 낡거나 조작돼도 면접관이 보는 질문은 언제나 이 파일의 것이다 —
+ * 클라이언트가 보낸 문자열을 assistant 메시지로 쓰면 Prompt.ts의 <answer>
+ * 방어가 닿지 않는 자리에 임의 텍스트를 넣을 수 있게 된다.
  */
+export type QuestionCategory = "spring" | "kotlin" | "java" | "infra" | "design";
+
 export interface InterviewQuestion {
   id: string;
-  category: "spring" | "kotlin" | "java" | "infra" | "design";
+  category: QuestionCategory;
   text: string;
 }
 
@@ -88,3 +96,48 @@ export const INTERVIEW_QUESTIONS: readonly InterviewQuestion[] = [
     text: "무엇을 목킹하고 무엇을 실물로 테스트할지 어떤 기준으로 가르시나요? 그 기준을 어긴 테스트의 증상은 무엇인가요?",
   },
 ];
+
+/**
+ * 풀에서 질문 하나를 고른다.
+ *
+ * `excludeId`가 주어지면 그 질문은 후보에서 뺀다 — 새로고침 버튼을 눌렀는데
+ * 같은 질문이 다시 나오면 버튼이 고장 난 것처럼 보이기 때문이다. 후보가 전부
+ * 걸러지는 경우(풀 크기 1)에는 원래 풀로 되돌아간다.
+ *
+ * `random`을 주입받는 이유는 테스트 때문이다. Math.random을 직접 부르면
+ * "제외가 실제로 동작하는가"를 확률에 기대서 확인할 수밖에 없다.
+ */
+export function pickQuestion(
+  pool: readonly InterviewQuestion[],
+  excludeId?: string,
+  random: () => number = Math.random,
+): InterviewQuestion | null {
+  if (pool.length === 0) return null;
+
+  const filtered = pool.filter((q) => q.id !== excludeId);
+  const candidates = filtered.length > 0 ? filtered : pool;
+
+  // random()이 1.0을 반환해도 범위를 벗어나지 않게 클램프한다.
+  const index = Math.min(Math.floor(random() * candidates.length), candidates.length - 1);
+  return candidates[index];
+}
+
+export function findQuestion(id: string | undefined): InterviewQuestion | null {
+  if (!id) return null;
+  return INTERVIEW_QUESTIONS.find((q) => q.id === id) ?? null;
+}
+
+/**
+ * 세션 시작 시 첫 질문을 확정한다.
+ *
+ * 모르는 id를 거부하지 않고 서버가 하나 골라 대체하는 이유: 클라이언트 사본이
+ * 배포 시차로 낡을 수 있는데(정적 자산은 브라우저에 캐시된다), 그때 면접을
+ * 시작조차 못 하게 하는 건 과한 처벌이다. 어느 경로로 오든 결과는 항상
+ * 이 파일 안의 질문이므로 안전성은 그대로다.
+ */
+export function resolveSeedQuestion(
+  id: string | undefined,
+  random: () => number = Math.random,
+): InterviewQuestion | null {
+  return findQuestion(id) ?? pickQuestion(INTERVIEW_QUESTIONS, undefined, random);
+}
