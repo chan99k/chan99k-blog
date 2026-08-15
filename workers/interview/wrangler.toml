@@ -22,8 +22,12 @@ binding = "CORPUS"
 id = "placeholder_corpus"
 
 [assets]
-directory = "./web/dist"
+# 블로그 Next SSG 산출물을 이 Worker가 서빙한다 — 정적 페이지와 /api/*가 같은
+# 오리진에 있으므로 CORS·preflight 배선이 필요 없다.
+directory = "../../out"
 binding = "ASSETS"
-# API가 아닌 경로는 SPA로 폴백. run_worker_first로 워커가 라우팅을 소유.
-not_found_handling = "single-page-application"
-run_worker_first = true
+# run_worker_first를 쓰지 않는다(자산 우선이 기본). 자산에 매칭되는 요청은
+# 워커를 타지 않아 무과금이고, 매칭 실패분만 워커로 넘어온다.
+# 이 값은 워커가 env.ASSETS.fetch()로 위임할 때 적용돼 out/404.html을 404로 준다.
+# 2026-08-15 wrangler 3.114.17에서 / · /api/* · 미매칭 경로 3종으로 실측 확인.
+not_found_handling = "404-page"

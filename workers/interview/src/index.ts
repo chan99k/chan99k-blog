@@ -9,9 +9,11 @@ app.get("/health", (c) => c.json({ ok: true }));
 app.route("/", trial);
 app.route("/", interview);
 
-// 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — SPA HTML(200) 대신 404를 준다.
+// 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — HTML 대신 404 JSON을 준다.
 app.all("/api/*", (c) => c.notFound());
-// 그 외 요청은 정적 SPA(web/dist)로 위임. run_worker_first=true이므로 워커가 먼저 실행됨.
+// 그 외 요청은 정적 자산으로 위임. 자산 우선이 기본이라 여기 도달하는 건 이미
+// 자산에 매칭되지 않은 경로뿐이고, ASSETS.fetch가 not_found_handling에 따라
+// out/404.html을 404로 돌려준다.
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 
 app.onError((err, c) => {

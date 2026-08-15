@@ -1,0 +1,33 @@
+# vitest 전용 설정. wrangler.toml과 같되 [assets].directory 만 픽스처를 가리킨다.
+#
+# 실 설정은 블로그 SSG 산출물(../../out)을 가리키는데, 그 디렉터리는 빌드 산출물이라
+# 존재하지 않으면 vitest-pool-workers가 수집 단계에서 죽는다. 워커 단위 테스트가
+# 블로그 전체 빌드에 묶이지 않도록 여기서만 고정 픽스처를 쓴다.
+#
+# 바인딩을 wrangler.toml에 추가했다면 여기에도 추가해야 한다 —
+# 누락 시 해당 바인딩을 쓰는 테스트가 즉시 실패하므로 조용히 어긋나지는 않는다.
+name = "interview-worker"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[kv_namespaces]]
+binding = "KEYS"
+id = "placeholder_keys"
+
+[[kv_namespaces]]
+binding = "SESSIONS"
+id = "placeholder_sessions"
+
+[[kv_namespaces]]
+binding = "COUNTERS"
+id = "placeholder_counters"
+
+[[kv_namespaces]]
+binding = "CORPUS"
+id = "placeholder_corpus"
+
+[assets]
+directory = "./test/fixtures/assets"
+binding = "ASSETS"
+not_found_handling = "404-page"

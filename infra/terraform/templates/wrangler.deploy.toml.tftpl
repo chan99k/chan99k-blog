@@ -20,7 +20,7 @@ binding = "CORPUS"
 id = "${corpus_id}"
 
 [assets]
-directory = "./web/dist"
+# 블로그 Next SSG 산출물. 상세는 workers/interview/wrangler.toml 주석 참조.
+directory = "../../out"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
-run_worker_first = true
+not_found_handling = "404-page"
