@@ -1,0 +1,109 @@
+import { env, SELF } from "cloudflare:test";
+import { describe, it, expect, beforeEach } from "vitest";
+import { sign } from "../src/infrastructure/crypto/token";
+
+const FUTURE = new Date(Date.now() + 21 * 86400_000).toISOString();
+
+async function seed(key: string, over: Record<string, unknown> = {}) {
+  await env.KEYS.put(
+    key,
+    JSON.stringify({
+      role: "reviewer",
+      key,
+      tier: "sonnet",
+      company: "우아한형제들",
+      totalLimit: 15,
+      expiresAt: FUTURE,
+      issuedAt: new Date().toISOString(),
+      ...over,
+    }),
+  );
+}
+
+async function post(invite: unknown) {
+  return SELF.fetch("https://example.com/api/invite/verify", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ invite }),
+  });
+}
+
+describe("POST /api/invite/verify", () => {
+  beforeEach(async () => {
+    await seed("invite:ok");
+    await env.COUNTERS.delete("total:invite:ok");
+  });
+
+  it("유효한 초대를 받아들이고 httpOnly 쿠키를 심는다", async () => {
+    const res = await post(await sign("invite:ok", env.TOKEN_SIGNING_SECRET, 3600));
+    expect(res.status).toBe(200);
+
+    const cookie = res.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("trial_token=");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=Strict");
+
+    const body = await res.json() as { company: string; turnsRemaining: number; firstVisit: boolean };
+    expect(body.company).toBe("우아한형제들");
+    expect(body.turnsRemaining).toBe(15);
+    expect(body.firstVisit).toBe(true);
+  });
+
+  it("최초 방문 시각을 레코드에 기록한다 (회사별 추적)", async () => {
+    await post(await sign("invite:ok", env.TOKEN_SIGNING_SECRET, 3600));
+    const rec = await env.KEYS.get<{ firstSeenAt?: string; lastSeenAt?: string }>("invite:ok", "json");
+    expect(rec?.firstSeenAt).toBeTruthy();
+    expect(rec?.lastSeenAt).toBeTruthy();
+  });
+
+  it("재방문은 firstVisit=false이고 firstSeenAt을 덮어쓰지 않는다", async () => {
+    const token = await sign("invite:ok", env.TOKEN_SIGNING_SECRET, 3600);
+    await post(token);
+    const first = await env.KEYS.get<{ firstSeenAt: string }>("invite:ok", "json");
+
+    const res = await post(token);
+    expect((await res.json() as { firstVisit: boolean }).firstVisit).toBe(false);
+    const again = await env.KEYS.get<{ firstSeenAt: string }>("invite:ok", "json");
+    expect(again?.firstSeenAt).toBe(first?.firstSeenAt);
+  });
+
+  it("위조 서명을 401로 거부한다", async () => {
+    const forged = await sign("invite:ok", "attacker-secret", 3600);
+    const res = await post(forged);
+    expect(res.status).toBe(401);
+    expect((await res.json() as { error: string }).error).toBe("INVALID_INVITE");
+  });
+
+  it("토큰이 없으면 400", async () => {
+    const res = await post(undefined);
+    expect(res.status).toBe(400);
+  });
+
+  it("KV 레코드가 없는 토큰을 401로 거부한다 (서명은 유효해도)", async () => {
+    const res = await post(await sign("invite:ghost", env.TOKEN_SIGNING_SECRET, 3600));
+    expect(res.status).toBe(401);
+  });
+
+  it("회수된 초대를 403으로 거부한다", async () => {
+    await seed("invite:revoked", { revoked: true });
+    const res = await post(await sign("invite:revoked", env.TOKEN_SIGNING_SECRET, 3600));
+    expect(res.status).toBe(403);
+    expect((await res.json() as { error: string }).error).toBe("INVITE_REVOKED");
+  });
+
+  it("만료된 초대를 403으로 거부한다", async () => {
+    await seed("invite:expired", { expiresAt: new Date(Date.now() - 1000).toISOString() });
+    const res = await post(await sign("invite:expired", env.TOKEN_SIGNING_SECRET, 3600));
+    expect(res.status).toBe(403);
+    expect((await res.json() as { error: string }).error).toBe("INVITE_EXPIRED");
+  });
+
+  it("owner 레코드를 가리키는 토큰으로는 통과할 수 없다 (tier 격리)", async () => {
+    await env.KEYS.put(
+      "owner:me",
+      JSON.stringify({ role: "owner", key: "owner:me", tier: "sonnet" }),
+    );
+    const res = await post(await sign("owner:me", env.TOKEN_SIGNING_SECRET, 3600));
+    expect(res.status).toBe(401);
+  });
+});

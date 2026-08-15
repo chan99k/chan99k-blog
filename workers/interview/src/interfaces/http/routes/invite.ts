@@ -1,0 +1,34 @@
+import { Hono } from "hono";
+import { verifyInvite } from "../../../application/usecases/VerifyInvite";
+import { sign } from "../../../infrastructure/crypto/token";
+import { containerFor } from "../container";
+import { secondsUntil, sessionCookie } from "../cookie";
+import type { Env } from "../../../types";
+
+/** 쿠키·토큰이 초대보다 오래 살지 않게 하는 상한 */
+const MAX_TOKEN_TTL_SEC = 21 * 86400;
+
+const invite = new Hono<{ Bindings: Env }>();
+
+invite.post("/api/invite/verify", async (c) => {
+  const body = await c.req.json<{ invite?: string }>().catch(() => ({}) as { invite?: string });
+  const now = new Date();
+
+  const { record, firstVisit } = await verifyInvite(containerFor(c.env), body.invite, now);
+
+  // 쿠키 수명을 초대 만료에 맞춘다 — 링크가 죽은 뒤에도 쿠키로 계속 쓰는 구멍을 막는다.
+  const ttl = secondsUntil(new Date(record.expiresAt), now, MAX_TOKEN_TTL_SEC);
+  const token = await sign(record.key, c.env.TOKEN_SIGNING_SECRET, ttl);
+  c.header("Set-Cookie", sessionCookie(token, ttl));
+
+  const used = (await containerFor(c.env).usage.read(record.key)).total;
+  return c.json({
+    tier: record.tier,
+    company: record.company,
+    turnsRemaining: Math.max(0, record.totalLimit - used),
+    expiresAt: record.expiresAt,
+    firstVisit,
+  });
+});
+
+export default invite;

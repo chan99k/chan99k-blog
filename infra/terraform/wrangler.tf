@@ -6,5 +6,9 @@ resource "local_file" "wrangler_deploy" {
     sessions_id = cloudflare_workers_kv_namespace.this["SESSIONS"].id
     counters_id = cloudflare_workers_kv_namespace.this["COUNTERS"].id
     corpus_id   = cloudflare_workers_kv_namespace.this["CORPUS"].id
+
+    access_team_domain = var.access_team_domain
+    access_aud         = var.access_aud
+    owner_email        = var.owner_email
   })
 }

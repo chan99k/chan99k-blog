@@ -21,6 +21,13 @@ id = "placeholder_counters"
 binding = "CORPUS"
 id = "placeholder_corpus"
 
+# Cloudflare Access(/admin 경로) 설정. 식별자라 평문이고, 시크릿은 wrangler secret으로만 넣는다.
+# ACCESS_AUD는 Access 애플리케이션을 만든 뒤 실값으로 교체한다(7단계).
+[vars]
+ACCESS_TEAM_DOMAIN = "chan99k.cloudflareaccess.com"
+ACCESS_AUD = "placeholder_access_aud"
+OWNER_EMAIL = "kjkj5868@gmail.com"
+
 [assets]
 # 블로그 Next SSG 산출물을 이 Worker가 서빙한다 — 정적 페이지와 /api/*가 같은
 # 오리진에 있으므로 CORS·preflight 배선이 필요 없다.

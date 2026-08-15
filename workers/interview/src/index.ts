@@ -1,13 +1,15 @@
 import { Hono } from "hono";
 import { AppError } from "./errors";
+import admin from "./interfaces/http/routes/admin";
 import interview from "./interfaces/http/routes/interview";
-import trial from "./interfaces/http/routes/trial";
+import invite from "./interfaces/http/routes/invite";
 import type { Env } from "./types";
 
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/health", (c) => c.json({ ok: true }));
-app.route("/", trial);
+app.route("/", admin);
+app.route("/", invite);
 app.route("/", interview);
 
 // 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — HTML 대신 404 JSON을 준다.

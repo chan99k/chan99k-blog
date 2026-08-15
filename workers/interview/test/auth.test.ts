@@ -18,14 +18,14 @@ function appWithAuth() {
 
 describe("authMiddleware", () => {
   it("passes with a valid cookie and exposes the key", async () => {
-    const token = await sign("admin-1", env.TOKEN_SIGNING_SECRET);
+    const token = await sign("owner:me", env.TOKEN_SIGNING_SECRET);
     const res = await appWithAuth().request(
       "/guarded",
       { headers: { cookie: `trial_token=${token}` } },
       env,
     );
     expect(res.status).toBe(200);
-    expect((await res.json() as { key: string }).key).toBe("admin-1");
+    expect((await res.json() as { key: string }).key).toBe("owner:me");
   });
 
   it("rejects when no cookie is present (키 없음)", async () => {
@@ -34,7 +34,7 @@ describe("authMiddleware", () => {
   });
 
   it("rejects a forged token (위조)", async () => {
-    const forged = await sign("admin-1", "attacker-secret");
+    const forged = await sign("owner:me", "attacker-secret");
     const res = await appWithAuth().request(
       "/guarded",
       { headers: { cookie: `trial_token=${forged}` } },
@@ -44,7 +44,7 @@ describe("authMiddleware", () => {
   });
 
   it("rejects an expired token (만료)", async () => {
-    const expired = await sign("admin-1", env.TOKEN_SIGNING_SECRET, -1);
+    const expired = await sign("owner:me", env.TOKEN_SIGNING_SECRET, -1);
     const res = await appWithAuth().request(
       "/guarded",
       { headers: { cookie: `trial_token=${expired}` } },

@@ -19,6 +19,12 @@ id = "${counters_id}"
 binding = "CORPUS"
 id = "${corpus_id}"
 
+# Cloudflare Access(/admin) 설정. 시크릿이 아니라 식별자다 — 시크릿은 wrangler secret으로만.
+[vars]
+ACCESS_TEAM_DOMAIN = "${access_team_domain}"
+ACCESS_AUD = "${access_aud}"
+OWNER_EMAIL = "${owner_email}"
+
 [assets]
 # 블로그 Next SSG 산출물. 상세는 workers/interview/wrangler.toml 주석 참조.
 directory = "../../out"

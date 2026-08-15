@@ -1,53 +1,66 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
+import type { OwnerKeyRecord } from "../src/domain/access/KeyRecord";
 import type { Session } from "../src/domain/interview/Session";
-import { counterName, incrementCounter, readCounter } from "../src/infrastructure/kv/counters";
+import { counterName, ttlUntil } from "../src/infrastructure/kv/counters";
 import { kvKeyStore } from "../src/infrastructure/kv/KvKeyStore";
 import { kvSessionStore } from "../src/infrastructure/kv/KvSessionStore";
 import { kvUsageCounter } from "../src/infrastructure/kv/KvUsageCounter";
 
-const NOW = new Date("2026-07-16T09:00:00Z");
+const NOW = new Date("2026-08-15T00:00:00Z");
 
 describe("kv adapters", () => {
   it("returns null for a missing key", async () => {
     expect(await kvKeyStore(env.KEYS).find("nope")).toBeNull();
   });
 
-  it("reads a seeded key record", async () => {
+  it("reviewer 레코드를 왕복 저장한다", async () => {
+    const store = kvKeyStore(env.KEYS);
     await env.KEYS.put(
-      "admin-1",
-      JSON.stringify({ key: "admin-1", tier: "sonnet", dailyLimit: 20, monthlyLimit: 150 }),
+      "invite:a",
+      JSON.stringify({
+        role: "reviewer", key: "invite:a", tier: "sonnet", company: "회사",
+        totalLimit: 15, expiresAt: "2026-09-05T00:00:00Z", issuedAt: "2026-08-15T00:00:00Z",
+      }),
     );
-    const rec = await kvKeyStore(env.KEYS).find("admin-1");
-    expect(rec?.tier).toBe("sonnet");
-    expect(rec?.dailyLimit).toBe(20);
+    const rec = await store.find("invite:a");
+    expect(rec?.role).toBe("reviewer");
+    expect(rec && "company" in rec && rec.company).toBe("회사");
+  });
+
+  it("owner 레코드를 저장하고 다시 읽는다", async () => {
+    const store = kvKeyStore(env.KEYS);
+    const owner: OwnerKeyRecord = { role: "owner", key: "owner:x", tier: "sonnet" };
+    await store.save(owner);
+    expect(await store.find("owner:x")).toEqual(owner);
   });
 
   it("round-trips a session", async () => {
     const store = kvSessionStore(env.SESSIONS);
     const s: Session = {
-      sessionId: "s1", key: "admin-1", phase: 1, turnCount: 0, messages: [], startedAt: "t",
+      sessionId: "s1", key: "owner:x", phase: 1, turnCount: 0, messages: [], startedAt: "t",
     };
     await store.save(s);
     expect((await store.find("s1"))?.turnCount).toBe(0);
   });
 
-  it("increments a counter from zero", async () => {
-    const name = counterName("day", "admin-1", NOW);
-    expect(await incrementCounter(env.COUNTERS, name, 86400)).toBe(1);
-    expect(await incrementCounter(env.COUNTERS, name, 86400)).toBe(2);
-    expect(await readCounter(env.COUNTERS, name)).toBe(2);
+  it("counterName은 총량 카운터 하나만 쓴다", () => {
+    expect(counterName("invite:a")).toBe("total:invite:a");
   });
 
-  it("counterName은 윈도우별 시간 접미사를 붙인다", () => {
-    expect(counterName("day", "admin-1", NOW)).toBe("day:admin-1:2026-07-16");
-    expect(counterName("month", "admin-1", NOW)).toBe("month:admin-1:2026-07");
+  it("ttlUntil은 만료보다 하루 더 붙잡는다 (집계가 먼저 증발해 잔여가 되살아나는 것 방지)", () => {
+    const inTenDays = new Date(NOW.getTime() + 10 * 86400_000);
+    expect(ttlUntil(inTenDays, NOW)).toBe(11 * 86400);
   });
 
-  it("UsageCounter가 두 윈도우를 함께 읽고 소비한다", async () => {
+  it("ttlUntil은 이미 지난 시각에도 KV 하한(60초) 아래로 내려가지 않는다", () => {
+    expect(ttlUntil(new Date(NOW.getTime() - 999 * 86400_000), NOW)).toBe(60);
+  });
+
+  it("UsageCounter가 총량을 읽고 소비한다", async () => {
     const usage = kvUsageCounter(env.COUNTERS);
-    expect(await usage.read("usage-1", NOW)).toEqual({ day: 0, month: 0 });
-    await usage.consume("usage-1", ["day", "month"], NOW);
-    expect(await usage.read("usage-1", NOW)).toEqual({ day: 1, month: 1 });
+    expect(await usage.read("invite:usage-1")).toEqual({ total: 0 });
+    await usage.consume("invite:usage-1", new Date(Date.now() + 86400_000));
+    expect(await usage.read("invite:usage-1")).toEqual({ total: 1 });
   });
 });

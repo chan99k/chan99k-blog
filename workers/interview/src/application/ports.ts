@@ -1,5 +1,5 @@
 import type { KeyRecord } from "../domain/access/KeyRecord";
-import type { UsageSnapshot, UsageWindow } from "../domain/access/UsagePolicy";
+import type { UsageSnapshot } from "../domain/access/UsagePolicy";
 import type { Message, Session } from "../domain/interview/Session";
 
 /**
@@ -9,6 +9,7 @@ import type { Message, Session } from "../domain/interview/Session";
 
 export interface KeyStore {
   find(key: string): Promise<KeyRecord | null>;
+  save(record: KeyRecord): Promise<void>;
 }
 
 export interface SessionStore {
@@ -17,8 +18,12 @@ export interface SessionStore {
 }
 
 export interface UsageCounter {
-  read(key: string, now: Date): Promise<UsageSnapshot>;
-  consume(key: string, windows: UsageWindow[], now: Date): Promise<void>;
+  read(key: string): Promise<UsageSnapshot>;
+  /**
+   * 한 턴을 소비한다. retainUntil은 "이 집계가 언제까지 의미 있는가"라는 도메인 사실이고,
+   * 그것을 저장소 TTL로 옮기는 건 어댑터의 일이다.
+   */
+  consume(key: string, retainUntil: Date): Promise<void>;
 }
 
 export interface BudgetLedger {
@@ -38,4 +43,14 @@ export interface ModelRequest {
 
 export interface InterviewerModel {
   stream(request: ModelRequest): Promise<AsyncIterable<string>>;
+}
+
+/** Cloudflare Access가 발급한 신원 증명을 검증한다. 실패는 null. */
+export interface AccessVerifier {
+  verify(jwt: string): Promise<{ email: string } | null>;
+}
+
+/** 초대 토큰의 서명·만료를 검증해 키 문자열을 돌려준다. 실패는 null. */
+export interface InviteTokenReader {
+  read(token: string): Promise<string | null>;
 }

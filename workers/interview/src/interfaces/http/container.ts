@@ -1,12 +1,16 @@
 import type {
+  AccessVerifier,
   BudgetLedger,
   CorpusReader,
   InterviewerModel,
+  InviteTokenReader,
   KeyStore,
   SessionStore,
   UsageCounter,
 } from "../../application/ports";
+import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
 import { claudeInterviewerModel } from "../../infrastructure/claude/ClaudeInterviewerModel";
+import { hmacInviteTokenReader } from "../../infrastructure/crypto/InviteToken";
 import { kvBudgetLedger } from "../../infrastructure/kv/KvBudgetLedger";
 import { kvCorpusReader } from "../../infrastructure/kv/KvCorpusReader";
 import { kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
@@ -25,6 +29,8 @@ export interface Container {
   budget: BudgetLedger;
   corpus: CorpusReader;
   model: InterviewerModel;
+  access: AccessVerifier;
+  invites: InviteTokenReader;
 }
 
 export function containerFor(env: Env): Container {
@@ -35,5 +41,7 @@ export function containerFor(env: Env): Container {
     budget: kvBudgetLedger(env.COUNTERS),
     corpus: kvCorpusReader(env.CORPUS),
     model: claudeInterviewerModel(env.ANTHROPIC_API_KEY),
+    access: cloudflareAccessVerifier(env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD),
+    invites: hmacInviteTokenReader(env.TOKEN_SIGNING_SECRET),
   };
 }

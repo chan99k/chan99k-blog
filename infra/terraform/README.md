@@ -9,7 +9,7 @@
 4. `terraform -chdir=infra/terraform init -backend-config=backend.hcl`
 5. `terraform -chdir=infra/terraform apply`  # KV×4·R2·도메인·wrangler.deploy.toml 생성
 6. 시크릿 주입: `cd workers/interview` 후
-   `npx wrangler secret put TOKEN_SIGNING_SECRET` (TRIAL_KEY_SEED, ANTHROPIC_API_KEY 반복)
+   `npx wrangler secret put TOKEN_SIGNING_SECRET` (ANTHROPIC_API_KEY 반복)
 7. CORPUS 업로드: scripts/ 업로드 스크립트 실행
 8. 코드 배포: `cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml`
 

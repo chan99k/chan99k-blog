@@ -8,7 +8,12 @@ export interface Env {
   COUNTERS: KVNamespace;
   CORPUS: KVNamespace;
   TOKEN_SIGNING_SECRET: string;
-  TRIAL_KEY_SEED: string;
   ANTHROPIC_API_KEY: string;
+  /** Cloudflare Access 팀 도메인 (예: chan99k.cloudflareaccess.com) */
+  ACCESS_TEAM_DOMAIN: string;
+  /** /admin 애플리케이션의 Access AUD 태그 */
+  ACCESS_AUD: string;
+  /** 이 주소로 Access를 통과한 사람만 owner가 된다 */
+  OWNER_EMAIL: string;
   ASSETS: Fetcher; // 블로그 정적 산출물 서빙
 }
