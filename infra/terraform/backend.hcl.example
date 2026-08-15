@@ -1,2 +1,4 @@
-bucket    = "tf-state"
-endpoints = { s3 = "https://<ACCOUNT_ID>.r2.cloudflarestorage.com" }
+# cp backend.hcl.example backend.hcl 후 실값으로 채운다 (backend.hcl은 gitignore).
+# 버킷 이름은 GCS 전역에서 유일해야 한다.
+bucket = "<your-gcs-bucket>"
+prefix = "chan99k-blog/interview"

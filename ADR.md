@@ -1844,6 +1844,14 @@ exit strategy를 강화한다. 포트폴리오 근거는 ADR-027(직접 운영 �
 > 블로그도 Worker 배포 경로에 들어온다. custom domain 대상도
 > `interview.chan99k.dev` → `blog.chan99k.dev`로 바뀌었다.
 > 인프라=Terraform / 시크릿·코드배포=wrangler 경계는 유지된다.
+>
+> **state 저장소 변경 (2026-08-15).** R2 remote state → **GCS**. R2(S3 호환)는 액세스 키를
+> 별도 발급·보관해야 하고 state 버킷을 만들 부트스트랩 구성이 하나 더 필요했다(chicken-egg).
+> GCS backend는 Application Default Credentials로 인증해 관리할 키가 없고, 버킷은
+> `gcloud storage buckets create` 한 줄이다. 부트스트랩 구성(`bootstrap/`)은 삭제했다.
+> state 저장소는 ADR-028(Cloudflare exit strategy)의 대상이 아니다 — 서비스가 아니라
+> 작업 상태이고, `terraform init -migrate-state`로 언제든 옮길 수 있다.
+> IaC를 유지하는 이유는 재현 가능성이며, 그것은 state 위치가 아니라 `.tf` 파일이 준다.
 
 ---
 

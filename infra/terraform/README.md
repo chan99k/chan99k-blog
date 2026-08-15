@@ -2,6 +2,12 @@
 
 인프라=Terraform / 코드배포=wrangler. 설계: docs/superpowers/specs/2026-07-28-terraform-wrangler-split-design.md
 
+state는 **GCS**에, 리소스는 **Cloudflare**에 있다. 어색해 보이지만 이유가 있다 —
+R2를 state 저장소로 쓰면 S3 호환 액세스 키를 발급·보관해야 하고 그 버킷을 만들 부트스트랩
+구성이 하나 더 붙는다. GCS backend는 ADC로 인증해 관리할 키가 없고, 버킷은 gcloud 한 줄이다.
+state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언제든 옮길 수 있고
+(`terraform init -migrate-state`), 서비스 자체는 Cloudflare에만 있다.
+
 이 워커 하나가 블로그 정적 산출물(`out/`)과 면접 API(`/api/*`)를 같은 오리진에서 서빙한다.
 따라서 이 구성이 소유하는 호스트네임은 `blog.chan99k.dev` 하나이며, 사이트 전체가 여기 걸린다.
 
@@ -9,9 +15,22 @@
 
 도메인 전환(9번)부터 실사용자에게 영향이 간다. 그 앞까지는 언제든 중단할 수 있다.
 
-1. bootstrap: state 버킷 생성 (bootstrap/README.md)
-2. R2 S3-compat 자격증명 발급 → backend.hcl 작성(gitignore)
-3. `export CLOUDFLARE_API_TOKEN=...` / `export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...`
+1. state 버킷 생성 (최초 1회) — GCS다. Cloudflare 리소스가 아니라 TF state 저장소다
+
+   ```bash
+   gcloud storage buckets create gs://<버킷명> --location=asia-northeast3 --uniform-bucket-level-access
+   gcloud storage buckets update gs://<버킷명> --versioning   # state 실수 복구용
+   ```
+
+2. `cp backend.hcl.example backend.hcl` 후 버킷명 기입 (gitignore),
+   `cp terraform.tfvars.example terraform.tfvars` 후 account_id·zone_id 기입 (gitignore)
+3. 인증 — 관리할 액세스 키가 없다
+
+   ```bash
+   gcloud auth application-default login   # GCS backend
+   export CLOUDFLARE_API_TOKEN=...         # Cloudflare provider
+   ```
+
 4. `terraform -chdir=infra/terraform init -backend-config=backend.hcl`
 5. `terraform -chdir=infra/terraform plan` — **생성 목록을 눈으로 읽는다.**
    특히 custom domain의 hostname이 `blog.chan99k.dev`인지 확인한다
