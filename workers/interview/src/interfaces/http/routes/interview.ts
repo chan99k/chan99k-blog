@@ -10,16 +10,15 @@ import type { Env } from "../../../types";
 const interview = new Hono<{ Bindings: Env; Variables: { key: string } }>();
 
 interview.post("/api/interview/sessions", authMiddleware, async (c) => {
-  const body = await c.req
-    .json<{ postSlugs?: string[]; mode?: "standard" | "deep" }>()
-    .catch(() => ({}) as { postSlugs?: string[]; mode?: "standard" | "deep" });
+  type Body = { questionId?: string; mode?: "standard" | "deep" };
+  const body = await c.req.json<Body>().catch(() => ({}) as Body);
 
-  const session = await startSession(
-    containerFor(c.env),
-    c.get("key"),
-    new Date(),
-    crypto.randomUUID(),
-  );
+  const session = await startSession(containerFor(c.env), {
+    key: c.get("key"),
+    now: new Date(),
+    sessionId: crypto.randomUUID(),
+    questionId: body.questionId,
+  });
 
   return c.json(
     {
@@ -28,6 +27,9 @@ interview.post("/api/interview/sessions", authMiddleware, async (c) => {
       phase: session.phase,
       status: "active",
       createdAt: session.startedAt,
+      // 확정된 질문을 돌려준다 — 클라이언트가 보낸 id가 낡았을 수 있으므로
+      // 화면에 깔 첫 이력은 서버가 준 이 값이어야 한다.
+      messages: session.messages,
     },
     201,
   );

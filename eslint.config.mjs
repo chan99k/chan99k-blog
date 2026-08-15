@@ -28,7 +28,7 @@ const eslintConfig = defineConfig([
         {
           patterns: [
             {
-              group: ["**/workers/**", "@interview-domain/*/**"],
+              group: ["**/workers/**", "@interview-domain/**/../**"],
               message:
                 "블로그는 워커의 순수 도메인만, @interview-domain/<모듈> 형태로만 참조한다.",
             },

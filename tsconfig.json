@@ -20,7 +20,7 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
-      "@interview-domain/*": ["./workers/interview/src/domain/interview/*"]
+      "@interview-domain/*": ["./workers/interview/src/domain/*"]
     }
   },
   "include": [

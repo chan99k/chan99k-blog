@@ -1,0 +1,43 @@
+import { describe, it, expect } from "vitest";
+import { INTERVIEW_ERROR_CODES } from "@interview-domain/ErrorCode";
+import { ApiError, isUnauthorized, messageFor } from "./interviewApi";
+
+describe("messageFor", () => {
+  it("워커가 던지는 모든 에러 코드에 문구가 있다", () => {
+    for (const code of INTERVIEW_ERROR_CODES) {
+      const text = messageFor(new ApiError(code, 400, "raw"));
+      expect(text, `${code}에 매핑이 없다`).not.toBe("raw");
+      expect(text.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("모르는 코드는 서버 메시지로 폴백한다", () => {
+    expect(messageFor(new ApiError("SOMETHING_NEW", 400, "서버가 준 설명"))).toBe("서버가 준 설명");
+  });
+
+  it("ApiError가 아닌 실패(네트워크 등)도 문구를 준다", () => {
+    expect(messageFor(new TypeError("Failed to fetch"))).toContain("오류");
+  });
+
+  it("만료와 회수를 다른 문구로 구분한다 — 사용자의 다음 행동이 다르다", () => {
+    const expired = messageFor(new ApiError("INVITE_EXPIRED", 403, ""));
+    const revoked = messageFor(new ApiError("INVITE_REVOKED", 403, ""));
+    expect(expired).not.toBe(revoked);
+  });
+});
+
+describe("isUnauthorized", () => {
+  it("인증 부재만 참 — 안내로 다룰 경로다", () => {
+    expect(isUnauthorized(new ApiError("INVALID_KEY", 401, ""))).toBe(true);
+    expect(isUnauthorized(new ApiError("ACCESS_REQUIRED", 401, ""))).toBe(true);
+  });
+
+  it("한도 소진은 인증 문제가 아니다 — 초대 링크로 다시 오라고 하면 틀린 안내다", () => {
+    expect(isUnauthorized(new ApiError("RATE_LIMITED", 429, ""))).toBe(false);
+    expect(isUnauthorized(new ApiError("BUDGET_EXCEEDED", 503, ""))).toBe(false);
+  });
+
+  it("ApiError가 아니면 거짓", () => {
+    expect(isUnauthorized(new Error("boom"))).toBe(false);
+  });
+});

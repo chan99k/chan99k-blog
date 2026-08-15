@@ -1,2 +1,2 @@
 TOKEN_SIGNING_SECRET=change-me-local-only
-TRIAL_KEY_SEED=change-me-local-only
+ANTHROPIC_API_KEY=change-me-local-only

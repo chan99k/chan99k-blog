@@ -1,0 +1,118 @@
+import type { InterviewErrorCode } from "@interview-domain/ErrorCode";
+
+/**
+ * 면접 워커 API 클라이언트. 블로그와 워커가 같은 오리진이라 BASE는 비어 있고
+ * CORS·preflight 배선이 없다.
+ */
+export class ApiError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface StartedSession {
+  sessionId: string;
+  /** 서버가 확정한 첫 질문. 화면의 첫 대화 이력은 이 값이어야 한다. */
+  messages: ChatMessage[];
+}
+
+async function throwFromResponse(res: Response): Promise<never> {
+  let code = "INTERNAL_ERROR";
+  let message = `요청 실패 (${res.status})`;
+  try {
+    const body = (await res.json()) as { error?: string; message?: string };
+    if (body.error) code = body.error;
+    if (body.message) message = body.message;
+  } catch {
+    // JSON이 아님 — 기본 메시지 유지
+  }
+  throw new ApiError(code, res.status, message);
+}
+
+/** 초대 링크 검증. 성공하면 서버가 세션 쿠키를 심는다(HttpOnly라 여기선 못 읽는다). */
+export async function verifyInvite(invite: string): Promise<{ company: string }> {
+  const res = await fetch("/api/invite/verify", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ invite }),
+  });
+  if (!res.ok) return throwFromResponse(res);
+  return res.json();
+}
+
+/** 질문 텍스트가 아니라 id만 보낸다 — 서버가 자기 도메인에서 다시 확정한다. */
+export async function createSession(questionId?: string): Promise<StartedSession> {
+  const res = await fetch("/api/interview/sessions", {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ questionId }),
+  });
+  if (!res.ok) return throwFromResponse(res);
+  return res.json();
+}
+
+export async function sendMessage(sessionId: string, content: string): Promise<Response> {
+  const res = await fetch(`/api/interview/sessions/${sessionId}/messages`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ content }),
+  });
+  if (!res.ok) return throwFromResponse(res);
+  return res;
+}
+
+/**
+ * 실패 사유 → 화면 문구.
+ *
+ * Record<InterviewErrorCode, string>이라 워커 도메인에 코드가 하나 추가되면
+ * 여기가 컴파일 에러로 빠짐을 알린다. 서버·클라이언트가 각자 문자열을 적던
+ * 시절에 `RATE_LIMIT`(클라)과 `RATE_LIMITED`(서버)가 어긋나 분기 하나가
+ * 죽어 있었고, 그건 타입으로 드러나지 않았다.
+ */
+/** 인증이 없어 모델 호출까지 가지 못한 경우 — 유일하게 에러가 아닌 안내로 다룰 경로다. */
+const UNAUTHORIZED =
+  "AI 면접 연습은 초대 링크로 열어야 이용할 수 있습니다. 이력서에 적힌 링크로 다시 들어와 주세요.";
+
+const MESSAGES: Record<InterviewErrorCode, string> = {
+  VALIDATION_ERROR: "입력을 확인해 주세요.",
+  INVALID_KEY: UNAUTHORIZED,
+  ACCESS_REQUIRED: UNAUTHORIZED,
+  ACCESS_FORBIDDEN: "이 계정으로는 이용할 수 없습니다.",
+  INVALID_INVITE: "초대 링크가 올바르지 않습니다. 이력서의 링크를 다시 확인해 주세요.",
+  INVITE_EXPIRED: "초대 링크가 만료되었습니다. 필요하시면 다시 요청해 주세요.",
+  INVITE_REVOKED: "회수된 초대 링크입니다.",
+  RATE_LIMITED: "체험 가능한 턴을 모두 사용했습니다.",
+  TOKEN_LIMIT: "입력이 너무 깁니다. 더 짧게 작성해 주세요.",
+  BUDGET_EXCEEDED: "이번 달 이용량이 모두 소진되었습니다. 다음 달에 다시 시도해 주세요.",
+  SESSION_NOT_FOUND: "면접 세션이 만료되었습니다. 새로 시작해 주세요.",
+  SESSION_FORBIDDEN: "이 세션에 접근할 수 없습니다. 새로 시작해 주세요.",
+  CLAUDE_API_ERROR: "면접관 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  CORPUS_READ_ERROR: "면접 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+};
+
+export function messageFor(error: unknown): string {
+  if (!(error instanceof ApiError)) return "전송 중 오류가 발생했습니다.";
+  return MESSAGES[error.code as InterviewErrorCode] ?? error.message ?? MESSAGES.INTERNAL_ERROR;
+}
+
+/** 인증 부재로 막힌 것인지 — 화면에서 에러가 아니라 안내로 다뤄야 한다. */
+export function isUnauthorized(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.code === "INVALID_KEY" || error.code === "ACCESS_REQUIRED")
+  );
+}

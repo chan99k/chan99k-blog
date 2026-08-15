@@ -1,59 +1,111 @@
 "use client";
 
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   getServerSnapshot,
   getSnapshot,
   refreshQuestion,
   subscribe,
 } from "@/lib/questionStore";
-import QuestionSpotlight from "./QuestionSpotlight";
+import { verifyInvite } from "@/lib/interviewApi";
+import Chat from "./Chat";
 import Composer from "./Composer";
-
-const UNAUTHORIZED_NOTICE =
-  "AI 면접 연습은 초대 링크로 열어야 이용할 수 있습니다. 이력서에 적힌 링크로 다시 들어와 주세요.";
+import QuestionSpotlight from "./QuestionSpotlight";
+import { useInterview } from "./useInterview";
 
 export default function InterviewEntry() {
   // 서버 스냅샷은 null이라 정적 HTML에는 질문이 없고, 하이드레이션 직후
   // 클라이언트 스냅샷으로 채워진다. 새로고침마다 새 질문이 나오는 근거다.
   const question = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [answer, setAnswer] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
+  const { phase, messages, streaming, notice, error, start, send } = useInterview();
+
+  // 초대 링크는 첫 전송 전에 쿠키로 바뀌어 있어야 한다. 실패해도 화면은 그대로 두고
+  // 전송 시점에 서버가 판정하게 둔다 — 여기서 막으면 안내 문구가 두 곳이 된다.
+  useEffect(() => {
+    const invite = new URLSearchParams(window.location.search).get("invite");
+    if (!invite) return;
+    verifyInvite(invite)
+      .catch(() => undefined)
+      .finally(() => {
+        // 링크에 토큰을 남겨 두면 스크린샷·공유로 새어 나간다.
+        window.history.replaceState({}, "", window.location.pathname);
+      });
+  }, []);
 
   const refresh = useCallback(() => refreshQuestion(), []);
 
   const submit = useCallback(() => {
-    if (!answer.trim()) return;
-    // 5단계에서 세션 시작(POST /api/interview/sessions)으로 교체된다.
-    // 인가 판정은 서버만 할 수 있으므로(세션 쿠키가 HttpOnly) 여기서
-    // 미리 분기하지 않고, 응답 코드에 따라 채팅 전환/안내로 갈린다.
-    setNotice(UNAUTHORIZED_NOTICE);
-  }, [answer]);
+    const content = answer.trim();
+    if (!content) return;
+    setAnswer("");
+    if (phase === "entry") void start(question?.id, content);
+    else void send(content);
+  }, [answer, phase, question?.id, start, send]);
+
+  const isChat = phase === "chat";
 
   return (
     <section
-      className="flex flex-1 flex-col items-center justify-center px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]"
-      style={{ background: "var(--entry-veil)" }}
+      className={
+        isChat
+          ? "flex flex-1 flex-col px-[var(--spacing-page-mobile)] py-8 md:px-[var(--spacing-page)]"
+          : "flex flex-1 flex-col items-center justify-center px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]"
+      }
+      style={{ background: isChat ? undefined : "var(--entry-veil)" }}
     >
-      <div className="animate-fade-in flex w-full max-w-[640px] flex-col items-center">
-        <QuestionSpotlight question={question} onRefresh={refresh} />
-
-        <Composer
-          value={answer}
-          onChange={(next) => {
-            setAnswer(next);
-            if (notice) setNotice(null);
-          }}
-          onSubmit={submit}
-        />
+      <div
+        className={
+          isChat
+            ? "mx-auto flex w-full max-w-[720px] flex-1 flex-col"
+            : "animate-fade-in flex w-full max-w-[640px] flex-col items-center"
+        }
+      >
+        {isChat ? (
+          <>
+            <div className="flex-1 pb-6">
+              <Chat messages={messages} streaming={streaming} />
+            </div>
+            {/* 컴포저는 하단 고정 — 대화가 길어져도 입력 자리가 움직이지 않는다 */}
+            <div className="sticky bottom-4">
+              <Composer
+                value={answer}
+                onChange={setAnswer}
+                onSubmit={submit}
+                disabled={streaming}
+                placeholder={streaming ? "면접관이 답하는 중입니다…" : "답변을 입력하세요…"}
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <QuestionSpotlight question={question} onRefresh={refresh} />
+            <Composer
+              value={answer}
+              onChange={setAnswer}
+              onSubmit={submit}
+              disabled={streaming}
+            />
+          </>
+        )}
 
         {notice ? (
           <p
             role="status"
-            className="mt-4 max-w-[34rem] text-center text-body leading-relaxed text-[var(--text-secondary)]"
+            className="mt-4 max-w-[34rem] self-center text-center text-body leading-relaxed text-[var(--text-secondary)]"
             style={{ fontFamily: "var(--font-body)" }}
           >
             {notice}
+          </p>
+        ) : null}
+
+        {error ? (
+          <p
+            role="alert"
+            className="mt-4 max-w-[34rem] self-center text-center text-body leading-relaxed text-[var(--text-muted)]"
+            style={{ fontFamily: "var(--font-body)" }}
+          >
+            {error}
           </p>
         ) : null}
       </div>

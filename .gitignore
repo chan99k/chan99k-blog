@@ -54,6 +54,8 @@ next-env.d.ts
 
 # Worker 로컬 시크릿 (실값 — 커밋 금지)
 workers/*/.dev.vars
+# wrangler dev의 로컬 시뮬레이터 상태(KV 등)
+workers/*/.wrangler/
 # Worker 하위 의존성 및 빌드 산출물
 workers/*/node_modules/
 workers/*/dist/

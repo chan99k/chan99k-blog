@@ -2,7 +2,7 @@ import {
   INTERVIEW_QUESTIONS,
   pickQuestion,
   type InterviewQuestion,
-} from "@interview-domain/Question";
+} from "@interview-domain/interview/Question";
 
 /**
  * 진입 화면에 띄울 질문을 담는 모듈 스코프 스토어. useSyncExternalStore용이다.
