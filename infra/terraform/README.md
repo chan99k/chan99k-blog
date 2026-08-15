@@ -16,10 +16,11 @@
 5. `terraform -chdir=infra/terraform plan` — **생성 목록을 눈으로 읽는다.**
    특히 custom domain의 hostname이 `blog.chan99k.dev`인지 확인한다
 6. `terraform -chdir=infra/terraform apply`  # KV×4·R2·custom domain·wrangler.deploy.toml
-7. 시크릿 주입: `cd workers/interview` 후
-   `npx wrangler secret put TOKEN_SIGNING_SECRET -c wrangler.deploy.toml` (ANTHROPIC_API_KEY 반복)
-8. 빌드·배포: 레포 루트에서 `npm run build` → `cd workers/interview` →
+7. 빌드·배포: 레포 루트에서 `npm run build` → `cd workers/interview` →
    `npx wrangler deploy -c wrangler.deploy.toml`
+8. 시크릿 주입: `npx wrangler secret put TOKEN_SIGNING_SECRET -c wrangler.deploy.toml`
+   (ANTHROPIC_API_KEY 반복). **배포 이후**에 한다 — 워커가 없는 상태로 secret put을 하면
+   워커를 새로 만들지 묻는 프롬프트가 뜬다. 시크릿은 재배포 없이 즉시 반영된다
 9. **도메인 전환** — Cloudflare 대시보드에서 Pages의 `blog.chan99k.dev` custom domain을
    해제한 뒤 6번을 재적용한다(호스트네임을 Pages와 Workers가 동시에 가질 수 없다).
    Pages 프로젝트 자체는 남긴다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
