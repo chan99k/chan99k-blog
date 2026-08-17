@@ -76,18 +76,19 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
     - name: Giscus 댓글
       status: done  # 선행 구현됨
     - name: AI 모의면접 MVP (정형 질문 풀 + 전체 블로그 컨텍스트 주입, RAG 없이)
-      status: built_not_deployed  # 코드·테스트 완료(108건), 프로덕션 프로비저닝 미실행
+      status: deployed  # 2026-08-17 라이브. 코드·테스트 108건, 프로비저닝·도메인 전환 완료
       adr: [ADR-034 배포구조, ADR-035 계층경계, ADR-036 접근모델, ADR-037 질문 SSOT]
       done:
         - 루트(`/`)가 면접 진입 화면 — 랜덤 질문 + 답변 입력 → 같은 페이지에서 채팅 전환
         - owner(/admin Cloudflare Access) + reviewer(초대 링크) 2-tier, 익명은 모델 호출 0
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
+        - 프로비저닝 완료 — KV×4, 시크릿 2종, 코퍼스(발행글 1건+페르소나), 커스텀 도메인
+        - Pages → Worker 도메인 전환 완료. R2는 미사용이라 구성에서 제거
+        - Access 경로 게이팅 실측 — `/`는 200, `/admin`만 cloudflareaccess 로그인으로 302
       remaining:
-        - KV×4 생성 완료(2026-08-17), custom domain apply 남음 — R2는 미사용이라 구성에서 제거
-        - wrangler secret put ×2, Access 앱 생성 후 ACCESS_AUD 실값
-        - Pages → Worker 도메인 전환
-        - 실측 미완: 스트리밍 정상 경로, Access 경로 게이팅
+        - 실측 미완: Claude 스트리밍 정상 경로 (초대 왕복 1회 필요)
+        - 발행글 3건이 draft — 발행 시 코퍼스 재업로드 필요
     - name: 조회수 시스템
       status: not_started  # Workers + KV 필요
     - name: Cmd+K 검색

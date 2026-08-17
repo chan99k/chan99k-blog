@@ -2201,6 +2201,15 @@ Turnstile은 봇을 늦출 뿐 이 산술을 바꾸지 못한다.
   `SESSION_NOT_FOUND`로 실패해도 15턴 중 1턴이 날아간다(모델 호출은 없으므로 비용은
   발생하지 않는다). 별도 수정 대상.
 
+> **실측 확인 (2026-08-17).** 계획 단계에서 "Workers Static Assets 조합에서 Access를
+> 경로 단위로 걸 수 있는가"를 미확인으로 남겼었다. 배포 후 실측 결과 **동작한다.**
+> `blog.chan99k.dev/admin`만 302로 `chan99k.cloudflareaccess.com/cdn-cgi/access/login/
+> blog.chan99k.dev`로 넘어가고, `/`·`/blog/*`·`/health`는 200으로 그대로 열린다.
+> 리다이렉트 메타 JWT의 `aud`가 `ACCESS_AUD`와 일치한다 — Access가 워커보다 앞단에서
+> 해당 경로만 가로챈다는 뜻이다. 팀 도메인은 `team201` → `chan99k`로 변경했고
+> (IdP는 One-time PIN 하나뿐이라 콜백 URL 갱신이 필요 없었다), 워커의
+> `ACCESS_TEAM_DOMAIN` 기본값과 맞아떨어진다.
+
 ---
 
 ## ADR-037. 면접 질문의 SSOT — 워커 도메인 소유 + 빌드타임 표시용 사본

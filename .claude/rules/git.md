@@ -10,18 +10,19 @@
   - push 전 draft 상태 점검 — 미완성 콘텐츠가 published로 풀려 있지 않은지
 - 실험적 작업(대규모 리팩터링 등)이 필요하면 그때만 임시 브랜치 사용 후 main에 merge
 
-## 배포 트리거 — 전환 중이다 (2026-08-15)
+## 배포 트리거 — push는 배포가 아니다 (2026-08-17 전환 완료)
 
-ADR-034로 블로그가 Pages에서 Worker로 옮겨간다. 도메인 전환 전후로 push의 의미가 다르다.
+`blog.chan99k.dev`는 Pages를 떠나 Worker가 서빙한다(ADR-034). **커밋과 배포가 분리됐다.**
 
-| 시점 | push의 의미 | 배포 방법 |
-|------|------------|----------|
-| 전환 **전** (현재) | `push = Pages 프로덕션 즉시 배포` | git push (자동) |
-| 전환 **후** | push는 배포가 아니다 | `npm run build` → `wrangler deploy -c wrangler.deploy.toml` |
+```bash
+npm run build
+cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml
+```
 
-전환 후에는 **커밋과 배포가 분리**된다. 라이브를 바꾸려면 명시적으로 배포해야 하고,
-반대로 push만으로는 프로덕션이 바뀌지 않는다. 이 문단은 전환 완료 시 표를 지우고
-아래 항목으로 정리한다.
+- `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 위 두 줄을 명시적으로 친다
+- 반대로 배포는 커밋 없이도 된다 — 워킹트리 상태가 그대로 나가므로 **배포 전 `git status`를
+  확인**한다. 커밋하지 않은 실험이 라이브에 올라가는 사고가 이 구조의 새 실패 모드다
+- Pages 프로젝트(`chan99k-blog`)는 남겨둔다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
 
 ## 커밋 메시지
 
@@ -36,8 +37,7 @@ ADR-034로 블로그가 Pages에서 Worker로 옮겨간다. 도메인 전환 전
 
 - pre-push 훅이 비인터랙티브 push를 차단한다 —
   **사용자 승인을 받은 뒤** `GIT_PUSH_OK=1 git push origin main`으로 실행
-- 라이브(blog.chan99k.dev) 반영 확인 시점은 위 표에 따라 다르다 — 전환 전에는 push 직후,
-  전환 후에는 `wrangler deploy` 직후
+- 라이브(blog.chan99k.dev) 반영은 `wrangler deploy` 직후에 확인한다
 
 ## 훅
 
