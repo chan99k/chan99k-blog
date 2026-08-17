@@ -18,6 +18,8 @@
 | DB | ADR-027 | GCP e2-micro PostgreSQL — 필요 시점에 셋업, 그 전까지 무DB |
 | 벤더 종속 | ADR-028 | Cloudflare exit strategy 준수 — 이탈 비용을 높이는 결정은 ADR로 기록 |
 | IaC | ADR-032(개정 034) | 인프라=Terraform / 시크릿·코드배포=wrangler |
+| 모델 호출 경로 | ADR-038 | Workers→api.anthropic.com 직접 호출은 403. AI Gateway 경유가 필수이며 `ANTHROPIC_BASE_URL` 설정으로 바꾼다 |
+| 로컬 연습 | ADR-039 | `npm run local` = Node 런타임 + `claude` CLI(개인 구독). owner 전용·`127.0.0.1`·검증 수단 아님 |
 
 ## 계층 규칙 (ADR-035)
 
@@ -25,8 +27,15 @@
 domain/          순수. hono·@cloudflare/workers-types import 금지
 application/     ports.ts(인터페이스) + usecases/
 infrastructure/  어댑터 — kv/, claude/, crypto/, access/
-interfaces/http/ Hono 라우트 = 얇은 어댑터. 로직 없음
+interfaces/http/ app.ts(createApp) + 라우트 = 얇은 어댑터. 로직 없음
+─────────────────────────────────────────────────────────────────
+local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
+                 node:* 사용 가능 — 대신 src/**가 여기를 참조하면 ESLint가 막는다
 ```
+
+- 어댑터를 고르는 곳은 **엔트리뿐**이다 — `src/index.ts`(워커) / `local/server.ts`(연습).
+  라우트·미들웨어는 `c.get("container")`로 받는다. `containerFor`를 라우트에서 직접
+  import하면 런타임을 바꿀 수 없게 되고, CLI 어댑터가 워커 번들에 딸려 들어간다
 
 - 새 기능은 유스케이스부터 쓴다. 라우트에 분기가 쌓이면 계층을 잘못 고른 신호다
 - 블로그(`src/**`)는 워커의 **순수 도메인만** `@interview-domain/<모듈>` 형태로 참조한다.

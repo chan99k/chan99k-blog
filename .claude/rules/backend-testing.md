@@ -24,6 +24,19 @@
   유스케이스는 in-memory 어댑터로 검증한다(ADR-035가 이걸 가능하게 만든 이유다)
 - Claude API 호출을 실제로 하는 테스트는 CI에서 금지 (비용) — 별도 수동 태그로 분리
 
+## 로컬 연습 서버는 검증 수단이 아니다 (ADR-039)
+
+`npm run local`(`workers/interview/local/server.ts`)은 개인 구독으로 면접을 연습하는
+도구다. **배포 전 검증에 쓰지 않는다** — 저장소가 메모리, 모델 호출이 서브프로세스,
+인증이 로컬 쿠키로 바뀌어 있어 통과가 아무것도 보증하지 않는다.
+
+- 배포 전 통합 검증은 `wrangler dev` (workerd = 프로덕션과 같은 런타임)
+- `local/**` 테스트는 **루트 vitest**(node 환경)가 돈다. workers 풀에는
+  `node:child_process`가 없어 그쪽에서는 수집조차 안 된다(`vitest.config.ts`의 exclude)
+- 검증 대상은 우리가 쓴 렌더링·파싱뿐이다. 실제 `claude` 실행은 테스트하지 않는다
+  (외부 경계). 특히 **답변 안의 `</answer>` 탈출 차단**은 회귀 시 인젝션이 열리므로
+  반드시 유지한다
+
 ## 로컬에서 검증할 수 없는 것
 
 - **스트리밍 정상 경로** — 실 `ANTHROPIC_API_KEY`가 필요하다. Claude SSE를 목킹한

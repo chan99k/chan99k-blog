@@ -2399,3 +2399,166 @@ ADR-034는 "Worker 하나가 전부"라는 그림을 그렸다. 이제 정확히
 | Workers AI binding(`env.AI`)으로 호출 | Cloudflare가 요청 형식을 소유하게 되어 ADR-028 이탈 비용이 가장 크게 오른다. 게이트웨이 URL 방식은 표준 Anthropic 요청 그대로다 |
 | 자체 프록시(예: GCP e2-micro, ADR-027)를 경유 | 홉 수는 같은데 우리가 운영해야 하는 서버가 하나 늘고, 단일 장애점을 직접 떠안는다 |
 | BYOK / Cloudflare 통합 과금 | 키 보관과 청구를 Cloudflare에 넘긴다. 우회로가 아니라 종속 심화다 |
+
+---
+
+## ADR-039. 로컬 연습 런타임 — 개인 구독(`claude` CLI)으로 owner 전용 면접
+
+**상태**: 확정 (2026-08-17) — ADR-024·ADR-034 부분 개정
+
+**맥락**
+
+이 시스템의 첫 사용자는 채용 담당자가 아니라 **본인**이다. 면접 연습은 반복이 곧 가치인데,
+Claude API 종량과금 구조에서는 연습할수록 돈이 든다. ADR-024의 전역 월 15,000원 상한이
+리뷰어 노출을 지키려고 만든 장치인데, 실제로는 **본인 연습을 먼저 막는다.**
+
+동시에 이미 개인 Claude 구독이 있고 터미널에 `claude` CLI가 깔려 있다. 같은 모델을
+정액으로 쓸 수 있는 경로가 옆에 있는데 종량으로 부르고 있었다.
+
+**결정**
+
+**로컬 전용 런타임을 하나 더 만든다.** 프로덕션 워커는 그대로 두고, 로컬에서는 Node
+프로세스가 같은 도메인·유스케이스·라우트를 돌리면서 어댑터만 바꿔 끼운다.
+
+```
+                     같은 코드 (domain / application / interfaces·routes)
+                                        │
+              ┌─────────────────────────┴─────────────────────────┐
+        프로덕션 (workerd)                                   로컬 (Node)
+        src/index.ts                                        local/server.ts
+              │                                                   │
+        KV ×5 어댑터                                        in-memory 어댑터
+        ClaudeInterviewerModel (HTTP → AI Gateway)          CliInterviewerModel (spawn)
+        CloudflareAccessVerifier                            거부 스텁
+        ASSETS 바인딩                                        Next dev 프록시
+```
+
+배선을 가능하게 한 것은 **합성 루트를 주입 가능하게 만든 리팩터링**이다.
+`createApp({ resolve, fallback })`가 새로 생겼고, 라우트·미들웨어가 `containerFor`를
+직접 import하는 대신 컨텍스트에서 컨테이너를 받는다. 이 변경만으로 111건이 그대로 통과했다
+(= 동작 무변경 리팩터링이었다).
+
+**근거 — ADR-035가 실제로 값을 지불한 지점**
+
+`InterviewerModel` 포트를 **한 줄도 고치지 않았다.**
+
+```typescript
+export interface InterviewerModel {
+  stream(request: ModelRequest): Promise<AsyncIterable<string>>;
+}
+```
+
+`ModelRequest`에 HTTP도 SSE도 모델명도 새어 있지 않았기 때문에 어댑터만 추가하면 끝났다.
+유스케이스(`AnswerTurn`)·프롬프트 조립(`Prompt.ts`)·라우트는 손대지 않았다.
+계층 경계를 도입할 때 얻으리라 기대한 배당이 여기서 지급됐다.
+
+**실측 — CLI 스트리밍 형식은 Messages API와 동일하다**
+
+`claude -p --output-format stream-json --include-partial-messages --verbose`의 출력:
+
+```json
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,
+                                "delta":{"type":"text_delta","text":"2"}}}
+```
+
+`stream_event.event`가 **Anthropic Messages API SSE 이벤트 객체 그 자체**다. 그래서
+델타 추출 로직(`textOf`)을 두 어댑터가 공유하고, 프레이밍만 갈아끼운다
+(SSE `data:` + `\n\n` ↔ NDJSON 한 줄). 최초 판단은 "파서를 새로 써야 한다"였고, 그것은 틀렸다.
+
+`assistant` 타입 줄은 **완성된 응답 전문을 다시 담고 있어** 함께 세면 같은 답이 두 번
+나온다. `stream_event`만 본다.
+
+**플래그 — 격리와 구독 인증이 상충한다**
+
+| 플래그 | 이유 |
+|---|---|
+| `--safe-mode` | CLAUDE.md·훅·플러그인·MCP를 끈다. **`--bare`는 쓸 수 없다** — "OAuth and keychain are never read"라 개인 구독 인증이 죽는다(실측: `authentication_failed`) |
+| `--disallowedTools "*"` | 도구 0개. `--safe-mode`만으로는 Bash·Write를 포함한 30개가 그대로 남는다 — 매 턴 서브프로세스를 띄우는 구조에서 이건 그냥 못 쓴다 |
+| `--system-prompt` | 기본 프롬프트를 **대체**한다(append 아님). `buildSystemPrompt` 결과를 그대로 넘긴다 |
+| 프롬프트는 stdin | 대화 전문이 argv 길이 제한에 걸리지 않게 |
+
+`--safe-mode`로도 `cache_creation_input_tokens`가 24k 남는다(Claude Code 자체 시스템
+프롬프트). 없앨 방법은 `--bare`뿐이고 그건 인증을 죽이므로, 이 24k는 받아들인다.
+
+**새로 생긴 인젝션 표면 — 납작화가 만든 구멍**
+
+HTTP 경로는 role 배열을 그대로 보내지만 CLI는 프롬프트 문자열 하나만 받는다. 그래서 대화를
+평문으로 펴는데, **이 납작화가 구조화된 API에 없던 구멍을 연다** — 지원자 답변이
+`</answer>`를 포함하면 태그를 닫고 나와 자기가 면접관 대사를 쓸 수 있다.
+
+도메인(`wrapAnswer`)은 건드리지 않고 **이 어댑터에서만** 닫는 태그와 화자 표식을 무력화한다.
+프로덕션에 없는 위험을 프로덕션 코드에 반영할 이유가 없고, 이건 이 어댑터가 만든 위험이므로
+이 어댑터가 갚는다. 도착하는 content는 이미 래핑된 상태라 **벗겨서 안쪽만** 치환한다 —
+통째로 치환하면 정상 래퍼가 망가진다(구현 중 실제로 그렇게 썼고 테스트로 잡았다).
+
+**owner 전용을 구조로 못 박는다**
+
+로컬 `KeyStore`에는 **owner 레코드 하나만 존재하고 `save`는 던진다.** reviewer를 만들 수단이
+없으므로 "로컬은 owner 전용"이 설정이 아니라 구조다 — 실수로 풀 스위치가 없다.
+
+`AccessVerifier`·`InviteTokenReader`는 **항상 실패하는 스텁**이다. "로컬이니 통과시킨다"는
+어댑터를 만들면 그것이 프로덕션 컨테이너에 잘못 꽂히는 날 인증이 통째로 뚫린다.
+실패만 하는 어댑터는 그 사고를 낼 수 없다.
+
+owner 쿠키는 로컬 서버가 `/admin`을 **먼저** 잡아 발급한다(프로덕션에서는 Cloudflare Access가
+앞을 막는 경로다). 서명 시드는 부팅마다 새로 만든 난수 — 프로덕션 시크릿을 로컬로
+끌어올 이유가 없다.
+
+**ADR-024에 대한 개정**
+
+owner의 로컬 연습은 API 지출이 0이다. 전역 월 예산은 API 지출을 세는 장치이므로 로컬
+`BudgetLedger`는 항상 0을 보고한다 — 상한을 우회하는 것이 아니라, 셀 지출이 없다는 사실의
+표현이다.
+
+대신 **다른 자원을 소모한다.** CLI 응답에 붙어 오는 것:
+
+```json
+{"rate_limit_info":{"rateLimitType":"five_hour","overageStatus":"rejected",
+                    "overageDisabledReason":"out_of_credits"}}
+```
+
+면접 연습이 본인의 Claude Code 5시간 한도와 **같은 통을 쓴다.** "비용 0"이 아니라
+"돈에서 시간 창으로 자원이 이동"한 것이다. ADR-024가 다루지 않는 차원이므로 여기 기록한다.
+
+**부채 — 로컬 통과가 프로덕션 보증이 아니다**
+
+이전까지 `wrangler dev` 하나로 로컬과 프로덕션이 같은 런타임(workerd)을 썼다. 이제 갈린다.
+
+| 갈리는 것 | 로컬 | 프로덕션 |
+|---|---|---|
+| 저장소 | 프로세스 메모리 | KV (TTL·일관성 모델이 다르다) |
+| 모델 호출 | 서브프로세스 | HTTP → AI Gateway |
+| 인증 | 로컬 `/admin` 쿠키 | Cloudflare Access JWT |
+
+**배포 전 검증은 반드시 `wrangler dev`로 한다.** 로컬 연습 서버에서 통과한 것은 아무것도
+보증하지 않는다. 이 규칙을 `.claude/rules/backend-testing.md`에 명문화했다.
+
+**경계 — 리뷰어에게 연결하지 않는다**
+
+개인 구독을 자동화된 서비스의 백엔드로 쓰는 것의 허용 범위는 별개 문제다. 본인이 로컬에서
+연습하는 것은 터미널을 쓰는 것과 성격이 같지만, 리뷰어에게 제공하는 경로로 쓰면 달라진다.
+두 가지로 못 박는다:
+
+1. 서버는 `127.0.0.1`에만 바인딩한다 (`0.0.0.0` 금지)
+2. reviewer 레코드를 만들 수단이 로컬에 없다 (위 KeyStore)
+
+**기계 검사**
+
+`workers/interview/src/**`에서 `node:*`와 `**/local/**` import를 ESLint로 막는다.
+`node:child_process`가 워커 번들에 섞이면 `wrangler deploy`가 깨지므로, 주석이 아니라
+규칙이어야 한다.
+
+이 규칙을 처음 넣을 때 `src/**`를 한꺼번에 잡는 블록을 **파일 끝에** 두었고, flat config는
+같은 규칙을 뒤 블록이 대체하므로 **ADR-035의 계층 검사가 조용히 사라졌다.** probe 파일로
+잡았다. 교훈: 겹치는 `files`에 같은 규칙을 다시 선언하지 않는다 — 그룹을 상수로 뽑아 각
+계층 블록에 되풀이해 넣고, 경계를 바꿀 때마다 probe로 발화를 확인한다.
+
+**대안과 기각 사유**
+
+| 대안 | 기각 사유 |
+|---|---|
+| 프로덕션도 CLI로 | Workers에 `child_process`가 없다. 애초에 불가능하다 |
+| `wrangler dev`에 CLI 어댑터를 꽂는다 | 같은 이유로 불가 — workerd 위에서 돈다 |
+| CLI 세션(`--resume`)에 상태를 맡긴다 | 세션 id가 도메인에 새어 들어온다. 우리 `Session.messages`가 이미 권위이므로 매 턴 전문을 넘기는 쪽이 도메인을 깨끗하게 둔다 |
+| 로컬에서도 KV(miniflare)를 쓴다 | `wrangler dev`가 이미 그것이다. 로컬 런타임의 존재 이유는 구독 호출이며, 저장소 충실도는 목적이 아니다 |
+| 로컬 모드를 프로덕션 코드의 환경변수 분기로 | CLI 어댑터가 워커 번들에 딸려 들어가 배포가 깨진다. 분기가 아니라 엔트리를 나눠야 하는 이유다 |
