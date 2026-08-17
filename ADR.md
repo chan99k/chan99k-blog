@@ -1852,6 +1852,13 @@ exit strategy를 강화한다. 포트폴리오 근거는 ADR-027(직접 운영 �
 > state 저장소는 ADR-028(Cloudflare exit strategy)의 대상이 아니다 — 서비스가 아니라
 > 작업 상태이고, `terraform init -migrate-state`로 언제든 옮길 수 있다.
 > IaC를 유지하는 이유는 재현 가능성이며, 그것은 state 위치가 아니라 `.tf` 파일이 준다.
+>
+> **R2 백업 버킷 제거 (2026-08-17).** 최초 apply에서 R2가 계정에 활성화돼 있지 않아
+> 403(code 10042)으로 실패했다. 확인해 보니 워커 코드에 이 버킷 참조가 0건 —
+> `pg_dump` 백업(ADR-027)을 내다보고 미리 잡아둔 리소스였고, 그 DB는 아직 없다.
+> 쓰지 않는 리소스가 배포를 막는 상황이라 구성에서 뺐다. 백업을 실제로 착수할 때
+> 재도입하되, 그 시점에 R2가 맞는 선택인지 다시 판단한다. 현재 Terraform이
+> 소유하는 것은 KV×4 · custom domain · `wrangler.deploy.toml`이다.
 
 ---
 

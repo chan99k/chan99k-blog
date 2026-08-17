@@ -84,7 +84,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
       remaining:
-        - Terraform apply (KV 실 ID·R2·custom domain) — 현재 placeholder
+        - KV×4 생성 완료(2026-08-17), custom domain apply 남음 — R2는 미사용이라 구성에서 제거
         - wrangler secret put ×2, Access 앱 생성 후 ACCESS_AUD 실값
         - Pages → Worker 도메인 전환
         - 실측 미완: 스트리밍 정상 경로, Access 경로 게이팅

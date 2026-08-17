@@ -51,8 +51,8 @@ state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언�
    `gcloud auth login`(CLI)과 `application-default login`(ADC)은 별개 자격이다.
    서로 다른 계정으로 로그인돼 있으면 버킷은 만들어지는데 TF만 403이 난다.
 
-   토큰 스코프: Account `Workers KV Storage:Edit` · `Workers R2 Storage:Edit` ·
-   `Workers Scripts:Edit`, Zone(chan99k.dev) `Zone:Read` · `DNS:Edit`.
+   토큰 스코프: Account `Workers KV Storage:Edit` · `Workers Scripts:Edit`,
+   Zone(chan99k.dev) `Zone:Read` · `DNS:Edit`.
    Global API Key를 쓰지 않는다. 이 토큰은 Terraform 전용이며 `wrangler deploy`는
    OAuth 로그인을 쓰므로 필요 없다.
 
@@ -64,11 +64,10 @@ state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언�
    ```bash
    terraform -chdir=infra/terraform apply \
      -target=cloudflare_workers_kv_namespace.this \
-     -target=cloudflare_r2_bucket.backup \
      -target=local_file.wrangler_deploy
    ```
 
-   KV×4 · R2 · `wrangler.deploy.toml`(실 KV ID가 박힌)만 만든다. 라이브는 그대로 Pages다
+   KV×4와 `wrangler.deploy.toml`(실 KV ID가 박힌)만 만든다. 라이브는 그대로 Pages다
 7. 빌드·배포: 레포 루트에서 `npm run build` → `cd workers/interview` →
    `npx wrangler deploy -c wrangler.deploy.toml`.
    이 시점의 워커는 `*.workers.dev`로만 뜨고 blog.chan99k.dev와 무관하다
