@@ -49,6 +49,10 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   `consumeTurnAllowance`는 모델 호출 **이전**에 불려야 한다 — 비용이 새지 않는 유일한 위치
 - 클라이언트가 보낸 문자열이 프롬프트의 assistant 슬롯에 들어가는 경로를 만들지 않는다.
   `toModelMessages`가 `role === "user"`만 `<answer>`로 감싸므로, 그 밖은 방어 밖이다
+- **리뷰어가 쓴 본문이 저장되는 경로를 만들지 않는다.** 모델 요청은 항상
+  `cf-aig-collect-log-payload: false`를 실어 AI Gateway 로그에 본문을 남기지 않는다
+  (ADR-038). 대시보드 토글에 의존하지 않는 이유는 재생성 시 기본값으로 돌아가서다.
+  타인 입력을 저장하는 새 경로(분석·이력 기능 등)를 열려면 화면 고지가 선행한다
 - 시크릿(API 키, 서명 시드)은 Workers secret/환경변수로만 — 코드·커밋·테스트 픽스처 금지.
   `TOKEN_SIGNING_SECRET` 회전은 발급된 초대 링크를 전멸시킨다. 회수는 KV `revoked`로
 - **`TOKEN_SIGNING_SECRET`은 예외적으로 로컬 사본이 필요하다.** 초대 토큰이 HMAC(대칭키)

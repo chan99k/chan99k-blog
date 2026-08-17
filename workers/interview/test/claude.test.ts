@@ -103,6 +103,23 @@ describe("claudeInterviewerModel", () => {
     }
   });
 
+  it("AI Gateway 로그에 본문을 남기지 않는 헤더를 항상 보낸다", async () => {
+    // 이 헤더가 빠지면 리뷰어 답변 전문이 게이트웨이 로그에 쌓인다(ADR-038).
+    // 대시보드 설정이 아니라 코드가 보증하는 항목이므로 회귀를 여기서 막는다.
+    // 헤더 불일치 시 인터셉터가 매치되지 않아 disableNetConnect가 테스트를 실패시킨다.
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({
+        path: "/v1/messages",
+        method: "POST",
+        headers: { "cf-aig-collect-log-payload": "false" },
+      })
+      .reply(200, SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+
+    const source = await model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] });
+    expect(await collect(source)).toEqual(["안녕", "하세요"]);
+  });
+
   it("텍스트가 아닌 이벤트(message_start/stop)는 건너뛰고 텍스트 델타만 방출한다", async () => {
     const fixture =
       'data: {"type":"message_start","message":{"id":"x"}}\n\n' +

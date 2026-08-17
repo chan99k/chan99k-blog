@@ -34,6 +34,13 @@ export function claudeInterviewerModel(apiKey: string, baseUrl?: string): Interv
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
           "content-type": "application/json",
+          // AI Gateway 로그에 본문을 남기지 않는다. 요청 본문 = 리뷰어가 쓴 답변 전문이라,
+          // 고지하지 않은 제3자 저장소에 타인의 입력이 쌓인다(ADR-038). 메타데이터
+          // (토큰 수·비용·상태코드)는 계속 남으므로 예산 관측은 잃지 않는다.
+          // 대시보드 토글이 아니라 여기 두는 이유: 토글은 아무도 다시 확인하지 않고,
+          // 게이트웨이를 재생성하면 기본값(true)으로 조용히 돌아간다.
+          // 게이트웨이를 경유하지 않을 때는 Anthropic이 모르는 헤더라 무시된다.
+          "cf-aig-collect-log-payload": "false",
         },
         body: JSON.stringify({
           model: "claude-sonnet-5",

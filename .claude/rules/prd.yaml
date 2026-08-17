@@ -153,9 +153,14 @@ known_issues:
     found: 2026-08-15
   - id: I5
     issue: >
-      Cloudflare AI Gateway(chan99k-interview-gt)의 로그 수집이 켜져 있다.
+      Cloudflare AI Gateway(chan99k-interview-gt)의 로그 수집이 켜져 있었다.
       요청 본문 = 리뷰어가 쓴 답변 전문이므로, 켜진 채로 초대를 배포하면
       고지하지 않은 제3자 저장소에 타인의 입력이 쌓인다 (ADR-038)
     severity: HIGH
-    action: 초대 링크 배포 전에 로그 수집을 OFF로 되돌린다 — 초대 발급의 선행 조건
+    resolved: 2026-08-17
+    action: >
+      코드로 고정 — 어댑터가 매 요청에 `cf-aig-collect-log-payload: false`를 싣는다.
+      본문은 저장되지 않고 토큰·비용 메타는 남아 예산 관측이 오히려 생겼다.
+      test/claude.test.ts가 헤더 매칭으로 회귀를 막는다(제거 실측 확인).
+      대시보드 토글도 OFF로 되돌렸으나, 보증하는 것은 헤더 쪽이다
     found: 2026-08-17
