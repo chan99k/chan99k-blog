@@ -42,6 +42,12 @@ interfaces/http/ Hono 라우트 = 얇은 어댑터. 로직 없음
   `toModelMessages`가 `role === "user"`만 `<answer>`로 감싸므로, 그 밖은 방어 밖이다
 - 시크릿(API 키, 서명 시드)은 Workers secret/환경변수로만 — 코드·커밋·테스트 픽스처 금지.
   `TOKEN_SIGNING_SECRET` 회전은 발급된 초대 링크를 전멸시킨다. 회수는 KV `revoked`로
+- **`TOKEN_SIGNING_SECRET`은 예외적으로 로컬 사본이 필요하다.** 초대 토큰이 HMAC(대칭키)
+  이라 발급자와 검증자가 같은 값을 알아야 하는데, Workers secret은 write-only다.
+  워커에만 넣으면 검증은 되고 발급이 막힌다. 생성 시 Keychain
+  (`interview-token-signing-secret`)에 함께 저장한다 — 절차는 `infra/terraform/README.md` 8번.
+  비대칭키로 바꾸면 이 사본이 필요 없어진다(개인키만 로컬, 공개키만 워커). 발급 경로를
+  `/admin` 백오피스로 옮길 때 재검토한다
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면

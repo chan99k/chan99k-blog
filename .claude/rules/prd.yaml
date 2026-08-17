@@ -144,3 +144,11 @@ known_issues:
     severity: LOW
     action: 판정용 카운터와 추적용 집계를 분리할지 결정 (보류)
     found: 2026-08-15
+  - id: I5
+    issue: >
+      Cloudflare AI Gateway(chan99k-interview-gt)의 로그 수집이 켜져 있다.
+      요청 본문 = 리뷰어가 쓴 답변 전문이므로, 켜진 채로 초대를 배포하면
+      고지하지 않은 제3자 저장소에 타인의 입력이 쌓인다 (ADR-038)
+    severity: HIGH
+    action: 초대 링크 배포 전에 로그 수집을 OFF로 되돌린다 — 초대 발급의 선행 조건
+    found: 2026-08-17

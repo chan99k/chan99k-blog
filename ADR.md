@@ -1992,7 +1992,8 @@ ADR-023은 "키 기반 게이팅"을 정했다 — 방문자는 키 없이는 �
 
 ## ADR-034. 배포 구조 통합 — Pages + 별도 오리진 → Workers Static Assets 단일 오리진
 
-**상태**: 확정 (2026-08-15) — ADR-031·ADR-032 부분 개정
+**상태**: 확정 (2026-08-15) — ADR-031·ADR-032 부분 개정 / **ADR-038로 부분 개정**
+(모델 호출은 Worker 단독이 아니라 Cloudflare AI Gateway를 반드시 경유한다)
 
 **맥락**
 
@@ -2261,3 +2262,140 @@ workers/interview/src/domain/interview/Question.ts   ← SSOT
   오류가 되게 했다. 기존 SPA는 워커가 던지는 `RATE_LIMITED`와 다른 `RATE_LIMIT`을
   다루고 있었고, 그 죽은 분기는 타입 시스템에 보이지 않았다.
 - 블로그는 `@interview-domain/<모듈>` 형태로만 워커를 참조한다. 그 외 경로는 ESLint가 막는다.
+
+---
+
+## ADR-038. Claude API 호출 경로 — Cloudflare AI Gateway 경유 (직접 호출 불가)
+
+**상태**: 확정 (2026-08-17) — ADR-034의 전제 일부 개정, ADR-028에 항목 추가
+
+**맥락**
+
+첫 프로덕션 배포 직후 면접 첫 턴이 전부 실패했다. 클라이언트에는
+`CLAUDE_API_ERROR`(502)만 떴고, 그 502가 감싼 실제 상태코드·본문은 어디에도 남지
+않았다 — 어댑터가 실패 응답의 body를 읽지 않고 버렸기 때문이다. "Claude가 답을 안 한다"
+외에 아무 정보가 없는 상태에서 출발했다.
+
+```
+브라우저 ──▶ Worker ──▶ api.anthropic.com
+             │            │
+             └─ 502만 기록 └─ 여기서 무슨 일이 일어났는지 알 수 없었다
+```
+
+**진단 — 실측 매트릭스 (2026-08-17)**
+
+로그에 본문을 남기도록 어댑터를 고친 뒤, 같은 키·같은 모델·같은 요청 본문을
+호출 위치만 바꿔가며 재현했다.
+
+| 조건 | 결과 |
+|---|---|
+| 로컬 curl, 동일 키·모델 | 200 |
+| 로컬 curl, 워커와 **완전히 동일한 본문**(`stream:true`, `thinking:{type:"disabled"}`, `system`) | 200 |
+| 로컬 curl, User-Agent 4종(생략 / 빈 문자열 / `Cloudflare-Workers` / `interview-worker/1.0`) | 전부 200 |
+| **Workers → `api.anthropic.com` 직접** | **403** `{"error":{"type":"forbidden","message":"Request not allowed"}}` |
+| Workers → AI Gateway → Anthropic (**틀린 키**) | 401 `{"type":"error","error":{"type":"authentication_error",...},"request_id":null}` |
+| Workers → AI Gateway → Anthropic (올바른 키) | **SSE 스트리밍 정상**, `finishReason:"stop"` |
+
+결정적인 것은 응답 헤더다. 403에는 `cf-ray=…-HKG`, `cf-mitigated=-`가 붙고
+**`request-id`가 없다.** Anthropic API는 자기 애플리케이션이 처리한 모든 응답에
+`request-id`를 붙인다. 그것이 없다는 것은 요청이 Anthropic 애플리케이션에
+**도달하지 않았다**는 뜻이다 — 키·본문·헤더의 문제가 아니라, 엣지에서 발신지가
+Workers라는 이유로 차단된 것이다. 반대로 Gateway 경유 401은 Anthropic 고유의 에러
+봉투(`{"type":"error","error":{...}}`)를 그대로 담고 있어, 그 경로는 확실히 도달한다.
+
+두 결함이 겹쳐 있었다는 점도 이 매트릭스가 드러냈다. 403이 앞에서 막는 동안,
+워커의 `ANTHROPIC_API_KEY` 자체도 무효였다. 403을 걷어내자 401이 나왔고, 키를 다시
+넣자 통과했다. **바깥 결함이 안쪽 결함을 가리고 있었다** — 하나를 고치고 "안 고쳐졌다"고
+판단했다면 잘못된 결론에 도달했을 것이다.
+
+**결정**
+
+Claude 호출을 **Cloudflare AI Gateway 경유**로 보낸다. 단, 이것을 코드 상수가 아니라
+**설정 변수**로 만든다.
+
+```
+Worker ──▶ gateway.ai.cloudflare.com/v1/<account>/chan99k-interview-gt/anthropic
+                        │
+                        └──▶ api.anthropic.com   (x-api-key 그대로 통과)
+```
+
+배선은 한 줄기로 이어진다:
+
+```
+infra/terraform/variables.tf          var.anthropic_base_url  (기본값 "")
+        └─ templates/wrangler.deploy.toml.tftpl   [vars] ANTHROPIC_BASE_URL
+                └─ interfaces/http/container.ts   env.ANTHROPIC_BASE_URL
+                        └─ claudeInterviewerModel(apiKey, baseUrl?)
+```
+
+- 빈 문자열이면 `api.anthropic.com`을 직접 부른다 = **이 ADR 이전의 동작**.
+- 되돌리는 절차는 `anthropic_base_url = ""` → `terraform apply` → `wrangler deploy`.
+  **코드 변경이 0줄이다.**
+
+**근거 — 왜 코드가 아니라 변수인가**
+
+이 차단은 Anthropic 엣지의 정책이고, 정책은 우리 통제 밖에서 바뀐다. 오리진을 코드에
+박으면 정책이 풀렸을 때 되돌리는 일이 배포 가능한 코드 변경이 되고, Gateway가 장애일 때
+우회로가 없다. 변수로 두면 두 방향 모두 설정 한 줄이다. 대가는 "코드만 보고는 어디로
+나가는지 알 수 없다"는 것인데, 이건 주석과 이 ADR로 갚는다.
+
+**게이트웨이 설정과 그 이유**
+
+| 항목 | 선택 | 이유 |
+|---|---|---|
+| 인증된 게이트웨이 | **OFF** | AI binding이 아니라 평범한 `fetch()`로 호출한다. 켜면 `cf-aig-authorization`을 별도로 실어야 하고, 관리할 시크릿이 하나 더 생긴다 |
+| 인증 방식 | `x-api-key` **통과** | BYOK·통합 과금은 Cloudflare에 키/청구를 맡기는 것이라 ADR-028 이탈 비용을 키운다 |
+| 캐시 | OFF | 면접 답변은 매번 달라야 한다. 캐시 히트가 곧 "같은 답 반복"이다 |
+| 속도 제한 | ON (50/60s) | 게이트웨이 층의 2차 방어. 1차는 워커의 ADR-024 카운터다 |
+| 지출 한도 | OFF | 워커의 전역 월 예산이 이미 상한이다. 이중으로 걸면 어느 쪽이 잘랐는지 모른다 |
+| 로그 수집 | **ON (임시)** | 디버깅용. **리뷰어 초대 전에 반드시 끈다** — 아래 참조 |
+
+**경계 — 로그 수집은 리뷰어 답변을 저장한다**
+
+AI Gateway 로그는 요청·응답 본문을 담는다. 면접 요청의 본문은 곧 **리뷰어가 쓴
+답변 전문**이다. 초대를 배포하기 전에 이 설정을 끄지 않으면, 우리가 고지하지 않은
+제3자 저장소에 타인의 입력이 쌓인다. 지금 켜둔 것은 배포 직후 진단 목적의 한시적
+조치이며, 초대 발급이 이 스위치를 끄는 것에 선행 조건으로 묶인다.
+
+**파생 — 관측 가능성이 진짜 결함이었다**
+
+403 자체는 30분이면 진단할 수 있는 문제였다. 하루를 쓴 이유는 **어댑터가 실패 응답의
+본문을 버렸기 때문**이다. 상태코드만으로는 403이 키 문제인지 크레딧 문제인지 지역
+차단인지 구분되지 않는다.
+
+고친 형태는 두 방향을 동시에 만족해야 했다:
+
+- 본문을 `console.error`로 **로그에는** 남긴다 (진단 가능)
+- 클라이언트 에러의 `details`에는 **싣지 않는다** (리뷰어에게 내부 사정 누출 금지)
+
+이 두 조건을 함께 고정하는 테스트를 추가했다(`test/claude.test.ts` — 로그에
+`permission_error`가 찍히고 `details`는 `undefined`). 외부 API를 부르는 어댑터에서
+실패 본문을 버리는 것은 편의가 아니라 결함으로 취급한다.
+
+**ADR-034에 대한 개정**
+
+ADR-034는 "Worker 하나가 전부"라는 그림을 그렸다. 이제 정확히는 **정적 자산과 HTTP
+경로가 Worker 하나**이고, 모델 호출은 Cloudflare AI Gateway라는 추가 홉을 반드시
+지난다. 크리티컬 패스의 구성요소가 하나 늘었다 — Gateway 장애는 곧 면접 전면 중단이다.
+완화 수단은 위의 설정 변수(빈 문자열로 직접 호출 복귀)인데, 직접 호출이 403으로 막혀
+있는 한 이 우회로는 **Anthropic 정책이 풀린 뒤에만** 유효하다. 즉 현재 실효 우회로는
+없다는 사실을 그대로 기록해 둔다.
+
+**ADR-028(벤더 종속)에 추가되는 항목**
+
+| 구성요소 | 종속 깊이 | 이탈 시 |
+|---|---|---|
+| AI Gateway (`chan99k-interview-gt`) | 모델 호출 전량이 경유 | 다른 런타임(예: Node 서버)으로 옮기면 직접 호출이 가능해지므로 소멸. Workers에 남는 한 대체 불가 |
+
+역설적으로 이 종속은 **Workers를 떠나면 사라진다**. 잠금이 깊어진 것은 맞지만,
+잠금의 원인이 Workers 자체이므로 exit 시나리오에서 별도 마이그레이션 작업이 되지는
+않는다.
+
+**대안과 기각 사유**
+
+| 대안 | 기각 사유 |
+|---|---|
+| Anthropic에 차단 해제 문의 | 응답 시점을 통제할 수 없고, 그동안 면접이 죽어 있다. 병행은 가능하나 해법이 아니다 |
+| Workers AI binding(`env.AI`)으로 호출 | Cloudflare가 요청 형식을 소유하게 되어 ADR-028 이탈 비용이 가장 크게 오른다. 게이트웨이 URL 방식은 표준 Anthropic 요청 그대로다 |
+| 자체 프록시(예: GCP e2-micro, ADR-027)를 경유 | 홉 수는 같은데 우리가 운영해야 하는 서버가 하나 늘고, 단일 장애점을 직접 떠안는다 |
+| BYOK / Cloudflare 통합 과금 | 키 보관과 청구를 Cloudflare에 넘긴다. 우회로가 아니라 종속 심화다 |

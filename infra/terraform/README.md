@@ -71,9 +71,30 @@ state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언�
 7. 빌드·배포: 레포 루트에서 `npm run build` → `cd workers/interview` →
    `npx wrangler deploy -c wrangler.deploy.toml`.
    이 시점의 워커는 `*.workers.dev`로만 뜨고 blog.chan99k.dev와 무관하다
-8. 시크릿 주입: `npx wrangler secret put TOKEN_SIGNING_SECRET -c wrangler.deploy.toml`
-   (ANTHROPIC_API_KEY 반복). **배포 이후**에 한다 — 워커가 없는 상태로 secret put을 하면
+8. 시크릿 주입. **배포 이후**에 한다 — 워커가 없는 상태로 secret put을 하면
    워커를 새로 만들지 묻는 프롬프트가 뜬다. 시크릿은 재배포 없이 즉시 반영된다
+
+   `TOKEN_SIGNING_SECRET`은 **생성과 동시에 로컬에도 보관한다.** Workers secret은
+   write-only여서 다시 읽을 수 없는데, 초대 발급(`mint-invite.mjs`)이 워커와 **같은
+   값으로 HMAC 서명**해야 하기 때문이다. 파이프로 흘려보내면 발급 자체가 불가능해진다
+   (2026-08-17 실제로 이렇게 잃고 재발급했다 — 초대 0건 시점이라 무료로 끝났다).
+
+   ```bash
+   SECRET=$(openssl rand -base64 32)
+   security add-generic-password -a "$USER" -s interview-token-signing-secret -w "$SECRET"
+   printf '%s' "$SECRET" | npx wrangler secret put TOKEN_SIGNING_SECRET -c wrangler.deploy.toml
+   unset SECRET
+   ```
+
+   `ANTHROPIC_API_KEY`도 **어디에 무엇이 들었는지 대조할 수 있어야 한다.** 발급처
+   (console.anthropic.com)에서 다시 받을 수는 있지만, 워커 쪽 값은 write-only라
+   "지금 들어 있는 게 그 키인가"를 확인할 방법이 없다. 2026-08-17에 무효한 키가
+   들어간 채로 배포됐고, 그 사실이 다른 장애(ADR-038의 403)에 가려 진단이 하루 늦었다.
+   Anthropic 콘솔의 키 이름과 여기 넣은 키를 일치시켜 두고, 의심되면 재주입한다.
+
+   ```bash
+   npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.deploy.toml
+   ```
 9. CORPUS 업로드: `node scripts/upload-corpus.mjs`
    확인: `npx wrangler kv key list -c wrangler.deploy.toml --binding CORPUS`
 10. **도메인 전환** — 여기서부터 라이브가 바뀐다. Cloudflare 대시보드에서 Pages의
@@ -122,5 +143,9 @@ POST /api/interview/sessions (쿠키 없음)     → 401
   KV를 다루는 스크립트는 반드시 `-c wrangler.deploy.toml`을 붙인다
   (wrangler 3의 kv 명령은 원격이 기본 — `--remote`는 v4 플래그라 붙이면 실패한다)
 - `TOKEN_SIGNING_SECRET` 로테이션 = 발급된 초대 링크 전멸. 회수는 KV 레코드의
-  `revoked` 플래그로 하고 시크릿을 돌리지 않는다
+  `revoked` 플래그로 하고 시크릿을 돌리지 않는다. 무료로 돌릴 수 있는 유일한 시점은
+  KEYS 네임스페이스가 비어 있을 때다 (`npx wrangler kv key list -c wrangler.deploy.toml
+  --binding KEYS`가 `[]`)
+- 초대 발급에는 Keychain의 사본이 필요하다:
+  `export TOKEN_SIGNING_SECRET=$(security find-generic-password -a "$USER" -s interview-token-signing-secret -w)`
 - 후속(R4): Vectorize 인덱스는 임베딩 차원 확정 후 vectorize.tf로 추가
