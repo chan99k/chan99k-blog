@@ -12,5 +12,6 @@ resource "local_file" "wrangler_deploy" {
     access_team_domain = var.access_team_domain
     access_aud         = var.access_aud
     owner_email        = var.owner_email
+    anthropic_base_url = var.anthropic_base_url
   })
 }

@@ -43,6 +43,14 @@ variable "access_aud" {
   default = "placeholder_access_aud"
 }
 
+# Claude API 오리진 재지정. 빈 문자열이면 워커가 api.anthropic.com을 직접 부른다.
+# 2026-08-17: Workers에서 직접 호출 시 Anthropic 엣지가 403으로 막는다(ADR 참조).
+# AI Gateway 경유 값: https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway_id>/anthropic
+variable "anthropic_base_url" {
+  type    = string
+  default = ""
+}
+
 # 이 주소로 Access를 통과한 사람만 owner가 된다.
 variable "owner_email" {
   type    = string

@@ -40,7 +40,7 @@ export function containerFor(env: Env): Container {
     usage: kvUsageCounter(env.COUNTERS),
     budget: kvBudgetLedger(env.COUNTERS),
     corpus: kvCorpusReader(env.CORPUS),
-    model: claudeInterviewerModel(env.ANTHROPIC_API_KEY),
+    model: claudeInterviewerModel(env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL),
     access: cloudflareAccessVerifier(env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD),
     invites: hmacInviteTokenReader(env.TOKEN_SIGNING_SECRET),
   };

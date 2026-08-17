@@ -128,5 +128,5 @@ if (lost > 0) {
   console.log(`\n주의: ${lost}건은 만료 후 카운터가 증발해 사용턴을 알 수 없습니다.`);
 }
 console.log(
-  `\n전체 키가 필요하면(회수 등): npx wrangler kv key list --binding KEYS --prefix invite:<앞8자> ${scope}\n`,
+  `\n전체 키가 필요하면(회수 등): npx wrangler kv key list --binding KEYS --prefix invite:<앞8자> ${scope.join(" ")}\n`,
 );

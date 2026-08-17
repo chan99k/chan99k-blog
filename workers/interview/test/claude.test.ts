@@ -1,5 +1,5 @@
 import { env, fetchMock } from "cloudflare:test";
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { claudeInterviewerModel } from "../src/infrastructure/claude/ClaudeInterviewerModel";
 
 // content_block_delta 텍스트 델타 2개 + 종료 이벤트로 구성된 SSE 픽스처
@@ -45,6 +45,62 @@ describe("claudeInterviewerModel", () => {
     await expect(
       model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] }),
     ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
+  });
+
+  it("baseUrl을 주면 그 오리진으로 나간다 (AI Gateway 경유)", async () => {
+    // 기본 오리진(api.anthropic.com)에는 인터셉터를 걸지 않는다 —
+    // 잘못 나가면 disableNetConnect가 걸어 테스트가 실패한다.
+    fetchMock
+      .get("https://gateway.ai.cloudflare.com")
+      .intercept({ path: "/v1/acct/gw/anthropic/v1/messages", method: "POST" })
+      .reply(200, SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+
+    const m = claudeInterviewerModel(
+      env.ANTHROPIC_API_KEY,
+      "https://gateway.ai.cloudflare.com/v1/acct/gw/anthropic",
+    );
+    expect(await collect(await m.stream({ system: "S", messages: [{ role: "user", content: "hi" }] })))
+      .toEqual(["안녕", "하세요"]);
+  });
+
+  it("baseUrl 끝의 슬래시를 흘려보내지 않는다", async () => {
+    fetchMock
+      .get("https://gateway.ai.cloudflare.com")
+      .intercept({ path: "/v1/acct/gw/anthropic/v1/messages", method: "POST" })
+      .reply(200, SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+
+    const m = claudeInterviewerModel(
+      env.ANTHROPIC_API_KEY,
+      "https://gateway.ai.cloudflare.com/v1/acct/gw/anthropic//",
+    );
+    expect(await collect(await m.stream({ system: "S", messages: [{ role: "user", content: "hi" }] })))
+      .toEqual(["안녕", "하세요"]);
+  });
+
+  it("실패 응답 본문을 로그에 남기되 클라이언트 오류에는 싣지 않는다", async () => {
+    // 403의 사유(permission_error인지 credit인지)는 본문에만 있다. 상태코드만 남기면
+    // 프로덕션에서 원인을 알 수 없다. 반대로 details에 실으면 리뷰어에게 새어 나간다.
+    const body = '{"type":"error","error":{"type":"permission_error","message":"not allowed"}}';
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(403, body);
+
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] }),
+      ).rejects.toMatchObject({
+        code: "CLAUDE_API_ERROR",
+        status: 502,
+        message: "Claude API 오류 (403)",
+        details: undefined,
+      });
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(String(spy.mock.calls[0][0])).toContain("permission_error");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("텍스트가 아닌 이벤트(message_start/stop)는 건너뛰고 텍스트 델타만 방출한다", async () => {

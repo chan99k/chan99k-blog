@@ -24,6 +24,8 @@ id = "${corpus_id}"
 ACCESS_TEAM_DOMAIN = "${access_team_domain}"
 ACCESS_AUD = "${access_aud}"
 OWNER_EMAIL = "${owner_email}"
+# 빈 문자열이면 워커가 api.anthropic.com을 직접 호출한다(= AI Gateway 미경유).
+ANTHROPIC_BASE_URL = "${anthropic_base_url}"
 
 [assets]
 # 블로그 Next SSG 산출물. 상세는 workers/interview/wrangler.toml 주석 참조.

@@ -9,6 +9,11 @@ export interface Env {
   CORPUS: KVNamespace;
   TOKEN_SIGNING_SECRET: string;
   ANTHROPIC_API_KEY: string;
+  /**
+   * Claude API 오리진 재지정. 비우면 api.anthropic.com 직접 호출.
+   * AI Gateway 경유 시 `https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic`.
+   */
+  ANTHROPIC_BASE_URL?: string;
   /** Cloudflare Access 팀 도메인 (예: chan99k.cloudflareaccess.com) */
   ACCESS_TEAM_DOMAIN: string;
   /** /admin 애플리케이션의 Access AUD 태그 */

@@ -1,12 +1,34 @@
 import type { InterviewerModel, ModelRequest } from "../../application/ports";
 import { AppError } from "../../errors";
 
-const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+/**
+ * 기본 오리진. Cloudflare AI Gateway를 경유하려면 ANTHROPIC_BASE_URL로 덮어쓴다
+ * (`https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/anthropic`).
+ *
+ * 왜 변수인가 — 2026-08-17 실측에서 Workers가 api.anthropic.com을 직접 부르면
+ * 403 forbidden("Request not allowed")이 났다. 같은 키·같은 본문이 로컬에서는 200이고,
+ * 응답에 Anthropic `request-id`가 없어 앱에 닿지도 못한 것으로 확인됐다.
+ * 우회 경로를 코드가 아니라 설정으로 두면, 실패 시 변수만 지우고 재배포해 되돌릴 수 있다.
+ */
+const DEFAULT_BASE_URL = "https://api.anthropic.com";
 
-export function claudeInterviewerModel(apiKey: string): InterviewerModel {
+/** 로그에 남길 오류 본문 상한. 전량을 남기지 않는다 — 로그는 무한하지 않다 */
+const ERROR_BODY_LOG_LIMIT = 512;
+
+async function readErrorBody(res: Response): Promise<string> {
+  try {
+    return (await res.text()).slice(0, ERROR_BODY_LOG_LIMIT);
+  } catch {
+    return "(본문 읽기 실패)";
+  }
+}
+
+export function claudeInterviewerModel(apiKey: string, baseUrl?: string): InterviewerModel {
+  // 끝 슬래시를 흘려보내면 //v1/messages가 되어 404가 난다. 여기서 한 번만 정리한다.
+  const url = `${(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "")}/v1/messages`;
   return {
     stream: async (req: ModelRequest) => {
-      const res = await fetch(ANTHROPIC_URL, {
+      const res = await fetch(url, {
         method: "POST",
         headers: {
           "x-api-key": apiKey,
@@ -23,6 +45,19 @@ export function claudeInterviewerModel(apiKey: string): InterviewerModel {
         }),
       });
       if (!res.ok || !res.body) {
+        // 본문은 로그로만 남긴다. AppError.details는 onError(index.ts)가 응답에 그대로
+        // 실어 보내므로, 거기 넣으면 업스트림 오류 내용이 리뷰어에게 노출된다.
+        // 이 로그가 없으면 `wrangler tail`에 상태코드조차 남지 않아(요청은 Ok로 찍힌다)
+        // 프로덕션 실패를 curl로 재현하는 것 말고는 진단 수단이 없다 — 2026-08-17 실사고.
+        // 헤더로 "누가 거부했는가"를 가른다. request-id가 있으면 요청이 Anthropic
+        // 내부까지 도달한 것이고, cf-mitigated가 찍히면 앞단 WAF가 막은 것이다.
+        console.error(
+          `[claude] ${res.status} ${res.statusText}` +
+            ` cf-ray=${res.headers.get("cf-ray") ?? "-"}` +
+            ` cf-mitigated=${res.headers.get("cf-mitigated") ?? "-"}` +
+            ` request-id=${res.headers.get("request-id") ?? "-"}` +
+            ` body=${await readErrorBody(res)}`,
+        );
         throw new AppError("CLAUDE_API_ERROR", 502, `Claude API 오류 (${res.status})`);
       }
       return parseClaudeStream(res.body);
