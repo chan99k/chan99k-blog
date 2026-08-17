@@ -89,16 +89,27 @@ function extractTextDelta(rawEvent: string): string | null {
     const json = line.slice(5).trim();
     if (!json || json === "[DONE]") continue;
     try {
-      const evt = JSON.parse(json) as {
-        type?: string;
-        delta?: { type?: string; text?: string };
-      };
-      if (evt.type === "content_block_delta" && evt.delta?.type === "text_delta" && evt.delta.text) {
-        return evt.delta.text;
-      }
+      const text = textOf(JSON.parse(json));
+      if (text) return text;
     } catch {
       // 부분 프레임/비JSON 라인 무시
     }
+  }
+  return null;
+}
+
+/**
+ * Messages API 스트리밍 이벤트 하나에서 텍스트 델타를 꺼낸다.
+ *
+ * SSE 프레이밍과 분리해 두는 이유: `claude` CLI의 `--output-format stream-json`이
+ * 뱉는 `{"type":"stream_event","event":{...}}`의 `event`가 **바로 이 객체**다
+ * (2026-08-17 실측). 프레이밍만 다르고 이벤트 스키마는 동일하므로,
+ * 로컬 CLI 어댑터가 이 함수를 그대로 재사용한다.
+ */
+export function textOf(evt: unknown): string | null {
+  const e = evt as { type?: string; delta?: { type?: string; text?: string } };
+  if (e?.type === "content_block_delta" && e.delta?.type === "text_delta" && e.delta.text) {
+    return e.delta.text;
   }
   return null;
 }

@@ -1,0 +1,89 @@
+import { randomBytes } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { serve } from "@hono/node-server";
+import { Hono } from "hono";
+import { createApp } from "../src/interfaces/http/app";
+import type { Container } from "../src/interfaces/http/container";
+import { sessionCookie } from "../src/interfaces/http/cookie";
+import { sign } from "../src/infrastructure/crypto/token";
+import type { Env } from "../src/types";
+import { cliInterviewerModel } from "./CliInterviewerModel";
+import {
+  denyingAccessVerifier,
+  denyingInviteReader,
+  fileCorpusReader,
+  localKeyStore,
+  memorySessionStore,
+  memoryUsageCounter,
+  OWNER_KEY,
+  zeroBudgetLedger,
+} from "./adapters";
+
+/**
+ * 로컬 연습 서버 — 개인 구독으로 면접을 돌린다. 프로덕션과 다른 것은 어댑터뿐이고,
+ * 도메인·유스케이스·라우트는 워커와 같은 코드를 쓴다.
+ *
+ * **이 서버는 프로덕션 보증이 아니다.** KV가 메모리로, Claude HTTP가 서브프로세스로,
+ * Access가 거부 스텁으로 바뀌어 있다. 배포 전 검증은 반드시 `wrangler dev`로 한다.
+ */
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT ?? 8788);
+const NEXT_DEV = process.env.NEXT_DEV_ORIGIN ?? "http://127.0.0.1:3000";
+
+// 프로세스마다 새로 만든다. 로컬 쿠키는 이 프로세스보다 오래 살 이유가 없고,
+// 프로덕션 시크릿을 로컬에 끌어올 이유는 더더욱 없다.
+const SESSION_SECRET = randomBytes(32).toString("base64");
+
+const container: Container = {
+  keys: localKeyStore(),
+  sessions: memorySessionStore(),
+  usage: memoryUsageCounter(),
+  budget: zeroBudgetLedger(),
+  corpus: fileCorpusReader(path.join(HERE, "..", "..", "..")),
+  model: cliInterviewerModel({ model: process.env.CLAUDE_MODEL, cwd: HERE }),
+  access: denyingAccessVerifier,
+  invites: denyingInviteReader,
+};
+
+const env = {
+  TOKEN_SIGNING_SECRET: SESSION_SECRET,
+  OWNER_EMAIL: "local@localhost",
+} as unknown as Env;
+
+const inner = createApp({
+  resolve: () => container,
+  // 정적 자산은 Next dev가 들고 있다. 프록시해서 **오리진 하나**를 유지한다 —
+  // 쿠키가 SameSite=Strict라 오리진이 갈리면 면접 API에 실리지 않는다.
+  fallback: async (c) => {
+    const target = new URL(c.req.path + (new URL(c.req.url).search || ""), NEXT_DEV);
+    try {
+      return await fetch(target, { headers: c.req.raw.headers });
+    } catch {
+      return c.text(`Next dev 서버(${NEXT_DEV})가 떠 있지 않습니다. 다른 탭에서 npm run dev`, 502);
+    }
+  },
+});
+
+const app = new Hono();
+
+/**
+ * owner 진입. 프로덕션의 `/admin`은 Cloudflare Access가 앞을 막지만 로컬엔 Access가 없다.
+ * 그래서 같은 경로를 **먼저** 잡아 쿠키만 발급한다 — inner의 `/admin`(Access 검증)에
+ * 도달하지 않는다. 이 라우트가 로컬 서버에만 존재하는 것이 owner 전용을 보장한다.
+ */
+app.get("/admin", async (c) => {
+  const token = await sign(OWNER_KEY, SESSION_SECRET, 86400);
+  c.header("Set-Cookie", sessionCookie(token, 86400).replace("; Secure", ""));
+  return c.redirect("/", 302);
+});
+
+app.route("/", inner);
+
+// env를 명시적으로 넘긴다. Workers는 런타임이 바인딩을 주지만 Node에는 그런 것이 없어,
+// 넘기지 않으면 c.env가 비고 TOKEN_SIGNING_SECRET이 빈 문자열이 된다(HMAC이 즉시 실패).
+serve({ fetch: (req) => app.fetch(req, env), port: PORT, hostname: "127.0.0.1" }, () => {
+  console.log(`로컬 면접 서버: http://127.0.0.1:${PORT}/admin  (여기로 먼저 들어가 쿠키를 받는다)`);
+  console.log(`정적 화면은 ${NEXT_DEV} 로 프록시합니다 — 다른 탭에서 npm run dev 를 띄워두세요.`);
+});

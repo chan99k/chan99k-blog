@@ -2,6 +2,9 @@ import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
 
 export default defineWorkersConfig({
   test: {
+    // local/은 Node 전용 연습 런타임이다 — workers 풀(workerd)에는 node:child_process가
+    // 없어 여기서 돌 수 없다. 루트 vitest(node 환경)가 그쪽을 맡는다.
+    exclude: ["local/**", "node_modules/**"],
     poolOptions: {
       workers: {
         // 실 설정이 아닌 테스트 전용 설정 — 이유는 wrangler.test.toml 상단 주석 참조

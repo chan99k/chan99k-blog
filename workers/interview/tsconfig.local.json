@@ -1,0 +1,13 @@
+{
+  // 로컬 연습 런타임(local/)은 Node에서 돈다 — Workers 타입이 아니라 Node 타입을 쓴다.
+  // 워커 tsconfig가 include를 ["src","test"]로 좁혀둔 덕에 두 세계가 섞이지 않는다.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // 두 세계를 함께 물린다 — local/은 Node API를, 재사용하는 src/는 KVNamespace·Fetcher
+    // 같은 Workers 타입을 참조한다. 런타임에는 Workers 타입이 필요 없다(전부 type-only).
+    "types": ["node", "@cloudflare/workers-types"],
+    "module": "ESNext",
+    "moduleResolution": "bundler"
+  },
+  "include": ["local", "src"]
+}

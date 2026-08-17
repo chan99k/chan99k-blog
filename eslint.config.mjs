@@ -2,6 +2,12 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+/** 워커 코드가 Node 전용 세계에 닿지 못하게 하는 그룹. 계층 블록마다 되풀이해 넣는다 */
+const NODE_FREE = {
+  group: ["node:*", "**/local/**"],
+  message: "워커 코드는 Node API와 local/(연습 런타임)을 참조하지 않는다. Workers 런타임에 없다.",
+};
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -38,6 +44,24 @@ const eslintConfig = defineConfig([
     },
   },
 
+  // 워커 번들에 Node 전용 모듈이 섞이면 `wrangler deploy`가 깨진다. 로컬 연습 런타임
+  // (workers/interview/local/)이 node:child_process를 쓰므로, src/가 그것을 참조하는
+  // 순간 두 세계가 합쳐진다.
+  //
+  // 이 그룹을 **아래 각 계층 블록에 되풀이해 넣는다.** flat config는 같은 규칙을 뒤 블록이
+  // 대체하므로, `src/**`를 한꺼번에 잡는 블록을 뒤에 두면 계층 경계(ADR-035)가 조용히
+  // 사라진다 — 2026-08-17에 실제로 그렇게 만들었고 probe로 잡았다.
+  {
+    files: ["workers/interview/src/**/*.ts"],
+    ignores: [
+      "workers/interview/src/domain/**/*.ts",
+      "workers/interview/src/application/**/*.ts",
+    ],
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [NODE_FREE] }],
+    },
+  },
+
   // 면접 Worker 계층 경계 — 안쪽(domain)이 바깥(플랫폼·프레임워크)을 모르게 강제한다.
   // 규칙 없이 주석으로만 둔 경계는 다음 커밋에서 무너진다.
   {
@@ -52,6 +76,7 @@ const eslintConfig = defineConfig([
               message:
                 "domain은 다른 domain 모듈만 import한다. 던지지 말고 판정 결과를 반환하라(AppError도 금지).",
             },
+            NODE_FREE,
           ],
         },
       ],
@@ -69,6 +94,7 @@ const eslintConfig = defineConfig([
               message:
                 "application은 domain·ports·errors만 안다. KV/HTTP가 필요하면 ports.ts에 인터페이스를 추가하라.",
             },
+            NODE_FREE,
           ],
         },
       ],
