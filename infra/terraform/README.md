@@ -13,40 +13,78 @@ state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언�
 
 ## 최초 셋업 순서
 
-도메인 전환(9번)부터 실사용자에게 영향이 간다. 그 앞까지는 언제든 중단할 수 있다.
+**apply를 두 번 나눠 친다.** 첫 apply는 커스텀 도메인을 제외하고(`-target`), 워커가
+배포·설정까지 끝난 뒤 두 번째 apply에서 도메인을 붙인다. 커스텀 도메인 리소스는
+① `interview-worker` 스크립트가 이미 존재하고 ② 호스트네임이 비어 있을 것을 전제하는데,
+최초 셋업 시점에는 워커가 없고 `blog.chan99k.dev`는 Pages가 쥐고 있기 때문이다.
+
+도메인 전환(10번)부터 실사용자에게 영향이 간다. 그 앞까지는 언제든 중단할 수 있다.
 
 1. state 버킷 생성 (최초 1회) — GCS다. Cloudflare 리소스가 아니라 TF state 저장소다
 
    ```bash
    gcloud storage buckets create gs://<버킷명> --location=asia-northeast3 --uniform-bucket-level-access
    gcloud storage buckets update gs://<버킷명> --versioning   # state 실수 복구용
+   gcloud storage buckets add-iam-policy-binding gs://<버킷명> \
+     --member=user:<이메일> --role=roles/storage.objectAdmin
    ```
+
+   IAM 바인딩을 빼먹으면 `init`은 성공하고 `plan`이 403으로 죽는다. 버킷을 만든
+   계정이라도 프로젝트 basic role만으로는 객체 접근이 안 될 수 있다. state는 매
+   apply마다 덮어써지므로 read 전용 역할로는 부족하다.
 
 2. `cp backend.hcl.example backend.hcl` 후 버킷명 기입 (gitignore),
    `cp terraform.tfvars.example terraform.tfvars` 후 account_id·zone_id 기입 (gitignore)
-3. 인증 — 관리할 액세스 키가 없다
+3. 인증 — 관리할 액세스 키 파일이 없다
 
    ```bash
    gcloud auth application-default login   # GCS backend
-   export CLOUDFLARE_API_TOKEN=...         # Cloudflare provider
    ```
+
+   Cloudflare 토큰은 레포에 두지 않는다. macOS Keychain에 넣고 꺼내 쓴다:
+
+   ```bash
+   security add-generic-password -a "$USER" -s cf-token-chan99k-blog -w   # 값은 대화형 입력
+   export CLOUDFLARE_API_TOKEN=$(security find-generic-password -a "$USER" -s cf-token-chan99k-blog -w)
+   ```
+
+   `gcloud auth login`(CLI)과 `application-default login`(ADC)은 별개 자격이다.
+   서로 다른 계정으로 로그인돼 있으면 버킷은 만들어지는데 TF만 403이 난다.
+
+   토큰 스코프: Account `Workers KV Storage:Edit` · `Workers R2 Storage:Edit` ·
+   `Workers Scripts:Edit`, Zone(chan99k.dev) `Zone:Read` · `DNS:Edit`.
+   Global API Key를 쓰지 않는다. 이 토큰은 Terraform 전용이며 `wrangler deploy`는
+   OAuth 로그인을 쓰므로 필요 없다.
 
 4. `terraform -chdir=infra/terraform init -backend-config=backend.hcl`
 5. `terraform -chdir=infra/terraform plan` — **생성 목록을 눈으로 읽는다.**
-   특히 custom domain의 hostname이 `blog.chan99k.dev`인지 확인한다
-6. `terraform -chdir=infra/terraform apply`  # KV×4·R2·custom domain·wrangler.deploy.toml
+   custom domain의 hostname이 `blog.chan99k.dev`인지, destroy가 0인지 확인한다
+6. **1차 apply — 도메인 제외**
+
+   ```bash
+   terraform -chdir=infra/terraform apply \
+     -target=cloudflare_workers_kv_namespace.this \
+     -target=cloudflare_r2_bucket.backup \
+     -target=local_file.wrangler_deploy
+   ```
+
+   KV×4 · R2 · `wrangler.deploy.toml`(실 KV ID가 박힌)만 만든다. 라이브는 그대로 Pages다
 7. 빌드·배포: 레포 루트에서 `npm run build` → `cd workers/interview` →
-   `npx wrangler deploy -c wrangler.deploy.toml`
+   `npx wrangler deploy -c wrangler.deploy.toml`.
+   이 시점의 워커는 `*.workers.dev`로만 뜨고 blog.chan99k.dev와 무관하다
 8. 시크릿 주입: `npx wrangler secret put TOKEN_SIGNING_SECRET -c wrangler.deploy.toml`
    (ANTHROPIC_API_KEY 반복). **배포 이후**에 한다 — 워커가 없는 상태로 secret put을 하면
    워커를 새로 만들지 묻는 프롬프트가 뜬다. 시크릿은 재배포 없이 즉시 반영된다
-9. **도메인 전환** — Cloudflare 대시보드에서 Pages의 `blog.chan99k.dev` custom domain을
-   해제한 뒤 6번을 재적용한다(호스트네임을 Pages와 Workers가 동시에 가질 수 없다).
-   Pages 프로젝트 자체는 남긴다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
-10. CORPUS 업로드: `node scripts/upload-corpus.mjs`
-    확인: `npx wrangler kv key list -c wrangler.deploy.toml --binding CORPUS --remote`
-11. Access 앱 생성 → AUD 회수 → 재적용·재배포 (아래 절 참조)
-12. 검증 (아래 절)
+9. CORPUS 업로드: `node scripts/upload-corpus.mjs`
+   확인: `npx wrangler kv key list -c wrangler.deploy.toml --binding CORPUS --remote`
+10. **도메인 전환** — 여기서부터 라이브가 바뀐다. Cloudflare 대시보드에서 Pages의
+    `blog.chan99k.dev` custom domain을 해제한다(호스트네임을 Pages와 Workers가 동시에
+    가질 수 없다). Pages 프로젝트 자체는 남긴다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
+11. **2차 apply — 전체**: `terraform -chdir=infra/terraform apply`.
+    남은 `cloudflare_workers_custom_domain.blog`가 붙으면서 전환이 완료된다.
+    `-target`을 쓴 state는 부분 적용 상태이므로 이 전체 apply를 반드시 친다
+12. Access 앱 생성 → AUD 회수 → 재적용·재배포 (아래 절 참조)
+13. 검증 (아래 절)
 
 ## Cloudflare Access — /admin 경로에만 건다
 

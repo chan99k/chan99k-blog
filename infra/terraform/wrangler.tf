@@ -1,5 +1,7 @@
 resource "local_file" "wrangler_deploy" {
   filename = "${path.module}/../../workers/interview/wrangler.deploy.toml"
+  # 기본값 0777(world-writable)을 좁힌다. 시크릿은 없고 KV ID뿐이지만 쓰기 권한을 열 이유가 없다.
+  file_permission = "0644"
   content = templatefile("${path.module}/templates/wrangler.deploy.toml.tftpl", {
     worker_name = var.worker_name
     keys_id     = cloudflare_workers_kv_namespace.this["KEYS"].id
