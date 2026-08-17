@@ -1,19 +1,18 @@
 import { Hono } from "hono";
 import { answerTurn } from "../../../application/usecases/AnswerTurn";
 import { startSession } from "../../../application/usecases/StartSession";
+import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
-import { containerFor } from "../container";
 import { rateLimitMiddleware } from "../rate-limit";
 import { streamResponse } from "../sse";
-import type { Env } from "../../../types";
 
-const interview = new Hono<{ Bindings: Env; Variables: { key: string } }>();
+const interview = new Hono<AppEnv>();
 
 interview.post("/api/interview/sessions", authMiddleware, async (c) => {
   type Body = { questionId?: string; mode?: "standard" | "deep" };
   const body = await c.req.json<Body>().catch(() => ({}) as Body);
 
-  const session = await startSession(containerFor(c.env), {
+  const session = await startSession(c.get("container"), {
     key: c.get("key"),
     now: new Date(),
     sessionId: crypto.randomUUID(),
@@ -42,7 +41,7 @@ interview.post(
   async (c) => {
     const body = await c.req.json<{ content?: string }>().catch(() => ({}) as { content?: string });
 
-    const { stream, onComplete } = await answerTurn(containerFor(c.env), {
+    const { stream, onComplete } = await answerTurn(c.get("container"), {
       key: c.get("key"),
       sessionId: c.req.param("id"),
       content: body.content,

@@ -2,15 +2,21 @@ import { env } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import { Hono } from "hono";
 import { rateLimitMiddleware } from "../src/interfaces/http/rate-limit";
+import type { AppEnv } from "../src/interfaces/http/app";
+import { containerFor } from "../src/interfaces/http/container";
 import { AppError } from "../src/errors";
-import type { Env } from "../src/types";
 
 const FUTURE = new Date(Date.now() + 21 * 86400_000).toISOString();
 const PAST = new Date(Date.now() - 1000).toISOString();
 
 function appWithLimit(key: string) {
-  const app = new Hono<{ Bindings: Env; Variables: { key: string } }>();
-  app.use("/turn", async (c, next) => { c.set("key", key); await next(); });
+  const app = new Hono<AppEnv>();
+  // 실앱에서는 createApp이 심어주는 것들. 미들웨어 단독 테스트라 여기서 직접 넣는다.
+  app.use("/turn", async (c, next) => {
+    c.set("container", containerFor(c.env));
+    c.set("key", key);
+    await next();
+  });
   app.use("/turn", rateLimitMiddleware);
   app.get("/turn", (c) => c.json({ ok: true }));
   app.onError((e, c) =>
