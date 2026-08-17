@@ -1,0 +1,139 @@
+# 블로그 저작 환경 재설계 — PRD (Product Requirements)
+# 출처: ADR-040
+# 사용자에게 무엇이 보이고 어떻게 동작해야 하는가. 왜는 -brd.yaml, 어떻게는 -trd.yaml.
+
+document: PRD
+subject: 2계층 저작 환경 (캡처 / 완성) + PR 발행
+decided_at: 2026-08-15
+source_of_truth: ADR-040
+
+principle:
+  - 캡처와 완성은 다른 표면이다 — 한쪽에 다른 쪽을 억지로 태우지 않는다
+  - 저장은 발행이 아니다 — 공개는 항상 명시적 행위 하나를 더 거친다
+  - 스키마 위반은 발행 시점이 아니라 입력 시점에 막는다
+  - 도구가 사라져도 글은 남는다 — 산출물은 언제나 저장소의 평문 mdx다
+
+surfaces:
+  - id: capture
+    name: 캡처 (젠노트)
+    where: 젠노트 모바일 앱 (iOS/Android)
+    who: 이동 중의 작성자
+    input: iOS 받아쓰기(음성) 또는 타이핑
+    output: zVault 안의 평문 .md 초안
+    sync: ZenNotes Cloud → 맥에 파일로 도착
+    build_required: 없음 — 이미 사용 중인 도구
+    scope_note: 이 계층은 블로그 저장소를 알지 못한다. 자유 형식 초안까지가 책임
+  - id: compose
+    name: 완성 (admin.chan99k.dev)
+    where: Dock에 추가한 PWA / 브라우저
+    who: 책상 앞의 작성자
+    input: 마크다운 소스 편집 + 프론트매터 폼 + 이미지 업로드
+    output: 저장소의 content/posts/{category}/{slug}.mdx (브랜치 커밋)
+    access: 소유자 1인만 (Cloudflare Access)
+  - id: publish
+    name: 발행
+    where: GitHub PR
+    action: post/ 브랜치의 PR을 머지 → main → Cloudflare Pages 배포
+    who: 작성자
+
+entry_resolution:
+  # 어느 표면을 쓸지는 상황이 정한다. 선택 화면은 없다
+  - condition: 이동 중이고 손이 자유롭지 않다
+    surface: capture
+  - condition: 책상 앞이고 글을 완성·발행한다
+    surface: compose
+  - condition: 대규모 리팩터링·스크립트 작업이 섞인다
+    surface: 기존 IDE 경로 (폐기하지 않는다)
+
+tiers_of_access:
+  - id: owner
+    who: 작성자 본인
+    entry: Cloudflare Access 인증 (이메일 1개 허용)
+    can: 모든 글의 생성·수정·이미지 업로드·브랜치 커밋
+  - id: everyone_else
+    who: 그 외 전원
+    entry: 없음 — Access 단계에서 차단
+    can: 아무것도 (어드민 UI 자체가 노출되지 않는다)
+
+user_journeys:
+  - id: J1
+    name: 음성 초안 → 완성 → 발행 (핵심 시나리오)
+    steps:
+      - 이동 중 젠노트 모바일을 열고 받아쓰기로 초안을 구술한다
+      - Cloud 동기화로 초안이 맥의 zVault에 도착한다
+      - 책상에서 Dock 아이콘으로 어드민을 연다
+      - 새 글을 만들고 카테고리를 고른 뒤 초안을 옮겨 다듬는다
+      - 저장하면 post/ 브랜치에 커밋된다
+      - GitHub에서 PR을 머지해 발행한다
+    requirements:
+      - 초안 작성에 블로그 스키마 지식이 필요 없다
+      - 어드민 진입에 터미널·IDE가 필요 없다
+      - 저장이 프로덕션에 반영되지 않는다
+  - id: J2
+    name: 데스크톱 즉시 작성
+    steps:
+      - 쓸 것이 정해진 상태로 Dock 아이콘을 누른다
+      - Access 세션이 살아 있으면 바로 편집 화면이다
+      - 카테고리 선택 → 제목 → 본문 작성 → 저장
+    requirements:
+      - 클릭에서 편집 가능 상태까지 추가 인증 절차가 없다 (세션 유효 시)
+      - 카테고리는 6종 중에서 고르는 것이지 타이핑하는 것이 아니다
+  - id: J3
+    name: 기존 글 수정
+    steps:
+      - 어드민에서 발행된 글 목록을 연다
+      - 오탈자를 고치고 저장한다
+      - PR 머지로 반영한다
+    requirements:
+      - 파일명(slug)이 실수로 바뀌지 않는다   # 발행 후 slug는 URL이므로 불변
+      - draft/published 상태를 화면에서 구분할 수 있다
+
+functional_requirements:
+  - id: FR1
+    text: 어드민은 소유자 1인만 접근할 수 있고, 그 외에는 UI 자체가 노출되지 않는다
+  - id: FR2
+    text: 새 글 작성 시 카테고리를 6종(spring/kotlin/java/infra/algorithm/retro)에서 선택한다
+  - id: FR3
+    text: 선택한 카테고리에 따라 파일이 content/posts/{category}/ 아래에 생성된다
+  - id: FR4
+    text: 프론트매터 필수 필드는 폼으로 입력되며, 스키마 제약이 UI에 반영된다
+    detail: title 100자 / summary 300자 / tags 1~10개 / status는 draft 기본
+  - id: FR5
+    text: 본문은 마크다운 소스로 편집되며 코드블록이 원문 그대로 보존된다
+  - id: FR6
+    text: Callout 컴포넌트를 에디터에서 블록으로 삽입할 수 있다
+  - id: FR7
+    text: 저장은 main이 아닌 post/ 접두사 브랜치에 커밋된다
+  - id: FR8
+    text: 어드민 UI에는 post/ 접두사 브랜치만 노출되고 그 접두사로만 새 브랜치를 만들 수 있다
+  - id: FR9
+    text: 이미지를 업로드하면 정해진 경로에 저장되고 본문에서 참조 가능한 경로로 삽입된다
+  - id: FR10
+    text: 발행된 글의 slug(파일명)는 어드민에서 변경되지 않는다
+  - id: FR11
+    text: 어드민이 만든 파일은 로컬 npm run build(velite 스키마 검증)를 통과한다
+  - id: FR12
+    text: 어드민 앱의 배포·장애가 블로그 SSG 빌드와 배포에 영향을 주지 않는다
+
+acceptance_criteria:
+  - Dock 아이콘 클릭 → (세션 유효 시) 편집 가능 화면까지 추가 입력 0회
+  - 인증되지 않은 브라우저로 admin.chan99k.dev 접속 시 어드민 화면이 렌더되지 않는다
+  - 카테고리를 spring으로 고르고 저장하면 content/posts/spring/{slug}.mdx 가 생성된다
+  - 어드민에서 저장한 직후 main과 프로덕션에는 아무 변화가 없다
+  - 어드민이 만든 mdx로 npm run build 가 통과한다
+  - draft 상태로 저장한 글이 postbuild 누출 검사를 통과한다
+  - 어드민을 완전히 삭제해도 content/ 의 글은 IDE로 그대로 편집·발행 가능하다
+
+removed_from_product:
+  - item: 없음
+    reason: >
+      기존 IDE 저작 경로를 폐기하지 않는다. 어드민은 대체가 아니라 추가 표면이며,
+      이것이 벤더/도구 종속을 막는 안전장치다 (BRD C6)
+
+out_of_scope:
+  - AI 본문 대필
+  - 실시간 프리뷰의 프로덕션 픽셀 일치      # 구조 확인 수준까지만
+  - 젠노트 초안 → mdx 자동 승격 파이프라인   # 1차는 수동 복사
+  - 모바일에서의 글 완성·발행
+  - 다중 사용자·리뷰 코멘트
+  - 이미지 자동 리사이즈·최적화             # ADR-029 빌드타임 처리에 위임

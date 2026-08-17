@@ -1,0 +1,220 @@
+# 블로그 저작 환경 재설계 — TRD (Technical Requirements)
+# 출처: ADR-040
+# 어떤 기술 결정으로 PRD를 만족시키는가. 왜는 -brd.yaml, 무엇을은 -prd.yaml.
+
+document: TRD
+subject: admin.chan99k.dev — Astro + Keystatic on Cloudflare Workers, Access 봉인
+decided_at: 2026-08-15
+source_of_truth: ADR-040
+related_adrs:
+  ADR-028: Cloudflare exit strategy — 벤더 종속을 높이는 선택을 기각하는 기준
+  ADR-029: 이미지 최적화 빌드타임 처리 — 어드민은 원본 업로드까지만 책임
+  ADR-031: 블로그 SSG(output:export) — 깨지 않아야 할 제약
+  ADR-032: Terraform(인프라) + wrangler(코드배포) 분리 — 그대로 계승
+
+architecture_constraints:
+  - id: AC1
+    constraint: 블로그는 서버 런타임이 없다 (SSG)
+    implication: 저작 백엔드를 블로그에 얹을 수 없다. 별도 Worker/서브도메인에 격리한다
+  - id: AC2
+    constraint: 프론트매터 스키마의 SSOT는 velite.config.ts다
+    implication: 어드민 스키마는 정의가 아니라 파생이어야 한다. 손으로 옮겨 적으면 드리프트한다
+  - id: AC3
+    constraint: main push = 프로덕션 즉시 배포
+    implication: 어드민의 쓰기 경로는 구조적으로 main에 닿을 수 없어야 한다
+  - id: AC4
+    constraint: 이 저장소의 Cloudflare 인프라는 미프로비저닝 상태다
+    implication: >
+      bootstrap(state용 R2) → S3 자격증명 → backend.hcl → init → apply 체인이 선결이다.
+      이 작업이 프로젝트 인프라의 최초 가동을 겸한다
+  - id: AC5
+    constraint: 인프라=Terraform / 코드배포=wrangler / 시크릿=wrangler secret put
+    implication: 어드민도 이 경계를 그대로 따른다. 시크릿을 Terraform state에 넣지 않는다
+
+key_decisions:
+  - id: D1
+    decision: 어드민 앱을 블로그 저장소 안에 둔다 (workers/admin/)
+    detail: 별도 레포로 분리하지 않는다
+    rationale: >
+      스키마 상수를 import 하려면 같은 저장소여야 한다. 분리하는 순간 AC2가 깨지고
+      스키마 이중정의가 부활한다
+    tradeoff: 저장소가 커진다 — 수용한다
+  - id: D2
+    decision: 스키마 상수를 공용 모듈로 추출해 velite와 어드민이 함께 참조한다
+    detail: 카테고리 목록·상태값·길이 제한 등을 한 곳에 두고 양쪽이 읽는다
+    rationale: velite.config.ts를 어드민이 직접 import하면 역방향 결합이 생긴다
+  - id: D3
+    decision: 카테고리별로 collection을 나눈다 (와일드카드 경로를 쓰지 않는다)
+    detail: content/posts/{category}/ 각각을 별도 collection으로 정의한다
+    rationale: >
+      중첩 경로를 와일드카드로 잡으면 어드민 UI에 폴더 선택이 없어 slug를 "category/name"
+      형태로 손으로 입력해야 한다 (Keystatic 미해결 이슈 #1482).
+      collection을 나누면 사이드바에서 카테고리를 고르는 형태가 되어 회피된다
+    side_effect: 카테고리 추가 시 collection 정의도 함께 늘어난다 — D2 상수에서 생성한다
+  - id: D4
+    decision: 호스트 프레임워크는 Astro + Cloudflare 어댑터를 쓴다
+    detail: 어드민은 편집 UI 껍데기일 뿐 사이트를 렌더하지 않는다
+    rejected_alternative: >
+      Next.js + OpenNext — Cloudflare에서 Keystatic을 구동한 사례를 찾지 못했다.
+      블로그가 Next라는 이유로 어드민까지 Next로 맞출 이유가 없다
+  - id: D5
+    decision: 저장 방식은 GitHub 모드를 쓴다. 호스티드 클라우드 모드는 기각한다
+    rationale: >
+      클라우드 모드는 콘텐츠 경로에 제3자 서비스를 끼워 넣어 ADR-028 exit strategy와
+      충돌한다. 또한 서비스 상태·요금이 확인되지 않았다
+    fallback_condition: GitHub 모드가 끝내 성립하지 않으면 ADR로 재결정한다 (조용히 전환 금지)
+  - id: D6
+    decision: OAuth 결함이 재현되면 postinstall 패치로 우회하고 버전을 고정한다
+    detail: >
+      Cloudflare 환경에서 토큰 교환 시 redirect_uri 누락으로 인증이 실패하는 미해결 이슈가
+      보고돼 있다. 우회는 번들 패치이므로 의존성 버전을 정확히 핀 고정해야 한다
+    rationale: 패치가 대상 파일 구조에 의존하므로 버전이 올라가면 조용히 깨진다
+    guard: 패치 실패를 빌드 실패로 드러낸다 — 조용히 넘어가지 않게 한다
+  - id: D7
+    decision: 쓰기는 post/ 접두사 브랜치로만 나간다
+    detail: 어드민이 노출·생성하는 브랜치를 접두사로 제한한다
+    rationale: AC3 — main 직커밋 경로를 도구 차원에서 없앤다
+    publish_path: PR 머지 (사람의 명시적 행위)
+  - id: D8
+    decision: 접근 통제는 Cloudflare Access로 어드민 앞단에서 끝낸다
+    detail: 허용 정책은 소유자 이메일 1개
+    rationale: >
+      GitHub 앱 권한만으로는 어드민 UI 자체의 노출을 막지 못한다.
+      인증을 앱이 아니라 앞단에서 끝내면 어드민 코드에 인증 로직이 없다
+    preferred_form: Worker 자체에 정책을 붙이는 방식 (관련 도메인·프리뷰까지 일괄 보호)
+    fallback_form: 호스트명 단위 정책 — Terraform 프로바이더가 Worker 단위를 표현 못 하면
+  - id: D9
+    decision: OAuth 콜백은 Access 우회(bypass) 없이 통과시킨다
+    detail: >
+      콜백은 브라우저 리다이렉트이므로 이미 Access 세션 쿠키를 들고 돌아온다.
+      서버-서버 콜백이 아니다
+    verify: 스파이크에서 실측한다. 실제로 막히면 그때 별도 결정
+    rationale: bypass 정책은 로그를 남기지 않아 감사 불가 — 최후 수단으로 남긴다
+  - id: D10
+    decision: 어드민 Worker는 독립 배포 단위다
+    detail: 자체 의존성·빌드·배포를 가지며 블로그 빌드 파이프라인에 개입하지 않는다
+    rationale: FR12 — 어드민 장애가 블로그 배포를 막아선 안 된다
+  - id: D11
+    decision: 이미지는 원본을 저장소에 커밋하고 최적화는 빌드타임에 맡긴다
+    detail: 어드민은 업로드 경로와 참조 경로 규칙만 지킨다
+    rationale: ADR-029의 빌드타임 처리와 역할을 겹치지 않게 한다
+  - id: D12
+    decision: 인프라 구축 이전에 스파이크로 성립을 먼저 증명한다
+    detail: 임시 워커·임시 저장소에서 로그인과 커밋 1건 성공까지를 먼저 확인한다
+    rationale: >
+      최대 리스크(OAuth)가 되돌리기 싼 단계에 있고, 인프라 최초 가동은 되돌리기 비싸다.
+      순서를 뒤집으면 인프라를 다 세운 뒤 "로그인이 안 된다"를 만난다
+
+components:
+  new:
+    - name: 어드민 앱
+      location: 저장소 내 별도 워커 디렉터리
+      responsibility: 편집 UI 호스팅 + 저장소 쓰기. 그 외 로직 없음
+    - name: 어드민 스키마 정의
+      responsibility: 공용 상수로부터 collection·필드·컴포넌트를 구성
+    - name: 공용 콘텐츠 스키마 상수 모듈
+      responsibility: 카테고리·상태값·길이 제한의 단일 출처. velite와 어드민이 함께 읽는다
+    - name: 어드민 인프라 정의 (Terraform)
+      responsibility: 커스텀 도메인 + Access 애플리케이션/정책
+    - name: 어드민 배포 설정 템플릿
+      responsibility: 기존 wrangler.deploy.toml 생성 패턴을 어드민용으로 확장
+  modified:
+    - name: velite 설정
+      change: 카테고리 등 상수를 공용 모듈에서 import 하도록 변경 (값 변화 없음)
+    - name: Terraform 변수 정의
+      change: 어드민 워커명·호스트명·소유자 이메일 추가
+    - name: gitignore
+      change: 어드민 빌드 산출물, 생성되는 배포 설정, 백엔드 자격증명 파일
+  unchanged:
+    - name: 블로그 Next.js 앱
+      note: 어드민 도입으로 블로그 코드는 바뀌지 않는다 (스키마 상수 추출 제외)
+    - name: draft 가드 3종
+      note: content.ts 필터 · 상세 라우트 가드 · postbuild 누출 검사 — 그대로 안전망으로 작동
+
+repository_layout:
+  content_files: content/posts/{category}/{slug}.mdx     # 변경 없음
+  images: public/images/posts/{slug}/                    # 규칙만 있고 실사용 0건 — 이번에 실체화
+  admin_app: 저장소 내 워커 디렉터리 (독립 의존성)
+  branches:
+    work: post/{slug}
+    production: main
+    rule: 어드민은 main에 커밋하지 않는다
+
+security_requirements:
+  - 어드민은 Access 인증을 통과한 요청만 도달한다
+  - GitHub 앱 자격증명·서명 시크릿은 배포 시크릿으로만 주입한다 (코드·커밋·Terraform state 금지)
+  - Terraform 백엔드 자격증명 파일과 변수 파일은 커밋하지 않는다
+  - 어드민에 부여하는 저장소 권한은 콘텐츠 쓰기에 필요한 최소 범위로 한정한다
+  - 신원 확인이 필요해지면 Access가 실어 보내는 신원 정보를 검증해 쓴다 (공개키 하드코딩 금지)
+
+test_strategy:
+  # frontend-testing.md 계승 — CI가 없으므로 검증은 전부 로컬 책임
+  must_cover:
+    - 어드민이 생성한 mdx가 velite 스키마 검증(npm run build)을 통과한다
+    - draft 상태로 생성한 글이 postbuild 누출 검사를 통과한다
+    - 카테고리 선택 → 파일 경로 매핑이 6종 각각에서 올바르다
+    - 공용 스키마 상수를 바꾸면 velite와 어드민 양쪽에 함께 반영된다
+  manual_verification:
+    # 자동화 대비 비용이 커서 수동으로 남기는 항목 — 생략이 아니라 명시적 선택
+    - 미인증 브라우저에서 어드민이 렌더되지 않는다
+    - 로그인 → 저장 → post/ 브랜치에 커밋이 생긴다
+    - 저장 직후 main과 프로덕션에 변화가 없다
+  forbidden:
+    - 테스트 픽스처에 시크릿 실값
+    - 어드민 테스트에서 실제 저장소에 커밋 발생
+
+provisioning_prerequisites:
+  # 코드가 끝나도 이게 안 되면 동작하지 않는다
+  - Terraform state 백엔드 최초 구성 (bootstrap → 자격증명 → backend.hcl → init)
+  - terraform apply — 기존 interview 리소스도 이때 함께 실체화된다
+  - Zero Trust 조직(team domain) 최초 설정 + 로그인 수단 활성화
+  - GitHub 앱 생성 및 콜백 URL 등록, 대상 저장소 권한 부여
+  - 어드민 워커 시크릿 주입 (wrangler secret put)
+  - admin 호스트명에 기존 DNS 레코드가 없는지 확인
+
+phases:
+  - id: P0
+    name: 스파이크 — 성립 증명
+    scope: 임시 워커 + 임시 저장소에서 로그인 → 커밋 1건 성공
+    gate: 실패 시 D6 패치 적용 → 재시도 → 그래도 실패하면 ADR 재결정
+    infra_cost: 없음 (되돌리기 쉬움)
+  - id: P1
+    name: 인프라 최초 가동
+    scope: state 백엔드 구성 → apply
+    note: 어드민과 무관하게 어차피 갚아야 할 부채
+  - id: P2
+    name: 어드민 구축
+    scope: 앱 작성 → 스키마 정의 → 도메인·Access → 시크릿 → 배포
+  - id: P3
+    name: 워크플로 확정
+    scope: 브랜치 접두사 · 이미지 경로 실체화 · Dock 등록 · 문서 갱신
+
+open_technical_items:
+  - Terraform 프로바이더가 Worker 단위 Access 정책을 표현할 수 있는지 (D8 fallback 판단)
+  - 이미지 파일명 정규화 규칙 (한글 제목에서 파생되는 경우)
+  - 젠노트 초안 → mdx 승격의 자동화 여부와 그 도구 (스크립트 / 스킬)
+  - 어드민 프리뷰의 충실도 한계를 어디까지 허용할지 (코드 하이라이트·Callout 스타일)
+  - .claude/rules/prd.yaml 구현 현황 갱신 시점
+
+risks:
+  - id: R1
+    risk: Keystatic GitHub 모드의 OAuth가 Cloudflare에서 성립하지 않는다
+    severity: HIGH
+    evidence: 미해결 이슈 존재, 메인테이너 응답 없음
+    mitigation: P0 스파이크로 선행 검증 (D12), 실패 시 패치 (D6), 그래도 실패 시 ADR 재결정
+  - id: R2
+    risk: 인프라 최초 가동에서 예상치 못한 선결 조건이 나온다
+    severity: HIGH
+    mitigation: P0와 분리해 순서를 고정. P1 실패가 P0 결과를 무효화하지 않게 한다
+  - id: R3
+    risk: 번들 패치가 의존성 업데이트로 조용히 깨진다
+    severity: MEDIUM
+    mitigation: 버전 핀 고정 + 패치 실패를 빌드 실패로 노출 (D6 guard)
+  - id: R4
+    risk: 스키마 상수 추출이 velite 동작을 바꾼다
+    severity: LOW
+    mitigation: 값 변화 없는 순수 이동임을 빌드와 기존 단위 테스트로 확인
+  - id: R5
+    risk: 어드민이 구축 후 실제로 쓰이지 않는다
+    severity: MEDIUM
+    mitigation: BRD open question — 사용 여부 판단 기준을 먼저 정하고, 미사용 시 로컬안으로 회귀
