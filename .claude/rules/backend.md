@@ -42,8 +42,10 @@ interfaces/http/ Hono 라우트 = 얇은 어댑터. 로직 없음
   `toModelMessages`가 `role === "user"`만 `<answer>`로 감싸므로, 그 밖은 방어 밖이다
 - 시크릿(API 키, 서명 시드)은 Workers secret/환경변수로만 — 코드·커밋·테스트 픽스처 금지.
   `TOKEN_SIGNING_SECRET` 회전은 발급된 초대 링크를 전멸시킨다. 회수는 KV `revoked`로
-- KV를 다루는 스크립트는 `-c wrangler.deploy.toml --remote`를 붙인다. 기본 설정은
-  placeholder ID라 로컬 시뮬레이터에 쓰고 성공한 것처럼 보인다
+- KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
+  엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
+  kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
+  yargs가 뒤 인자를 삼켜 실패한다. wrangler를 v4로 올릴 때 이 항목을 다시 본다
 
 ## 참고 문서 주의
 

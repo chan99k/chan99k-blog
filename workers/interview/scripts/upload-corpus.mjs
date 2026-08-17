@@ -15,9 +15,11 @@ const POSTS = JSON.parse(readFileSync(join(REPO_ROOT, ".velite", "posts.json"), 
 const SOUL = join(REPO_ROOT, "SOUL.md");
 const tmp = mkdtempSync(join(tmpdir(), "corpus-"));
 
-// 기본 설정(wrangler.toml)의 KV ID는 placeholder라 로컬 시뮬레이터를 가리킨다.
-// TF가 생성한 wrangler.deploy.toml을 명시하고 --remote를 붙이지 않으면, 업로드가
-// 성공한 것처럼 보이면서 프로덕션 코퍼스는 비어 있는 상태가 된다.
+// 기본 설정(wrangler.toml)의 KV ID는 placeholder다. TF가 생성한 wrangler.deploy.toml을
+// 명시하지 않으면 업로드가 성공한 것처럼 보이면서 프로덕션 코퍼스는 비어 있게 된다.
+//
+// NOTE: wrangler 3에서 kv 명령의 기본 대상은 원격이고 `--local`이 옵트인이다.
+// `--remote`는 v4에서 생긴 플래그라 여기 붙이면 yargs가 뒤 인자를 삼켜 실패한다.
 const CONFIG = "wrangler.deploy.toml";
 
 function kvPut(key, filePath) {
@@ -25,7 +27,7 @@ function kvPut(key, filePath) {
     "npx",
     [
       "wrangler", "kv", "key", "put",
-      "-c", CONFIG, "--binding", "CORPUS", "--remote",
+      "-c", CONFIG, "--binding", "CORPUS",
       key, "--path", filePath,
     ],
     { stdio: "inherit", cwd: join(import.meta.dirname, "..") },

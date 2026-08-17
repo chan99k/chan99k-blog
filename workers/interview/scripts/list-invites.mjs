@@ -15,12 +15,15 @@
 import { execFileSync } from "node:child_process";
 
 const CWD = new URL("..", import.meta.url).pathname;
+// wrangler 3의 kv 명령은 원격이 기본이고 `--local`이 옵트인이다(`--remote`는 v4 플래그).
+// 원격일 때는 TF가 생성한 wrangler.deploy.toml을 명시해야 한다 — 기본 wrangler.toml의
+// KV ID는 placeholder여서, 붙이지 않으면 엉뚱한 네임스페이스를 조회하고 빈 결과를 낸다.
 const remote = process.argv.includes("--remote");
-const scope = remote ? "--remote" : "--local";
+const scope = remote ? ["-c", "wrangler.deploy.toml"] : ["--local"];
 
 function kv(args) {
   // 배너·경고는 stderr로 나가므로 stdout은 순수 데이터다.
-  return execFileSync("npx", ["wrangler", "kv", ...args, scope], {
+  return execFileSync("npx", ["wrangler", "kv", ...args, ...scope], {
     cwd: CWD,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],

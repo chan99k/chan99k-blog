@@ -75,7 +75,7 @@ state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언�
    (ANTHROPIC_API_KEY 반복). **배포 이후**에 한다 — 워커가 없는 상태로 secret put을 하면
    워커를 새로 만들지 묻는 프롬프트가 뜬다. 시크릿은 재배포 없이 즉시 반영된다
 9. CORPUS 업로드: `node scripts/upload-corpus.mjs`
-   확인: `npx wrangler kv key list -c wrangler.deploy.toml --binding CORPUS --remote`
+   확인: `npx wrangler kv key list -c wrangler.deploy.toml --binding CORPUS`
 10. **도메인 전환** — 여기서부터 라이브가 바뀐다. Cloudflare 대시보드에서 Pages의
     `blog.chan99k.dev` custom domain을 해제한다(호스트네임을 Pages와 Workers가 동시에
     가질 수 없다). Pages 프로젝트 자체는 남긴다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
@@ -119,7 +119,8 @@ POST /api/interview/sessions (쿠키 없음)     → 401
 
 - 시크릿은 TF 미관리(v5에서 secret 리소스 삭제) — wrangler secret put 전담
 - wrangler.toml(커밋)=테스트/로컬dev, wrangler.deploy.toml(TF생성)=배포.
-  KV를 다루는 스크립트는 반드시 `-c wrangler.deploy.toml --remote`를 붙인다
+  KV를 다루는 스크립트는 반드시 `-c wrangler.deploy.toml`을 붙인다
+  (wrangler 3의 kv 명령은 원격이 기본 — `--remote`는 v4 플래그라 붙이면 실패한다)
 - `TOKEN_SIGNING_SECRET` 로테이션 = 발급된 초대 링크 전멸. 회수는 KV 레코드의
   `revoked` 플래그로 하고 시크릿을 돌리지 않는다
 - 후속(R4): Vectorize 인덱스는 임베딩 차원 확정 후 vectorize.tf로 추가

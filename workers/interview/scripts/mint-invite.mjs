@@ -82,5 +82,5 @@ console.log(`\n이력서에 넣을 링크:`);
 console.log(`  https://blog.chan99k.dev/?invite=${token}`);
 console.log(`\nKV 레코드 등록 명령:`);
 console.log(
-  `  npx wrangler kv key put --binding KEYS '${key}' '${JSON.stringify(record)}' --remote\n`,
+  `  npx wrangler kv key put -c wrangler.deploy.toml --binding KEYS '${key}' '${JSON.stringify(record)}'\n`,
 );
