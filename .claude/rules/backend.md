@@ -61,6 +61,10 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   (`interview-token-signing-secret`)에 함께 저장한다 — 절차는 `infra/terraform/README.md` 8번.
   비대칭키로 바꾸면 이 사본이 필요 없어진다(개인키만 로컬, 공개키만 워커). 발급 경로를
   `/admin` 백오피스로 옮길 때 재검토한다
+- **초대 회수는 KV에서 레코드를 읽어 그 위에 `revoked: true`를 얹는다.** 발급 시점
+  JSON에 얹어 덮어쓰면 워커가 그사이 기록한 `firstSeenAt`/`lastSeenAt`이 날아간다
+  (2026-08-17 셀프테스트 초대에서 실제로 유실). 회수는 `kv key get` → 편집 → `kv key put`
+  순서다. 회사 초대에서 이러면 방문 추적을 잃는다
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
