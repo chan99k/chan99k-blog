@@ -7,7 +7,7 @@
 - `src/**` → `frontend.md` (+ 테스트/검증 시 `frontend-testing.md`)
 - `content/**` → `content.md` (작성 상세는 `WRITING.md`)
 - git 커밋/push → `git.md`
-- Phase 2 백엔드(Workers/AI 면접) 착수 시 → `backend.md`, `backend-testing.md`
+- `workers/**` (면접 워커 — 2026-08-17 배포 완료, 운영 중) → `backend.md`, `backend-testing.md`
 
 ## 필수 참조
 
@@ -23,4 +23,11 @@ npm run build    # velite build && next build — 커밋 전 필수 통과
 npx eslint .     # lint
 ```
 
-주의: `git push` = Cloudflare Pages 프로덕션 즉시 배포.
+주의: `git push`는 배포가 아니다 (2026-08-17 전환, ADR-034). 라이브 반영은 명시적으로 친다:
+
+```bash
+npm run build
+cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml
+```
+
+배포는 워킹트리를 그대로 내보내므로 **배포 전 `git status`를 확인**한다. 상세는 `git.md`.
