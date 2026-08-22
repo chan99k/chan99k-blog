@@ -4,7 +4,7 @@
 
 ## 현재 상태 (2026-07-10)
 
-Vitest 도입됨 (단위 테스트 17건 — `content.ts` draft 필터링, `metadata.ts` 메타 생성).
+Vitest 도입됨 (대상: `content.ts` draft 필터링, `metadata.ts` 메타 생성). 건수는 `npm test` 결과를 본다.
 main 직커밋 + push 즉시 프로덕션 배포 구조이므로 **빌드+테스트 통과가 안전망**이다.
 CI가 없어 검증은 전부 로컬 책임이다.
 

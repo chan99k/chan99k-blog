@@ -1,6 +1,6 @@
 # Backend 테스트 규칙 — 면접 Worker
 
-> 2026-08-15 갱신. 현재 108건 / 16파일이 돌고 있다 (`cd workers/interview && npx vitest run`).
+> 실행: `cd workers/interview && npx vitest run`. 건수는 여기 적지 않는다 — 실행 결과가 SSOT다.
 
 ## 프레임워크
 

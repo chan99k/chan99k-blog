@@ -76,7 +76,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
     - name: Giscus 댓글
       status: done  # 선행 구현됨
     - name: AI 모의면접 MVP (정형 질문 풀 + 전체 블로그 컨텍스트 주입, RAG 없이)
-      status: deployed  # 2026-08-17 라이브. 코드·테스트 108건, 프로비저닝·도메인 전환 완료
+      status: deployed  # 2026-08-17 라이브. 프로비저닝·도메인 전환 완료
       adr: [ADR-034 배포구조, ADR-035 계층경계, ADR-036 접근모델, ADR-037 질문 SSOT]
       done:
         - 루트(`/`)가 면접 진입 화면 — 랜덤 질문 + 답변 입력 → 같은 페이지에서 채팅 전환
