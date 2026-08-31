@@ -31,7 +31,9 @@ async function post(invite: unknown) {
 describe("POST /api/invite/verify", () => {
   beforeEach(async () => {
     await seed("invite:ok");
-    await env.COUNTERS.delete("total:invite:ok");
+    // 집계는 턴마다 고유 키다. 키 하나를 지우는 것으로는 초기화되지 않는다
+    const { keys } = await env.COUNTERS.list({ prefix: "turn:invite:ok:" });
+    await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
   });
 
   it("유효한 초대를 받아들이고 httpOnly 쿠키를 심는다", async () => {

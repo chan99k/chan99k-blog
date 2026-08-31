@@ -11,6 +11,10 @@ export function isBudgetExhausted(spentKrw: number): boolean {
   return spentKrw >= MONTHLY_BUDGET_KRW;
 }
 
-export function accrueTurn(spentKrw: number): number {
-  return spentKrw + COST_PER_TURN_KRW;
+/**
+ * 턴 수를 금액으로 환산한다. 저장소는 턴을 세기만 하고, 거기에 값을 매기는 것은
+ * 도메인의 일이다 — 단가가 바뀌면 어댑터가 아니라 여기만 고친다.
+ */
+export function costOfTurns(turns: number): number {
+  return turns * COST_PER_TURN_KRW;
 }

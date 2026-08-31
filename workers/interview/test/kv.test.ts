@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import type { OwnerKeyRecord } from "../src/domain/access/KeyRecord";
 import type { Session } from "../src/domain/interview/Session";
-import { counterName, ttlUntil } from "../src/infrastructure/kv/counters";
+import { tallyPrefix, ttlUntil } from "../src/infrastructure/kv/counters";
 import { kvKeyStore } from "../src/infrastructure/kv/KvKeyStore";
 import { kvSessionStore } from "../src/infrastructure/kv/KvSessionStore";
 import { kvUsageCounter } from "../src/infrastructure/kv/KvUsageCounter";
@@ -44,8 +44,8 @@ describe("kv adapters", () => {
     expect((await store.find("s1"))?.turnCount).toBe(0);
   });
 
-  it("counterName은 총량 카운터 하나만 쓴다", () => {
-    expect(counterName("invite:a")).toBe("total:invite:a");
+  it("tallyPrefix는 키별 턴이 모이는 접두사다", () => {
+    expect(tallyPrefix("invite:a")).toBe("turn:invite:a:");
   });
 
   it("ttlUntil은 만료보다 하루 더 붙잡는다 (집계가 먼저 증발해 잔여가 되살아나는 것 방지)", () => {
@@ -62,5 +62,29 @@ describe("kv adapters", () => {
     expect(await usage.read("invite:usage-1")).toEqual({ total: 0 });
     await usage.consume("invite:usage-1", new Date(Date.now() + 86400_000));
     expect(await usage.read("invite:usage-1")).toEqual({ total: 1 });
+  });
+
+  /**
+   * 회귀 방지 — 2026-08-31 실측에서 병렬 20턴이 카운터 1로 기록됐다.
+   * 값을 read → +1 → put 하면 동시 요청이 같은 낡은 값을 덮어써 증가가 사라진다.
+   * 이 테스트가 깨지면 비용 상한(ADR-024)이 다시 새는 것이다.
+   */
+  it("동시에 소비해도 턴이 유실되지 않는다 (lost update 방지)", async () => {
+    const usage = kvUsageCounter(env.COUNTERS);
+    const retainUntil = new Date(Date.now() + 86400_000);
+    await Promise.all(
+      Array.from({ length: 20 }, () => usage.consume("invite:usage-race", retainUntil)),
+    );
+    expect(await usage.read("invite:usage-race")).toEqual({ total: 20 });
+  });
+
+  it("다른 키의 턴을 함께 세지 않는다 (접두사 격리)", async () => {
+    const usage = kvUsageCounter(env.COUNTERS);
+    const retainUntil = new Date(Date.now() + 86400_000);
+    await usage.consume("invite:iso-a", retainUntil);
+    await usage.consume("invite:iso-b", retainUntil);
+    await usage.consume("invite:iso-b", retainUntil);
+    expect(await usage.read("invite:iso-a")).toEqual({ total: 1 });
+    expect(await usage.read("invite:iso-b")).toEqual({ total: 2 });
   });
 });

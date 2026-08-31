@@ -1,7 +1,8 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { sign } from "../src/infrastructure/crypto/token";
-import { budgetName } from "../src/infrastructure/kv/KvBudgetLedger";
+import { COST_PER_TURN_KRW, MONTHLY_BUDGET_KRW } from "../src/domain/budget/BudgetPolicy";
+import { budgetPrefix } from "../src/infrastructure/kv/KvBudgetLedger";
 
 let cookie: string;
 
@@ -33,8 +34,9 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-  // 예산 카운터 정리(L4 테스트 격리)
-  await env.COUNTERS.delete(budgetName(new Date()));
+  // 예산 집계 정리(L4 테스트 격리). 턴마다 고유 키라 접두사째 지운다
+  const { keys } = await env.COUNTERS.list({ prefix: budgetPrefix(new Date()) });
+  await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
 });
 
 async function createSession(): Promise<string> {
@@ -138,7 +140,13 @@ describe("interview routes", () => {
   });
 
   it("계층4: 월 전역 예산 도달 시 503 BUDGET_EXCEEDED", async () => {
-    await env.COUNTERS.put(budgetName(new Date()), "15000");
+    // 상한만큼 턴을 미리 쌓는다 — 집계가 값이 아니라 키 개수이므로 개수로 채운다
+    const prefix = budgetPrefix(new Date());
+    await Promise.all(
+      Array.from({ length: MONTHLY_BUDGET_KRW / COST_PER_TURN_KRW }, (_, i) =>
+        env.COUNTERS.put(`${prefix}seed-${i}`, "1"),
+      ),
+    );
     const id = await createSession();
     const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
       method: "POST",

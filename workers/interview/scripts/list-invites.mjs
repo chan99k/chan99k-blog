@@ -36,7 +36,6 @@ const listKeys = (binding, prefix) =>
 const getJson = (binding, key) =>
   JSON.parse(kv(["key", "get", key, "--binding", binding, "--text"]));
 
-const getText = (binding, key) => kv(["key", "get", key, "--binding", binding, "--text"]).trim();
 
 /**
  * 판정 순서는 domain/access/UsagePolicy.ts의 decideUsage와 같다 (회수 → 만료 → 활성).
@@ -68,7 +67,19 @@ const width = (s) => [...s].reduce((w, ch) => w + (ch.codePointAt(0) > 0x2e80 ? 
 const pad = (s, n) => s + " ".repeat(Math.max(0, n - width(s)));
 
 const now = new Date();
-const counterKeys = new Set(listKeys("COUNTERS", "total:invite:"));
+
+/**
+ * 사용턴 집계. 워커는 턴마다 `turn:<초대키>:<uuid>` 키를 하나씩 쌓는다
+ * (SSOT는 src/infrastructure/kv/counters.ts). 값을 1씩 올리면 KV의 낡은 읽기 때문에
+ * 동시 요청이 서로를 덮어써 집계가 사라지기 때문이다 — 2026-08-31 실측에서
+ * 병렬 20턴이 1로 기록됐다. 여기서도 값을 읽지 말고 키를 세야 한다.
+ */
+const turnCounts = new Map();
+for (const name of listKeys("COUNTERS", "turn:invite:")) {
+  // turn:invite:<uuid>:<uuid> → invite:<uuid>
+  const inviteKey = name.slice("turn:".length).split(":").slice(0, 2).join(":");
+  turnCounts.set(inviteKey, (turnCounts.get(inviteKey) ?? 0) + 1);
+}
 
 const rows = listKeys("KEYS", "invite:")
   .map((key) => {
@@ -76,8 +87,7 @@ const rows = listKeys("KEYS", "invite:")
     // owner 레코드는 prefix로 이미 걸러지지만, 잘못 들어온 것까지 표에 태우지 않는다.
     if (record.role !== "reviewer") return null;
 
-    const counterKey = `total:${key}`;
-    const counter = counterKeys.has(counterKey) ? Number(getText("COUNTERS", counterKey)) : null;
+    const counter = turnCounts.has(key) ? turnCounts.get(key) : null;
     const status = statusOf(record, now);
 
     return {
