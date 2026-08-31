@@ -63,15 +63,52 @@ export async function createSession(questionId?: string): Promise<StartedSession
   return res.json();
 }
 
-export async function sendMessage(sessionId: string, content: string): Promise<Response> {
-  const res = await fetch(`/api/interview/sessions/${sessionId}/messages`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ content }),
-  });
-  if (!res.ok) return throwFromResponse(res);
-  return res;
+/**
+ * 상류 실패 시 재시도 횟수. 최초 1회 + 8회 = 9회.
+ *
+ * 왜 재시도가 브라우저에 있는가: 실패의 원인은 요청이 Anthropic이 지원하지 않는 지역
+ * (HKG)을 거쳐 나가는 것이고, 경유지는 워커 호출 단위로 정해진다. 워커 안에서 다시
+ * 부르면 같은 곳으로 나가므로(2026-08-31 실측 27/27) 소용이 없다. 새 HTTP 요청만이
+ * 경유지를 다시 뽑는다.
+ *
+ * 실패한 턴은 서버가 환불하므로(rate-limit 미들웨어) 재시도가 한도를 갉아먹지 않는다.
+ * 그 환불이 사라지면 이 재시도는 리뷰어의 턴을 9배로 태우는 코드가 된다 — 둘은 한 쌍이다.
+ */
+const UPSTREAM_RETRIES = 8;
+const RETRY_DELAY_MS = 400;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 경유지를 다시 뽑으면 풀릴 수 있는 실패인가. 그 외에는 다시 보내도 같은 답이 온다. */
+const isTransientUpstream = (e: unknown) =>
+  e instanceof ApiError && e.code === "CLAUDE_API_ERROR";
+
+export interface SendOptions {
+  /** 재시도에 들어갈 때마다 불린다. 화면이 멈춘 것처럼 보이지 않게 하는 용도 */
+  onRetry?: (attempt: number, total: number) => void;
+}
+
+export async function sendMessage(
+  sessionId: string,
+  content: string,
+  options: SendOptions = {},
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await fetch(`/api/interview/sessions/${sessionId}/messages`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      if (!res.ok) return throwFromResponse(res);
+      return res;
+    } catch (e) {
+      if (attempt >= UPSTREAM_RETRIES || !isTransientUpstream(e)) throw e;
+      options.onRetry?.(attempt + 1, UPSTREAM_RETRIES);
+      await sleep(RETRY_DELAY_MS);
+    }
+  }
 }
 
 /**

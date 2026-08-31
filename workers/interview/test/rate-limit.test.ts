@@ -9,7 +9,7 @@ import { AppError } from "../src/errors";
 const FUTURE = new Date(Date.now() + 21 * 86400_000).toISOString();
 const PAST = new Date(Date.now() - 1000).toISOString();
 
-function appWithLimit(key: string) {
+function appWithLimit(key: string, handler?: () => never) {
   const app = new Hono<AppEnv>();
   // 실앱에서는 createApp이 심어주는 것들. 미들웨어 단독 테스트라 여기서 직접 넣는다.
   app.use("/turn", async (c, next) => {
@@ -18,7 +18,7 @@ function appWithLimit(key: string) {
     await next();
   });
   app.use("/turn", rateLimitMiddleware);
-  app.get("/turn", (c) => c.json({ ok: true }));
+  app.get("/turn", (c) => (handler ? handler() : c.json({ ok: true })));
   app.onError((e, c) =>
     e instanceof AppError ? c.json({ error: e.code, message: e.message }, e.status as never) : c.json({ error: "X" }, 500),
   );
@@ -48,7 +48,11 @@ describe("rateLimitMiddleware", () => {
       JSON.stringify({ role: "owner", key: "owner:me", tier: "sonnet" }),
     );
     await seedReviewer("invite:limited");
-    await env.COUNTERS.delete("total:invite:limited");
+    // 집계는 턴마다 고유 키다. 키 하나를 지우는 것으로는 초기화되지 않는다
+    for (const prefix of ["turn:invite:limited:", "turn:invite:bystander:", "turn:owner:me:"]) {
+      const { keys } = await env.COUNTERS.list({ prefix });
+      await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
+    }
   });
 
   it("reviewer는 총량까지 허용하고 그 다음을 막는다 (경계값)", async () => {
@@ -90,5 +94,57 @@ describe("rateLimitMiddleware", () => {
   it("키 레코드가 없으면 401", async () => {
     const res = await appWithLimit("ghost").request("/turn", {}, env);
     expect(res.status).toBe(401);
+  });
+  /**
+   * 상류가 지원하지 않는 지역으로 나가 403으로 잘리면 모델은 토큰을 만든 적이 없다.
+   * 그때 턴을 그대로 차감하면 리뷰어가 답을 못 받고 한도만 잃는다 — 2026-08-31 실사고.
+   */
+  it("모델 호출이 실패하면 소비한 턴을 되돌린다", async () => {
+    const boom = () => {
+      throw new AppError("CLAUDE_API_ERROR", 502, "상류 오류");
+    };
+    const app = appWithLimit("invite:limited", boom as () => never);
+
+    expect((await app.request("/turn", {}, env)).status).toBe(502);
+    expect((await app.request("/turn", {}, env)).status).toBe(502);
+    expect((await app.request("/turn", {}, env)).status).toBe(502);
+
+    // 총량은 2인데 세 번 실패했다. 환불이 없으면 여기서 이미 429여야 한다.
+    const usage = containerFor(env).usage;
+    expect(await usage.read("invite:limited")).toEqual({ total: 0 });
+    expect((await appWithLimit("invite:limited").request("/turn", {}, env)).status).toBe(200);
+  });
+
+  it("성공한 턴은 환불하지 않는다", async () => {
+    const app = appWithLimit("invite:limited");
+    expect((await app.request("/turn", {}, env)).status).toBe(200);
+    expect(await containerFor(env).usage.read("invite:limited")).toEqual({ total: 1 });
+  });
+
+  /**
+   * 환불이 "접두사에서 아무거나 하나"였다면 남의 턴을 지운다. 영수증으로 지목하는지
+   * 확인한다 — 지워지는 건 실패한 그 턴 하나뿐이다.
+   */
+  it("환불은 다른 키의 집계를 건드리지 않는다", async () => {
+    await seedReviewer("invite:bystander", { totalLimit: 5 });
+    const usage = containerFor(env).usage;
+    await usage.consume("invite:bystander", new Date(FUTURE));
+
+    const boom = () => {
+      throw new AppError("CLAUDE_API_ERROR", 502, "상류 오류");
+    };
+    await appWithLimit("invite:limited", boom as () => never).request("/turn", {}, env);
+
+    expect(await usage.read("invite:bystander")).toEqual({ total: 1 });
+  });
+
+  it("owner는 환불할 것도 없다 (계량하지 않으므로)", async () => {
+    const boom = () => {
+      throw new AppError("CLAUDE_API_ERROR", 502, "상류 오류");
+    };
+    const res = await appWithLimit("owner:me", boom as () => never).request("/turn", {}, env);
+    expect(res.status).toBe(502);
+    const { keys } = await env.COUNTERS.list({ prefix: "turn:owner:me:" });
+    expect(keys).toHaveLength(0);
   });
 });

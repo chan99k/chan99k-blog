@@ -15,6 +15,8 @@ export function budgetPrefix(now: Date): string {
 export function kvBudgetLedger(counters: KVNamespace): BudgetLedger {
   return {
     spent: async (now) => costOfTurns(await countTally(counters, budgetPrefix(now))),
-    accrue: (now) => addTally(counters, budgetPrefix(now), BUDGET_TTL_SEC),
+    // 예산은 환불하지 않으므로 영수증을 버린다. 누적은 onComplete에서만 불리고,
+    // 그 시점이면 모델이 이미 토큰을 만든 뒤라 되돌릴 지출이 없다.
+    accrue: async (now) => void (await addTally(counters, budgetPrefix(now), BUDGET_TTL_SEC)),
   };
 }

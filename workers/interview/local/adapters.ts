@@ -43,10 +43,19 @@ export function memorySessionStore(): SessionStore {
 
 /** owner는 계량하지 않으므로 실제로 불리지 않는다. 계약을 만족시키기 위한 최소 구현이다 */
 export function memoryUsageCounter(): UsageCounter {
-  const counts = new Map<string, number>();
+  // 워커와 같은 형태를 쓴다 — 영수증 하나가 턴 하나다. 개수를 세면 환불이 그냥 삭제다.
+  const tallies = new Set<string>();
+  const prefix = (key: string) => `turn:${key}:`;
   return {
-    read: async (key) => ({ total: counts.get(key) ?? 0 }),
-    consume: async (key) => void counts.set(key, (counts.get(key) ?? 0) + 1),
+    read: async (key) => ({
+      total: [...tallies].filter((name) => name.startsWith(prefix(key))).length,
+    }),
+    consume: async (key) => {
+      const receipt = `${prefix(key)}${crypto.randomUUID()}`;
+      tallies.add(receipt);
+      return receipt;
+    },
+    release: async (receipt) => void tallies.delete(receipt),
   };
 }
 

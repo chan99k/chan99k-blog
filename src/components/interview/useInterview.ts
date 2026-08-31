@@ -44,8 +44,16 @@ export function useInterview(): UseInterview {
     ]);
     let res: Response;
     try {
-      res = await sendMessage(id, answer);
+      res = await sendMessage(id, answer, {
+        // 1회 실패는 조용히 넘긴다 — 대부분 여기서 풀리고, 매번 안내를 띄우면
+        // 정상 동작까지 불안해 보인다. 그 뒤로는 멈춘 화면처럼 보이지 않게 알린다.
+        onRetry: (attempt) => {
+          if (attempt >= 2) setNotice("응답을 기다리는 중입니다. 잠시만요.");
+        },
+      });
+      setNotice(null);
     } catch (e) {
+      setNotice(null);
       // 스트리밍 전에 막힌 경우(토큰 상한·예산·한도) 비어 있는 답변 말풍선을
       // 남기면 화면이 고장 난 것처럼 보인다. 낙관적으로 넣은 것을 되돌린다.
       setMessages((prev) => prev.slice(0, -1));

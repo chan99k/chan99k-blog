@@ -50,13 +50,26 @@ export async function countTally(counters: KVNamespace, prefix: string): Promise
 }
 
 /**
- * 턴 하나를 기록한다. 값이 아니라 키의 존재가 곧 집계이므로 본문은 자리표시자다.
- * 키가 매번 다르기 때문에 동시 호출이 서로를 덮어쓰지 않는다.
+ * 턴 하나를 기록하고 그 키를 돌려준다. 값이 아니라 키의 존재가 곧 집계이므로 본문은
+ * 자리표시자다. 키가 매번 다르기 때문에 동시 호출이 서로를 덮어쓰지 않는다.
+ *
+ * 키를 반환하는 이유는 환불 때문이다. 되돌릴 때 접두사에서 하나를 골라 지우면
+ * list가 아직 새 키를 못 봐서 남의 턴을 지우거나 아무것도 못 지운다.
  */
 export async function addTally(
   counters: KVNamespace,
   prefix: string,
   ttlSec: number,
-): Promise<void> {
-  await counters.put(`${prefix}${crypto.randomUUID()}`, "1", { expirationTtl: ttlSec });
+): Promise<string> {
+  const name = `${prefix}${crypto.randomUUID()}`;
+  await counters.put(name, "1", { expirationTtl: ttlSec });
+  return name;
+}
+
+/**
+ * 기록한 턴 하나를 지운다. 없는 키를 지우는 것도 성공으로 친다 —
+ * TTL로 이미 사라졌거나 중복 환불이 와도 집계는 어차피 올바른 상태다.
+ */
+export async function removeTally(counters: KVNamespace, name: string): Promise<void> {
+  await counters.delete(name);
 }

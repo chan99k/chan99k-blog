@@ -17,13 +17,25 @@ export interface SessionStore {
   save(session: Session): Promise<void>;
 }
 
+/**
+ * 소비 한 건을 가리키는 영수증. 환불할 때 "아무거나 하나"가 아니라 "방금 그것"을
+ * 지목하기 위해 존재한다. 접두사 조회로 되찾으려 하면 KV list의 지연 때문에 방금 쓴
+ * 것이 안 보여 환불이 조용히 실패한다. 어댑터마다 형식이 다르므로 내용은 불투명하다.
+ */
+export type TurnReceipt = string;
+
 export interface UsageCounter {
   read(key: string): Promise<UsageSnapshot>;
   /**
    * 한 턴을 소비한다. retainUntil은 "이 집계가 언제까지 의미 있는가"라는 도메인 사실이고,
    * 그것을 저장소 TTL로 옮기는 건 어댑터의 일이다.
    */
-  consume(key: string, retainUntil: Date): Promise<void>;
+  consume(key: string, retainUntil: Date): Promise<TurnReceipt>;
+  /**
+   * 소비를 되돌린다. 모델을 부르지 못한 턴은 청구할 근거가 없다.
+   * 이미 지워졌거나 TTL로 사라진 영수증에 대해서도 조용히 성공해야 한다.
+   */
+  release(receipt: TurnReceipt): Promise<void>;
 }
 
 export interface BudgetLedger {

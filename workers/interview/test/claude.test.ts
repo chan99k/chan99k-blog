@@ -47,6 +47,42 @@ describe("claudeInterviewerModel", () => {
     ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
   });
 
+  /**
+   * 403 forbidden은 Anthropic이 지원하지 않는 지역(HKG)에서 나갈 때 엣지가 자르는
+   * 응답이다. 한 호출 안에서 egress colo는 다시 뽑히지 않으므로 재시도해도 같은
+   * 곳으로 나간다. 인터셉터를 하나만 걸어 재요청이 없음을 고정한다.
+   * 2026-08-31 프로덕션 실측: 재시도 27회가 전부 HKG였고 게이트웨이 429만 추가됐다.
+   */
+  it("403을 재시도하지 않고 즉시 502로 올린다", async () => {
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(403, '{"error":{"type":"forbidden","message":"Request not allowed"}}');
+
+    await expect(
+      model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] }),
+    ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
+  });
+
+  it("성공 응답의 egress colo를 로그에 남긴다", async () => {
+    // 어느 경유지가 통하는지가 이 문제의 유일한 관측값이다. 실패만 찍으면
+    // placement 같은 대응이 실제로 먹었는지 확인할 방법이 없다.
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, SSE_FIXTURE, {
+        headers: { "content-type": "text/event-stream", "cf-ray": "abc123-ICN" },
+      });
+
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await collect(await model().stream({ system: "S", messages: [{ role: "user", content: "hi" }] }));
+      expect(String(log.mock.calls[0][0])).toContain("colo=ICN");
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("baseUrl을 주면 그 오리진으로 나간다 (AI Gateway 경유)", async () => {
     // 기본 오리진(api.anthropic.com)에는 인터셉터를 걸지 않는다 —
     // 잘못 나가면 disableNetConnect가 걸어 테스트가 실패한다.
