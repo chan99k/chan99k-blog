@@ -20,6 +20,7 @@
 | IaC | ADR-032(개정 034) | 인프라=Terraform / 시크릿·코드배포=wrangler |
 | 모델 호출 경로 | ADR-038 | Workers→api.anthropic.com 직접 호출은 403. AI Gateway 경유가 필수이며 `ANTHROPIC_BASE_URL` 설정으로 바꾼다 |
 | 로컬 연습 | ADR-039 | `npm run local` = Node 런타임 + `claude` CLI(개인 구독). owner 전용·`127.0.0.1`·검증 수단 아님 |
+| 상류 지역 차단 | ADR-041 | HKG egress는 Anthropic이 막는다. 실패 턴은 환불하고 재시도는 브라우저가 한다 |
 
 ## 계층 규칙 (ADR-035)
 
@@ -65,6 +66,17 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   JSON에 얹어 덮어쓰면 워커가 그사이 기록한 `firstSeenAt`/`lastSeenAt`이 날아간다
   (2026-08-17 셀프테스트 초대에서 실제로 유실). 회수는 `kv key get` → 편집 → `kv key put`
   순서다. 회사 초대에서 이러면 방문 추적을 잃는다
+- **Hono 미들웨어를 `try { await next() } catch`로 감싸지 않는다.** Hono는 핸들러가 던진
+  오류를 미들웨어로 되던지지 않고 내부에서 붙잡아 `onError`로 보낸다. catch 블록은 영원히
+  실행되지 않는다. 오류는 `await next()` 이후 **`c.error`**에 실려 온다. 턴 환불이 이 위에
+  서 있으므로(ADR-041) 여기를 잘못 고치면 환불이 조용히 죽는다
+- **모델 호출 실패는 턴을 환불한다(ADR-041).** `consume`이 돌려준 영수증으로 되돌린다.
+  접두사에서 아무 키나 지우는 방식으로 바꾸지 않는다 — KV list가 방금 쓴 키를 못 봐서
+  남의 턴을 지우거나 아무것도 못 지운다. 환불과 브라우저 재시도(`sendMessage`)는 한 쌍이라,
+  환불을 걷어내면 재시도가 리뷰어 턴을 9배로 태운다
+- **KV에 갓 쓴 키는 즉시 안 보일 수 있다.** 발급 직후 초대 링크가 401을 내는 일이 실제로
+  있었다(2026-08-31). 회사에 링크를 주기 전에 시간을 두거나, 발급 직후 실패를 만료·회수로
+  오진하지 않는다
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
