@@ -136,7 +136,12 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   BUDGET_EXCEEDED: "이번 달 이용량이 모두 소진되었습니다. 다음 달에 다시 시도해 주세요.",
   SESSION_NOT_FOUND: "면접 세션이 만료되었습니다. 새로 시작해 주세요.",
   SESSION_FORBIDDEN: "이 세션에 접근할 수 없습니다. 새로 시작해 주세요.",
-  CLAUDE_API_ERROR: "면접관 응답을 받지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  // NOTE 임시 문구. 상류(Anthropic)가 이 서비스의 egress 지역을 차단해 모델 호출이
+  // 막혀 있다(ADR-041). "잠시 후 다시" 는 사실이 아니게 됐다 - 재시도 9회가 전부
+  // 같은 경유지로 나가므로 다시 눌러도 같은 결과다. 경로를 옮겨 복구하면
+  // 원래 문구로 되돌린다.
+  CLAUDE_API_ERROR:
+    "AI 면접 기능이 현재 중단돼 있습니다. 이 서비스가 올라가 있는 Cloudflare가 요청을 홍콩 리전으로 내보내는데, Anthropic이 해당 지역을 차단하면서 모델 호출이 막혔습니다. 호출 경로를 옮기는 작업을 진행 중입니다.",
   CORPUS_READ_ERROR: "면접 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
   INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
