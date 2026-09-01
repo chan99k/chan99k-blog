@@ -156,6 +156,36 @@ describe("claudeInterviewerModel", () => {
     expect(await collect(source)).toEqual(["안녕", "하세요"]);
   });
 
+  /**
+   * 주입한 fetch로 나가는지 고정한다. 이게 풀리면 모델 호출이 EgressRelay를 우회해
+   * 워커 colo에서 그대로 나가고, 지역 차단(ADR-041)이 조용히 되살아난다.
+   * disableNetConnect가 걸려 있으므로 전역 fetch로 샜다면 여기서 실패한다.
+   */
+  it("주입한 fetch로 요청을 보낸다 (전역 fetch를 쓰지 않는다)", async () => {
+    const seen: string[] = [];
+    const fake: typeof fetch = async (input) => {
+      seen.push(String(input));
+      return new Response(SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+    };
+
+    const m = claudeInterviewerModel(env.ANTHROPIC_API_KEY, undefined, fake);
+    expect(await collect(await m.stream({ system: "S", messages: [{ role: "user", content: "hi" }] })))
+      .toEqual(["안녕", "하세요"]);
+    expect(seen).toEqual(["https://api.anthropic.com/v1/messages"]);
+  });
+
+  it("주입한 fetch는 baseUrl 재지정과 함께 동작한다", async () => {
+    const seen: string[] = [];
+    const fake: typeof fetch = async (input) => {
+      seen.push(String(input));
+      return new Response(SSE_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+    };
+
+    const m = claudeInterviewerModel(env.ANTHROPIC_API_KEY, "https://gw.example/v1/a/g/anthropic", fake);
+    await collect(await m.stream({ system: "S", messages: [{ role: "user", content: "hi" }] }));
+    expect(seen).toEqual(["https://gw.example/v1/a/g/anthropic/v1/messages"]);
+  });
+
   it("텍스트가 아닌 이벤트(message_start/stop)는 건너뛰고 텍스트 델타만 방출한다", async () => {
     const fixture =
       'data: {"type":"message_start","message":{"id":"x"}}\n\n' +

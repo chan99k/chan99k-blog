@@ -2819,3 +2819,85 @@ colo=NRT   2회 → 200 전부 성공      상관 10/10
 - **Hono는 핸들러가 던진 오류를 미들웨어로 되던지지 않는다.** `try { await next() } catch`는
   도달 불가다. 오류는 `c.error`에 실려 온다. 이 사실을 모르고 짜면 환불 코드가 있는데
   한 번도 돌지 않는 상태가 된다 — 실제로 그렇게 짰다가 테스트가 잡았다.
+
+---
+
+## ADR-042. 모델 호출의 egress 위치를 Durable Object로 고정한다
+
+**상태**: 확정 (2026-09-01) — ADR-041 개정
+
+**맥락**
+
+ADR-041은 "경유지를 고를 수 없다"를 전제로 완화책(턴 환불 + 브라우저 재시도)을 택했다.
+그 전제가 틀렸다.
+
+Anthropic이 홍콩을 지원하지 않아 워커가 HKG colo에서 나가면 403으로 잘린다. 문제는
+어디서 나갈지를 워커가 못 정한다는 것이었다. `placement`는 답이 아니었고(실측 8/10 HKG),
+AI Gateway 경유도 마찬가지였다 — 게이트웨이는 같은 colo에서 상류로 나가는 프록시다.
+
+2026-09-01, 가짜 키로 `api.anthropic.com`을 때려 경로별 egress colo를 쟀다. 지역 차단이
+인증보다 앞단이라 실키 없이 403(차단)과 401(도달)을 가를 수 있다. 3회 반복 전부 동일:
+
+```
+                                       egress colo   결과
+워커 자신 (대조군)                        HKG        403 차단
+gateway.ai.cloudflare.com 패스스루        HKG        403 차단
+gateway /compat (OpenAI 호환)             HKG        403 차단
+gateway + 저장된 키(BYOK)                 HKG        403 차단
+─────────────────────────────────────────────────────────────
+DO locationHint apac-ne                   NRT        401 통과
+DO locationHint apac-se                   HKG        403 차단
+DO locationHint enam / weur               EWR / AMS  401 통과
+DO jurisdiction us / eu                   LAX / OTP  401 통과
+```
+
+**Durable Object 안에서 나가는 subrequest는 DO가 놓인 colo에서 나간다.** 그리고 DO의
+위치는 `locationHint`(best effort) 또는 `jurisdiction`(강제)로 코드가 지정한다. DO는
+생성 후 위치를 옮기지 않으므로 값이 흔들리지 않는다.
+
+검토하고 기각한 대안:
+
+- **AI Gateway REST API + BYOK**(ADR-041이 남긴 후보): 워커에서는 불가능하다. BYOK를
+  쓰려면 게이트웨이 authentication이 켜져 있어야 하는데(402 메시지가 명시), 켜면 워커가
+  못 들어간다 — `env.AI.run`의 gateway 옵션에 토큰 자리가 없고, 워커에서 `/ai/*`를
+  부르면 `authorization` 헤더가 무시된다(헤더 없이 부른 것과 응답이 동일). 배포된
+  워커에서도 동일하게 재현했으므로 프리뷰 세션 탓이 아니다.
+- **Unified Billing 크레딧**: 위 catch-22를 피하는 유일한 Cloudflare 경로지만 유료이고
+  과금 주체가 넘어가 이탈 비용이 오른다(ADR-028).
+- **외부 호스트 중계**(Vercel 함수 / Oracle·GCP 무료 VM): 무료지만 운영 대상이 하나
+  늘고 Anthropic 키가 제3의 호스트로 옮겨간다. VM이면 OS·TLS·가용성까지 떠안는다.
+
+**결정**
+
+모델 호출만 **`EgressRelay` Durable Object를 거쳐 나간다.** 위치는 `apac-ne`.
+
+1. `claudeInterviewerModel(apiKey, baseUrl?, fetchImpl = fetch)` — 어댑터는 경유지를
+   모른다. 주입 지점만 만든다.
+2. 합성 루트(`containerFor`)가 `relayFetch(env.EGRESS)`를 넣는다. 바인딩이 없으면
+   전역 fetch로 떨어진다 — 단위 테스트와 로컬 연습 런타임(ADR-039)이 그 경로다.
+3. `EgressRelay`는 전달만 한다. 로직을 넣지 않는다.
+
+**근거**
+
+- `apac-ne`(도쿄권)를 고른 이유는 한국에서 왕복 30-40ms라 체감 지연이 거의 없고, 이
+  권역(일본·한국)이 전부 Anthropic 지원 지역이기 때문이다. `enam`·`us`는 확실하지만
+  왕복 120ms 이상이 붙는다.
+- 무료 플랜에서 쓴다(하루 10만 요청, 13,000 GB-s). 스트리밍 한 턴이 10초면 약 1.25 GB-s라
+  하루 수천 턴까지 여유가 있다. 리뷰어 총량이 15턴(ADR-024)인 규모에서 문제되지 않는다.
+- Cloudflare 안에 머무르므로 이탈 비용이 오르지 않는다(ADR-028). Anthropic 키도 계속
+  우리가 쥔다.
+- AI Gateway는 걷어내지 않는다. 이제 DO가 NRT에서 게이트웨이로 들어가므로 차단되지
+  않고, 비용 관측과 `cf-aig-collect-log-payload: false`(ADR-038)가 그대로 남는다.
+
+**경계 / 파생**
+
+- **`locationHint`는 보장이 아니다.** 권역 안 다른 colo에 놓일 수 있다. 그 권역이 전부
+  지원 지역이라 실무상 안전하지만, 확실성이 필요해지면 `jurisdiction("us")`로 내려간다.
+- **`apac-se`는 홍콩으로 간다.** 동남아 힌트를 Anthropic 호출에 쓰면 안 된다.
+- **ADR-041의 환불 + 브라우저 재시도는 유지한다.** 힌트가 빗나가거나 상류가 다른
+  이유로 실패할 때의 안전망이다. 둘은 여전히 한 쌍이라 한쪽만 걷어내지 않는다.
+- **릴레이는 하나다.** DO는 대기 중인 I/O를 직렬화하지 않으므로 전달만 하는 이 릴레이는
+  동시 요청에 막히지 않는다. 샤딩하면 인스턴스마다 위치가 제각각 잡힐 여지만 생긴다.
+- **바인딩 누락은 조용하다.** `relayFetch`가 전역 fetch로 떨어지므로 기능은 돌고
+  지역 차단만 되살아난다. `test/egress.test.ts`가 이 폴백의 상시화를 막는다.
+- 화면 문구(`CLAUDE_API_ERROR`)는 중단 안내로 바뀌어 있다. 복구가 확인되면 되돌린다.

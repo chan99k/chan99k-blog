@@ -28,6 +28,18 @@ ACCESS_TEAM_DOMAIN = "chan99k.cloudflareaccess.com"
 ACCESS_AUD = "placeholder_access_aud"
 OWNER_EMAIL = "kjkj5868@gmail.com"
 
+# 모델 호출의 egress colo를 도쿄로 고정하는 릴레이(ADR-042).
+# DO 안에서 나가는 subrequest는 DO가 놓인 colo에서 나가고, 그 위치는 코드가 지정한다.
+[[durable_objects.bindings]]
+name = "EGRESS"
+class_name = "EgressRelay"
+
+# 무료 플랜의 Durable Object는 SQLite 백엔드만 지원한다. 이 릴레이는 상태를
+# 저장하지 않지만, 클래스를 등록하려면 마이그레이션이 필요하다.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["EgressRelay"]
+
 [assets]
 # 블로그 Next SSG 산출물을 이 Worker가 서빙한다 — 정적 페이지와 /api/*가 같은
 # 오리진에 있으므로 CORS·preflight 배선이 필요 없다.

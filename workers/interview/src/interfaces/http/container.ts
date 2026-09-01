@@ -11,6 +11,7 @@ import type {
 import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
 import { claudeInterviewerModel } from "../../infrastructure/claude/ClaudeInterviewerModel";
 import { hmacInviteTokenReader } from "../../infrastructure/crypto/InviteToken";
+import { relayFetch } from "../../infrastructure/egress/EgressRelay";
 import { kvBudgetLedger } from "../../infrastructure/kv/KvBudgetLedger";
 import { kvCorpusReader } from "../../infrastructure/kv/KvCorpusReader";
 import { kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
@@ -40,7 +41,13 @@ export function containerFor(env: Env): Container {
     usage: kvUsageCounter(env.COUNTERS),
     budget: kvBudgetLedger(env.COUNTERS),
     corpus: kvCorpusReader(env.CORPUS),
-    model: claudeInterviewerModel(env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL),
+    // 모델 호출만 EgressRelay를 거친다. 상류가 지역으로 거부하는 유일한 호출이고,
+    // 나머지(KV·Access JWKS)는 경유지를 바꿀 이유가 없다.
+    model: claudeInterviewerModel(
+      env.ANTHROPIC_API_KEY,
+      env.ANTHROPIC_BASE_URL,
+      relayFetch(env.EGRESS),
+    ),
     access: cloudflareAccessVerifier(env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD),
     invites: hmacInviteTokenReader(env.TOKEN_SIGNING_SECRET),
   };

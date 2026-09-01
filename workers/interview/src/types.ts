@@ -20,5 +20,10 @@ export interface Env {
   ACCESS_AUD: string;
   /** 이 주소로 Access를 통과한 사람만 owner가 된다 */
   OWNER_EMAIL: string;
+  /**
+   * 모델 호출의 egress colo를 고정하는 릴레이(ADR-042). 없으면 전역 fetch로 떨어져
+   * 워커 colo에서 그대로 나간다 — 단위 테스트가 그 경로다.
+   */
+  EGRESS?: DurableObjectNamespace;
   ASSETS: Fetcher; // 블로그 정적 산출물 서빙
 }

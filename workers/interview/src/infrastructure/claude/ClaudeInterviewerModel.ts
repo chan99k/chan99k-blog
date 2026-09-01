@@ -38,12 +38,22 @@ async function readErrorBody(res: Response): Promise<string> {
   }
 }
 
-export function claudeInterviewerModel(apiKey: string, baseUrl?: string): InterviewerModel {
+/**
+ * `fetchImpl`은 "어디서 나가는가"를 바꾸는 자리다. 워커는 여기에 Durable Object를
+ * 거치는 fetch를 넣어 egress colo를 도쿄로 고정한다(`infrastructure/egress`). 이
+ * 어댑터 자신은 경유지를 모른다 — 알면 로컬 연습 런타임과 테스트가 같이 끌려온다.
+ * 기본값이 전역 fetch라 주입하지 않는 호출부는 동작이 바뀌지 않는다.
+ */
+export function claudeInterviewerModel(
+  apiKey: string,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch,
+): InterviewerModel {
   // 끝 슬래시를 흘려보내면 //v1/messages가 되어 404가 난다. 여기서 한 번만 정리한다.
   const url = `${(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "")}/v1/messages`;
   return {
     stream: async (req: ModelRequest) => {
-      const res = await fetch(url, {
+      const res = await fetchImpl(url, {
         method: "POST",
         headers: {
           "x-api-key": apiKey,

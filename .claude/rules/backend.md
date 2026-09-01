@@ -21,6 +21,7 @@
 | 모델 호출 경로 | ADR-038 | Workers→api.anthropic.com 직접 호출은 403. AI Gateway 경유가 필수이며 `ANTHROPIC_BASE_URL` 설정으로 바꾼다 |
 | 로컬 연습 | ADR-039 | `npm run local` = Node 런타임 + `claude` CLI(개인 구독). owner 전용·`127.0.0.1`·검증 수단 아님 |
 | 상류 지역 차단 | ADR-041 | HKG egress는 Anthropic이 막는다. 실패 턴은 환불하고 재시도는 브라우저가 한다 |
+| egress 위치 고정 | ADR-042 | 모델 호출은 `EgressRelay` DO(`apac-ne`)를 거쳐 나간다. `apac-se`는 홍콩이라 금지 |
 
 ## 계층 규칙 (ADR-035)
 
