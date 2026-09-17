@@ -1,5 +1,11 @@
 # AI 면접 백엔드 Kotlin 이관과 GoCD 파이프라인 도입 — 설계
 
+> **Superseded (2026-09-17).** `2026-09-17-interview-coach-platform-problem-definition.md`가
+> 이 문서를 대체한다. 전제가 바뀌었다: 면접 API 전체를 JVM으로 옮기지 않고 워커가 드릴
+> 루틴을 계속 돌리며, 기록 계층부터 Kotlin으로 뺀다. 저장소는 PostgreSQL이 아니라
+> MySQL + Redis다. 여기 적힌 개별 결정(SSE 에러 계약, 멱등키, 가용성 예산, WebFlux 기각)은
+> 하위 프로젝트 2 설계에서 다시 판단해 가져온다. 이 문서는 기록으로 남긴다.
+
 > 작성 2026-09-06. ADR-034(단일 오리진)의 후속이며 INFRA.md Phase 2 청사진을 대체한다.
 > 이 문서는 설계이고, 실행 계획은 별도 plan 문서가 받는다.
 
