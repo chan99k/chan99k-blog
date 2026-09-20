@@ -10,7 +10,7 @@ export const metadata: Metadata = createMetadata({
 
 export default function NotFound() {
   return (
-    <div className="mx-auto flex min-h-[60vh] max-w-[var(--width-content)] flex-col items-center justify-center px-[var(--spacing-page-mobile)] py-16 md:px-[var(--spacing-page)]">
+    <div className="mx-auto flex w-full min-h-[60vh] max-w-[var(--width-content)] flex-col items-center justify-center px-[var(--spacing-page-mobile)] py-16 md:px-[var(--spacing-page)]">
       <p
         className="code-label mb-6"
       >

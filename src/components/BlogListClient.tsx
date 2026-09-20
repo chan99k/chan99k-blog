@@ -36,6 +36,7 @@ export default function BlogListClient({
       className="blog-layout"
       style={{
         display: "flex",
+        width: "100%",
         maxWidth: "var(--width-content)",
         margin: "0 auto",
         padding: "48px 24px",
