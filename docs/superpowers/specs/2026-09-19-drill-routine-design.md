@@ -4,7 +4,7 @@ disclosure: internal
 created: 260919
 project: chan99k-blog
 status: draft
-version: 1.0
+version: 1.1                     # 1.1 (2026-09-20): D1 scope, D2 no stuck button, D3 subject prefix, D4 uuidv7 id
 supersedes:
 superseded_by:
 review_trigger: [second user onboards, more than one missed cron fire a month, sub-project 2 backend starts, Web Speech API fails on the phone I actually use]
@@ -63,7 +63,7 @@ Cost and friction of staying here: zero infra cost, but zero repetition. One ses
 4. **P4 - Browser speech recognition is good enough for Korean (conditional).** The Web Speech API on Chrome handles Korean well enough for drills [내 의견]. iOS Safari support is partial and needs a real check [미검증]. If it fails, typing is the fallback and the routine still runs; the mic is not on the critical path (see Constraints, Time).
 5. **P5 - One call per day, no nagging (accepted).** One Slack message at a fixed time. No reminder, no streak pressure. A missed day is recorded as missed and the next day fires as usual.
 6. **P6 - The drill reuses the interview pipeline (accepted).** A drill is a session with a different system prompt and a fixed post, not a new use case tree. `AnswerTurn`'s gates (token limit, budget, ownership) stay exactly as they are because they are the cost defense.
-7. **P7 - The model's verdict is a second signal, not the truth (accepted).** The owner's "I don't know" button is the primary stuck signal. The model's verdict (sufficient / insufficient / wrong) is extracted from a structured tail of its reply and stored alongside. When they disagree, both are kept. Nothing in this doc treats the model verdict as authoritative.
+7. **P7 - The model's verdict is a second signal, not the truth (accepted).** The answerer's own declaration ("I don't know", said or typed as the answer) is the primary stuck signal. The model's verdict (sufficient / insufficient / wrong) is the secondary one. Both are extracted from the same structured tail of the reply, but they mean different things: the first is a transcription of what the answerer said, the second is a judgment. When they disagree, both are kept. Nothing in this doc treats the model verdict as authoritative. (D2 갱신 2026-09-20): there is no "I don't know" button; the declaration is part of the answer text, and the raw answer is stored so the primary signal can be re-derived without the model if needed.
 8. **P8 - Free-plan Cron is reliable enough (conditional).** Cloudflare states Cron Triggers run on Free with no SLA. A missed fire means a missed drill, which is acceptable for one user [내 의견]. Revisit when a second user is on the platform.
 
 ## Approaches Considered
@@ -84,16 +84,18 @@ Cron (daily)  --> scheduled()  --> pick post (round-robin over CORPUS)
 
 Browser       --> GET /api/admin/drill/{date}        (owner via Access)
               --> POST /api/admin/drill/{date}/turn  = AnswerTurn with drill prompt
-              --> POST /api/admin/drill/{date}/stuck {turn, ownerFlag, modelVerdict}
-                                --> put DRILLS:stuck:{date}:{n}   never expires
-                                --> put DRILLS:index:{yyyymm}     list of stuck keys
+                                --> strip verdict tail, then
+                                --> put DRILLS:stuck:{keyId}:{date}:{n}   never expires
+                                --> put DRILLS:index:{keyId}:{yyyymm}     list of stuck keys
 ```
 Record shape (the expensive part):
 ```json
-{ "schemaVersion": 1, "date": "2026-09-18", "postSlug": "spring-idempotency-design",
-  "question": "...", "answer": "...", "ownerFlag": "stuck",
+{ "schemaVersion": 1, "id": "019995a0-....", "keyId": "owner-...",
+  "date": "2026-09-18", "postSlug": "spring-idempotency-design", "turn": 2,
+  "question": "...", "answer": "...", "selfReport": "stuck",
   "modelVerdict": "insufficient", "modelReason": "...", "createdAt": "..." }
 ```
+(D2, D3, D4 갱신 2026-09-20): the `/stuck` route and `ownerFlag` are gone, `keyId` sits in the KV key, and `id` is a UUIDv7. See Recording.
 
 **Trade-offs:**
 - Pro: nothing new to learn or operate; same store, same layer rules, same test style. Export is `wrangler kv key list` plus `get`, or one admin route that dumps a month.
@@ -179,24 +181,31 @@ Tech: `Notifier` port, `SlackWebhookNotifier` adapter. One message: post title, 
 Purpose: run the five-to-ten-minute conversation.
 Tech: reuses `StartSession` and `AnswerTurn` unchanged. What differs is the prompt builder: `buildDrillPrompt(persona, post)` injects one post instead of all, and instructs the model to ask one question, then two or three follow-ups, then stop. The model's reply ends with a structured tail that the worker strips before streaming to the browser:
 ```
+<self turn="2">stuck</self>              did the answerer say they don't know? stuck | answered
 <verdict turn="2">insufficient</verdict>
 <reason>...</reason>
 ```
-The tail is the extraction contract (P7). It is the second thing worth pinning: change the tag names later and every stored record's `modelVerdict` provenance changes. The alternative, a second model call per turn just to judge, doubles cost for the same information and was rejected.
+The tail is the extraction contract (P7). It is the second thing worth pinning: change the tag names later and every stored record's provenance changes. The alternative, a second model call per turn just to judge, doubles cost for the same information and was rejected.
+(D2 갱신 2026-09-20): `<self>` was added when the "I don't know" button was dropped. The answerer just says "모르겠다" as the answer; the model transcribes that fact into `<self>`, and the turn still goes to the model so a reason is recorded (Q4). Every turn, including a declared-stuck one, costs one model call; at one drill a day that is a few won.
+(D1 갱신 2026-09-20): extending a drill into the full four-phase session (PRD FR-2 "원하면") is out of the two-week scope (Q3). The drill ends after the last follow-up; no "continue" button.
 Constraint: `AnswerTurn`'s gate order (token limit, budget, session ownership) is untouched.
 
 #### Recording
 Purpose: keep what I got stuck on, forever.
-Tech: new KV namespace `DRILLS`, no TTL on records. Written by the `RecordStuck` use case when the owner presses "I don't know" or when a turn ends with a model verdict, whichever comes first per turn; a later event updates the same record.
+Tech: new KV namespace `DRILLS`, no TTL on records. Written once per turn by the `RecordStuck` use case when the stream ends and the tail has been parsed.
 ```
-DRILLS:drill:{date}          { schemaVersion, date, postSlug, status, sessionId, openedAt, closedAt }
-DRILLS:stuck:{date}:{turn}   { schemaVersion, date, postSlug, turn, question, answer,
-                               ownerFlag: "stuck"|"fine"|null,
-                               modelVerdict: "sufficient"|"insufficient"|"wrong"|null,
-                               modelReason, createdAt, updatedAt }
-DRILLS:index:{yyyymm}        [ "stuck:{date}:{turn}", ... ]
-DRILLS:cursor                { lastSlug }
+DRILLS:drill:{keyId}:{date}          { schemaVersion, id, keyId, date, postSlug, status, sessionId, openedAt, closedAt }
+DRILLS:stuck:{keyId}:{date}:{turn}   { schemaVersion, id, keyId, date, postSlug, turn, question, answer,
+                                       selfReport: "stuck"|"answered"|null,
+                                       modelVerdict: "sufficient"|"insufficient"|"wrong"|null,
+                                       modelReason, createdAt }
+DRILLS:index:{keyId}:{yyyymm}        [ "stuck:{keyId}:{date}:{turn}", ... ]
+DRILLS:cursor:{keyId}                { lastSlug }
 ```
+`keyId` is the subject axis the worker already has: the `KeyRecord` key that owns the session (today only the owner's). It goes into the KV key, not just the value, because KV can only list by prefix. Without it, "every stuck record of this person" is impossible to enumerate once there is more than one person, and these records never expire, so a later rename means rewriting all of them. ADR-043 found the same gap on session keys and deferred it because sessions expire; stuck records do not, so the deferral argument does not apply here. (D3 갱신 2026-09-20)
+
+`id` is a UUIDv7 (`uuid` package, `v7()`), minted when the record is written. It is not the KV key; the natural key above stays for prefix listing. It exists so the record has a stable identity when it is imported into MySQL in sub-project 2: time-ordered, so it indexes well as a primary key, and globally unique across users. Existing `sessionId` keeps its current format; only new records get UUIDv7. (D4 갱신 2026-09-20)
+
 `answer` stores the typed text or the speech transcript; audio is never stored. Owner reads back through `GET /api/admin/drill/export?month=` which returns the month as a JSON array. That route is the migration path for sub-project 2 and exists from version one.
 Constraint: principle 3. Every `DRILLS` read sits behind the owner Access check; no route under `/api/interview/*` (reviewer-reachable) touches this namespace.
 
@@ -212,7 +221,7 @@ Tech: Next client component on `/drill`, Web Speech API for dictation into the s
 | Selection | `DrillCursor` | `DrillSelector` port | `RoundRobinSelector` (KV) | - |
 | Notification | - | `Notifier` port | `SlackWebhookNotifier` | - |
 | Drill session | `DrillPrompt`, `VerdictTail` | reuse `StartSession`, `AnswerTurn` | reuse Claude adapter | `/api/admin/drill/{date}`, `/turn` |
-| Recording | `StuckRecord`, `Drill` | `RecordStuck` | `KvDrillStore` | `/api/admin/drill/{date}/stuck`, `/export` |
+| Recording | `StuckRecord`, `Drill` | `RecordStuck` | `KvDrillStore`, `uuid.v7` | `/api/admin/drill/export` |
 | Input | - | - | - | Next `/drill` client component |
 
 New code follows the existing rule: use case first, route last, adapters chosen only in `src/index.ts` and `local/server.ts`.
@@ -220,16 +229,15 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 ### Architecture
 ```
    Cloudflare Cron ---> scheduled() ---> OpenDrill
-                                           |  RoundRobinSelector (CORPUS, DRILLS:cursor)
-                                           |  put DRILLS:drill:{date}
+                                           |  RoundRobinSelector (CORPUS, DRILLS:cursor:{keyId})
+                                           |  put DRILLS:drill:{keyId}:{date}
                                            +-> SlackWebhookNotifier ---> Slack: link /drill?d=
 
    Browser /drill (owner, Access) ---> GET  /api/admin/drill/{date}
-        | mic -> Web Speech -> text  ---> POST /api/admin/drill/{date}/turn ---> AnswerTurn
-        |                                       buildDrillPrompt(persona, one post)
-        |                                       AI Gateway ---> EgressRelay(Tokyo) ---> Claude
-        |                                       strip <verdict> tail ---> RecordStuck
-        + "I don't know"             ---> POST /api/admin/drill/{date}/stuck ---> RecordStuck
+          mic -> Web Speech -> text  ---> POST /api/admin/drill/{date}/turn ---> AnswerTurn
+          ("모르겠다" is just an answer)         buildDrillPrompt(persona, one post)
+                                                AI Gateway ---> EgressRelay(Tokyo) ---> Claude
+                                                strip <self><verdict> tail ---> RecordStuck
                                                                                      |
                                                         DRILLS (KV, no TTL) <--------+
                                                            +-> GET /api/admin/drill/export?month=
@@ -243,8 +251,10 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 | Selection | `DrillSelector` port, round-robin implementation, replaced in sub-project 2 |
 | Notification | `Notifier` port, Slack incoming webhook, URL as `wrangler secret` |
 | Session | existing `StartSession` / `AnswerTurn`, new `buildDrillPrompt` with one post |
-| Verdict extraction | structured `<verdict>` tail in model reply, stripped before streaming, stored as second signal |
+| Signal extraction | structured `<self>` + `<verdict>` tail in model reply, stripped before streaming; no stuck button (D2) |
 | Record store | KV namespace `DRILLS`, no TTL, `schemaVersion` on every record, monthly export route from day one |
+| Record identity | KV key carries the subject: `stuck:{keyId}:{date}:{turn}` (D3); record value carries `id` as UUIDv7 (D4) |
+| Scope | drill only; no extension into the four-phase session in this sub-project (D1) |
 | Privacy | `DRILLS` only behind owner Access; never under `/api/interview/*` |
 | Voice | browser Web Speech API, text only reaches the worker, typed fallback |
 
@@ -254,11 +264,12 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 |------|-----------|
 | drill | One daily unit: one post, one question, two or three follow-ups, five to ten minutes. Implemented as a session with a drill prompt. |
 | session | The existing interview conversation object in KV with a TTL. A drill is a session; not every session is a drill. |
-| stuck record | The permanent record of one drill turn: question, answer, owner flag, model verdict. Never expires. The only data sub-project 2 imports. |
-| owner flag | The answerer's own signal per turn: `stuck` (pressed "I don't know"), `fine`, or `null` (not pressed). Primary signal. |
+| stuck record | The permanent record of one drill turn: question, answer, self report, model verdict. Never expires. The only data sub-project 2 imports. |
+| self report | Whether the answerer declared not knowing, in words, as part of the answer: `stuck`, `answered`, or `null` (tail missing). Primary signal. Transcribed by the model, re-derivable from `answer`. |
 | model verdict | The model's judgment per turn: `sufficient`, `insufficient`, `wrong`. Secondary signal, extracted from the verdict tail. |
-| verdict tail | The structured `<verdict>` / `<reason>` block at the end of a model reply, stripped before streaming to the browser. |
-| cursor | The last post slug the round-robin selector chose. |
+| verdict tail | The structured `<self>` / `<verdict>` / `<reason>` block at the end of a model reply, stripped before streaming to the browser. |
+| keyId | The `KeyRecord` key that owns the session; the subject axis. Prefixes every `DRILLS` key. |
+| cursor | The last post slug the round-robin selector chose, per keyId. |
 | export | The owner-only monthly JSON dump of stuck records; the migration path to the Kotlin backend. |
 
 ## Dependencies
@@ -276,7 +287,7 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 ## Security, Privacy, Legal
 
 - **Security.** All drill routes live under `/api/admin/*` behind Cloudflare Access; the reviewer-reachable `/api/interview/*` tree never reads or writes `DRILLS`. The Slack webhook URL is a Workers secret. The Slack message carries only a post title and a date link, never drill content, since the channel is outside the Access boundary. The `scheduled()` handler and the manual admin route share one use case so there is no second, weaker entry.
-- **Privacy.** Stored: question, answer text (typed or transcribed), owner flag, model verdict and reason, timestamps. Not stored: audio, browser metadata. Retention: forever, by design (P2); deletion is a manual KV delete or the export-then-purge path when records move to the Kotlin backend. Model requests keep `cf-aig-collect-log-payload: false` (ADR-038) so answer text does not land in AI Gateway logs. This is principle 3 in storage form: coach data has exactly one reader, the owner.
+- **Privacy.** Stored: question, answer text (typed or transcribed), self report, model verdict and reason, timestamps. Not stored: audio, browser metadata. Retention: forever, by design (P2); deletion is a manual KV delete or the export-then-purge path when records move to the Kotlin backend. Model requests keep `cf-aig-collect-log-payload: false` (ADR-038) so answer text does not land in AI Gateway logs. This is principle 3 in storage form: coach data has exactly one reader, the owner.
 - **Legal.** None. All data is the owner's own; no third party's input enters the drill path. This section becomes mandatory in sub-project 3 when other users' answers are stored.
 
 ## Logging & Monitoring
@@ -298,32 +309,33 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 
 ### Information View
 ```
- CORPUS (existing, TTL-less)         DRILLS (new, no TTL)
- +-----------------+                 +--------------------------+
- | published posts |---slug--------->| drill {date}             |
- +-----------------+                 |   postSlug, status       |
-                                     |   openedAt, closedAt     |
- SESSIONS (existing, TTL)            +-----------+--------------+
- +-----------------+                             | 1..n
- | session         |<---sessionId---+            v
- |  messages[]     |                |  +--------------------------+
- +-----------------+                +--| stuck {date}:{turn}      |
-                                       |   question, answer       |
-                                       |   ownerFlag, modelVerdict|
-                                       |   modelReason            |
-                                       +--------------------------+
-                                     index {yyyymm} -> [stuck keys]
-                                     cursor -> lastSlug
+ KEYS (existing)                     DRILLS (new, no TTL)
+ +-----------------+                 +------------------------------+
+ | KeyRecord (key) |---keyId-------->| drill {keyId}:{date}         |
+ +-----------------+                 |   id (uuidv7), postSlug      |
+ CORPUS (existing, TTL-less)         |   status, openedAt, closedAt |
+ +-----------------+                 +-----------+------------------+
+ | published posts |---slug----------^           | 1..n
+ +-----------------+                             v
+ SESSIONS (existing, TTL)              +------------------------------+
+ +-----------------+                   | stuck {keyId}:{date}:{turn}  |
+ | session         |<---sessionId------|   id (uuidv7)                |
+ |  messages[]     |                   |   question, answer           |
+ +-----------------+                   |   selfReport, modelVerdict   |
+                                       |   modelReason                |
+                                       +------------------------------+
+                                     index {keyId}:{yyyymm} -> [stuck keys]
+                                     cursor {keyId} -> lastSlug
 ```
-The session is the working copy and expires; the stuck record is the durable copy and is what leaves. `sessionId` on the drill is a pointer, never a dependency: a stuck record must be readable after its session is gone.
+The session is the working copy and expires; the stuck record is the durable copy and is what leaves. `sessionId` on the drill is a pointer, never a dependency: a stuck record must be readable after its session is gone. `keyId` is the one foreign reference that must survive: it is how sub-project 3 will partition records per user. (D3, D4 갱신 2026-09-20)
 Correspondence: `stuck` here is the element type of the Interface View's export array.
 
 ### Interface View
 Three outbound contracts, listed by reversal cost.
 1. **Export** `GET /api/admin/drill/export?month=YYYYMM` returns `StuckRecord[]` with `schemaVersion`. Additive changes only; a breaking change bumps `schemaVersion` and the exporter must still emit old records unchanged.
-2. **Verdict tail**: the model reply ends with `<verdict turn="n">sufficient|insufficient|wrong</verdict><reason>...</reason>`. Absent or malformed tail yields `modelVerdict: null`, never a failed turn.
-3. **Admin routes** `GET /drill/{date}`, `POST /drill/{date}/turn` (SSE, same envelope as interview), `POST /drill/{date}/stuck`, `POST /drill/open`. All under `/api/admin`, owner only.
-Correspondence: `POST /drill/{date}/stuck` writes the `stuck` entity of the Information View.
+2. **Verdict tail**: the model reply ends with `<self turn="n">stuck|answered</self><verdict turn="n">sufficient|insufficient|wrong</verdict><reason>...</reason>`. Absent or malformed tail yields `selfReport: null, modelVerdict: null`, never a failed turn. (D2 갱신 2026-09-20)
+3. **Admin routes** `GET /drill/{date}`, `POST /drill/{date}/turn` (SSE, same envelope as interview), `POST /drill/open`, `GET /drill/export`. All under `/api/admin`, owner only. (D2 갱신 2026-09-20: `/stuck` removed)
+Correspondence: `POST /drill/{date}/turn` writes the `stuck` entity of the Information View once, at stream end.
 
 ### Interaction View
 ```
@@ -338,11 +350,9 @@ Cron        Worker              KV          Slack       Browser        Claude
  |            |--prompt(one post)------------------------------------->|
  |            |<--stream + verdict tail--------------------------------|
  |            |--strip tail, stream tokens----------------->|              |
- |            |--put stuck (modelVerdict)->|            |              |
- |            |<--POST stuck (ownerFlag)--------------------|              |
- |            |--update stuck------------>|            |              |
+ |            |--put stuck (self, verdict)->|           |              |
 ```
-Correspondence: the two `put stuck` writes hit one key per turn; the State View's `open -> closed` transition happens on the last follow-up.
+Correspondence: one `put stuck` per turn; the State View's `open -> closed` transition happens on the last follow-up. (D2 갱신 2026-09-20: the second write from a stuck button is gone)
 
 ### State View
 | Current | Event | Next | Side effect |
@@ -362,7 +372,8 @@ Correspondence: `status` is the field on `drill` in the Information View.
 | Cost | 31 drills in a month at 4 turns each | global budget 15,000 KRW | total drill spend stays under a third of the cap | AI Gateway cost meta per month |
 | Modifiability | selector swapped to weakness-first in sub-project 2 | `DrillSelector` port | no change outside the adapter and its test | diff touches only `infrastructure/drill/` and the container |
 | Data durability | session TTL expires mid-drill | two stuck records written | records remain readable via export | `wrangler kv key get` after TTL |
-| Robustness | model reply has no verdict tail or a malformed one | normal turn | stream completes, `modelVerdict: null`, turn not refunded | unit test on the tail parser |
+| Robustness | model reply has no verdict tail or a malformed one | normal turn | stream completes, `selfReport: null, modelVerdict: null`, turn not refunded | unit test on the tail parser |
+| Modifiability | a second user's records must be listed separately | `keyId` in every `DRILLS` key | prefix list on `stuck:{keyId}:` returns only that user's records, no rewrite | unit test on `KvDrillStore` with two keyIds |
 
 ## Traceability
 
@@ -371,7 +382,7 @@ Correspondence: `status` is the field on `drill` in the Information View.
 | FR-1 daily Slack notification with link | Scheduling + Notification subdomains; State View `(none) -> pending` | QAS Availability; Spec acceptance: message arrives with `/drill?d=` link |
 | FR-2 drill mode: one post, 1 + 2~3 questions, 5~10 min | Drill session subdomain, `buildDrillPrompt`; P6 | Spec acceptance: prompt contains exactly one post; model stops after follow-ups (prompt test) |
 | FR-3 spoken or typed answer | Input subdomain; P4 | Manual check on Chrome and iOS Safari; typed path covered by existing turn tests |
-| FR-4 stuck record: owner flag + model verdict, both kept | Recording subdomain; Information View `stuck`; Interface View verdict tail; P7 | QAS Data durability, Robustness; unit tests on tail parser and `RecordStuck` merge |
+| FR-4 stuck record: self report + model verdict, both kept | Recording subdomain; Information View `stuck`; Interface View verdict tail; P7 | QAS Data durability, Robustness; unit tests on tail parser (`<self>` and `<verdict>` independently) and `RecordStuck` |
 | FR-5 rotation now, weakness-first later | Selection subdomain, `DrillSelector` port; P3 | QAS Modifiability; unit test on `RoundRobinSelector` cursor |
 | Principle 3 (coach data private) | Security section; routes under `/api/admin` only | Route test: `/api/interview/*` cannot reach `DRILLS`; ESLint import boundary |
 
@@ -382,8 +393,10 @@ Correspondence: `status` is the field on `drill` in the Information View.
 |---|----------|----------|---------|-----------|
 | Q1 | At how many missed cron fires a month do we move to Cloud Scheduler? | more than one | Scheduling only | after the first month of operation |
 | Q2 | Reuse the `#hermes` webhook or mint a dedicated `#drill` one? | dedicated, so drill noise never mixes with agent logs | a secret value | before first deploy |
-| Q3 | Is "extend to full four-phase session" (FR-2) in the two-week scope? | follow-up; ship the drill alone first | Drill session | before implementation plan |
-| Q4 | When the owner flags stuck before answering, still send the turn for a verdict? | yes; the model's reason is useful review material | Recording, cost | before implementation plan |
+| Q3 | ~~Is "extend to full four-phase session" (FR-2) in the two-week scope?~~ Decided 2026-09-20: no. Keep scope small; drill only (D1) | done | Drill session | done |
+| Q4 | ~~When the owner flags stuck before answering, still send the turn for a verdict?~~ Decided 2026-09-20: yes, and there is no flag button. Saying "모르겠다" is the answer; the model transcribes it into `<self>` (D2) | done | Recording, cost | done |
+| Q9 | Subject prefix in `DRILLS` keys. Raised by ADR-043 D on 2026-09-20. Decided the same day: add `keyId` now, because stuck records never expire and a later rename rewrites all of them (D3) | done | Recording | done |
+| Q10 | UUIDv7 as record `id`. Decided 2026-09-20: yes, value field only, KV key stays natural (D4). `sessionId` format unchanged | done | Recording | done |
 
 ### 확인 필요
 | # | Question | How |
@@ -404,7 +417,7 @@ Correspondence: `status` is the field on `drill` in the Information View.
 ## 관련 자료
 
 - PRD: `docs/superpowers/specs/2026-09-17-interview-coach-platform-problem-definition.md`
-- ADRs: 023 (auth), 024 (budget), 026 (context injection), 028 (exit strategy), 034 (single origin), 035 (layers), 036 (access model), 038 (AI Gateway), 041 (turn refund), 042 (egress relay)
+- ADRs: 023 (auth), 024 (budget), 026 (context injection), 028 (exit strategy), 034 (single origin), 035 (layers), 036 (access model), 038 (AI Gateway), 041 (turn refund), 042 (egress relay), 043 (multi-user extension points; D3 here answers its point D for stuck records. Drafted 2026-09-20, check ADR.md for its commit status)
 - Rules: `.claude/rules/backend.md`, `.claude/rules/backend-testing.md`
 - Code: `workers/interview/src/application/usecases/AnswerTurn.ts`, `application/ports.ts`, `interfaces/http/container.ts`, `wrangler.deploy.toml`
 - Vault: `raw/digests/AI 시대 설계 문서 논쟁 마이클 린치 코딩하는기술사.md` (why the optional sections exist)
