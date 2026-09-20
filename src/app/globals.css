@@ -48,7 +48,9 @@
   --color-code-text: #F0EDE6;
 
   /* --- 레이아웃 (DESIGN.md 4-1) --- */
-  --width-content:       860px;  /* max-w-content */
+  --width-narrow:        640px;  /* 폼, 빈 상태, 정의형 값 컬럼 */
+  --width-content:       860px;  /* 본문 읽기 폭(measure) — max-w-content */
+  --width-wide:         1200px;  /* 목록, 그리드, 페이지 셸 */
   --spacing-page:        3rem;   /* 48px → p-page */
   --spacing-page-mobile: 1.5rem; /* 24px → p-page-mobile */
 }

@@ -63,6 +63,8 @@ export default function Nav() {
       <div
         style={{
           height: "100%",
+          maxWidth: "var(--width-wide)",
+          margin: "0 auto",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",

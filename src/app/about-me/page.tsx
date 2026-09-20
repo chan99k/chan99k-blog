@@ -30,7 +30,7 @@ const PRINCIPLES = [
 
 export default function AboutPage() {
   return (
-    <div className="mx-auto w-full max-w-[var(--width-content)] px-6 py-12 md:px-12 md:py-16">
+    <div className="mx-auto w-full max-w-[var(--width-wide)] px-6 py-12 md:px-12 md:py-16">
       <header className="animate-fade-in border-b border-[var(--border-subtle)] pb-10">
         <p
           className="code-label mb-4"
@@ -56,14 +56,14 @@ export default function AboutPage() {
         </p>
       </header>
 
-      <section className="animate-fade-in animate-delay-1 grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_1fr]">
+      <section className="animate-fade-in animate-delay-1 grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_minmax(0,var(--width-content))]">
         <h2
           className="border-l-2 border-[var(--accent)] pl-3 text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
         >
           focus
         </h2>
-        <ul className="space-y-4">
+        <ul className="max-w-[var(--width-narrow)] space-y-4">
           {PRINCIPLES.map((principle) => (
             <li
               key={principle}
@@ -75,7 +75,7 @@ export default function AboutPage() {
         </ul>
       </section>
 
-      <section className="animate-fade-in animate-delay-2 grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_1fr]">
+      <section className="animate-fade-in animate-delay-2 grid gap-10 border-b border-[var(--border-subtle)] py-10 md:grid-cols-[220px_minmax(0,var(--width-content))]">
         <h2
           className="border-l-2 border-[var(--accent)] pl-3 text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}
@@ -107,7 +107,7 @@ export default function AboutPage() {
         </div>
       </section>
 
-      <section className="animate-fade-in animate-delay-3 grid gap-10 py-10 md:grid-cols-[220px_1fr]">
+      <section className="animate-fade-in animate-delay-3 grid gap-10 py-10 md:grid-cols-[220px_minmax(0,var(--width-content))]">
         <h2
           className="border-l-2 border-[var(--accent)] pl-3 text-post font-bold leading-tight tracking-title text-[var(--text-primary)]"
           style={{ fontFamily: "var(--font-heading)" }}

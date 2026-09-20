@@ -74,7 +74,7 @@ export default async function ProjectPage({ params }: PageProps) {
   const statusStyle = getStatusStyle(project.status)
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
+    <div className="mx-auto w-full max-w-[var(--width-wide)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
       <div className={`flex gap-12 ${hasToc ? 'lg:flex-row' : ''} flex-col`}>
         <main className="w-full max-w-[var(--width-content)]">
           <Link

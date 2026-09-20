@@ -37,9 +37,8 @@ export default function BlogListClient({
       style={{
         display: "flex",
         width: "100%",
-        maxWidth: "var(--width-content)",
+        maxWidth: "var(--width-wide)",
         margin: "0 auto",
-        padding: "48px 24px",
       }}
     >
       {/* 사이드바 — Desktop sticky, Mobile horizontal chips */}
@@ -266,6 +265,16 @@ export default function BlogListClient({
       <style jsx>{`
         .category-item:hover {
           background: var(--bg-subtle);
+        }
+
+        /* 셸 패딩 — Nav·Footer 와 같은 기준선을 쓴다 */
+        .blog-layout {
+          padding: 48px var(--spacing-page-mobile);
+        }
+        @media (min-width: 768px) {
+          .blog-layout {
+            padding: 48px var(--spacing-page);
+          }
         }
 
         /* Desktop: 사이드바 표시, chips 숨김 */
