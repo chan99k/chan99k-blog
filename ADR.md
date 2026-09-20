@@ -2824,7 +2824,7 @@ colo=NRT   2회 → 200 전부 성공      상관 10/10
 
 ## ADR-042. 모델 호출의 egress 위치를 Durable Object로 고정한다
 
-**상태**: 확정 (2026-09-01) — ADR-041 개정
+**상태**: 확정 (2026-09-01) - ADR-041 개정
 
 **맥락**
 
@@ -2833,7 +2833,7 @@ ADR-041은 "경유지를 고를 수 없다"를 전제로 완화책(턴 환불 + 
 
 Anthropic이 홍콩을 지원하지 않아 워커가 HKG colo에서 나가면 403으로 잘린다. 문제는
 어디서 나갈지를 워커가 못 정한다는 것이었다. `placement`는 답이 아니었고(실측 8/10 HKG),
-AI Gateway 경유도 마찬가지였다 — 게이트웨이는 같은 colo에서 상류로 나가는 프록시다.
+AI Gateway 경유도 마찬가지였다 - 게이트웨이는 같은 colo에서 상류로 나가는 프록시다.
 
 2026-09-01, 가짜 키로 `api.anthropic.com`을 때려 경로별 egress colo를 쟀다. 지역 차단이
 인증보다 앞단이라 실키 없이 403(차단)과 401(도달)을 가를 수 있다. 3회 반복 전부 동일:
@@ -2859,28 +2859,28 @@ DO jurisdiction us / eu                   LAX / OTP  401 통과
 
 - **AI Gateway REST API + BYOK**(ADR-041이 남긴 후보): 워커에서는 불가능하다. BYOK를
   쓰려면 게이트웨이 authentication이 켜져 있어야 하는데(402 메시지가 명시), 켜면 워커가
-  못 들어간다 — `env.AI.run`의 gateway 옵션에 토큰 자리가 없고, 워커에서 `/ai/*`를
+  못 들어간다 - `env.AI.run`의 gateway 옵션에 토큰 자리가 없고, 워커에서 `/ai/*`를
   부르면 `authorization` 헤더가 무시된다(헤더 없이 부른 것과 응답이 동일). 배포된
   워커에서도 동일하게 재현했으므로 프리뷰 세션 탓이 아니다.
 - **Unified Billing 크레딧**: 위 catch-22를 피하는 유일한 Cloudflare 경로지만 유료이고
   과금 주체가 넘어가 이탈 비용이 오른다(ADR-028).
-- **외부 호스트 중계**(Vercel 함수 / Oracle·GCP 무료 VM): 무료지만 운영 대상이 하나
-  늘고 Anthropic 키가 제3의 호스트로 옮겨간다. VM이면 OS·TLS·가용성까지 떠안는다.
+- **외부 호스트 중계**(Vercel 함수 / Oracle, GCP 무료 VM): 무료지만 운영 대상이 하나
+  늘고 Anthropic 키가 제3의 호스트로 옮겨간다. VM이면 OS, TLS, 가용성까지 떠안는다.
 
 **결정**
 
 모델 호출만 **`EgressRelay` Durable Object를 거쳐 나간다.** 위치는 `apac-ne`.
 
-1. `claudeInterviewerModel(apiKey, baseUrl?, fetchImpl = fetch)` — 어댑터는 경유지를
+1. `claudeInterviewerModel(apiKey, baseUrl?, fetchImpl = fetch)` - 어댑터는 경유지를
    모른다. 주입 지점만 만든다.
 2. 합성 루트(`containerFor`)가 `relayFetch(env.EGRESS)`를 넣는다. 바인딩이 없으면
-   전역 fetch로 떨어진다 — 단위 테스트와 로컬 연습 런타임(ADR-039)이 그 경로다.
+   전역 fetch로 떨어진다 - 단위 테스트와 로컬 연습 런타임(ADR-039)이 그 경로다.
 3. `EgressRelay`는 전달만 한다. 로직을 넣지 않는다.
 
 **근거**
 
 - `apac-ne`(도쿄권)를 고른 이유는 한국에서 왕복 30-40ms라 체감 지연이 거의 없고, 이
-  권역(일본·한국)이 전부 Anthropic 지원 지역이기 때문이다. `enam`·`us`는 확실하지만
+  권역(일본, 한국)이 전부 Anthropic 지원 지역이기 때문이다. `enam`과 `us`는 확실하지만
   왕복 120ms 이상이 붙는다.
 - 무료 플랜에서 쓴다(하루 10만 요청, 13,000 GB-s). 스트리밍 한 턴이 10초면 약 1.25 GB-s라
   하루 수천 턴까지 여유가 있다. 리뷰어 총량이 15턴(ADR-024)인 규모에서 문제되지 않는다.

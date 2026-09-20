@@ -1,4 +1,4 @@
-# AI 면접 백엔드 Kotlin 이관과 GoCD 파이프라인 도입 — 설계
+# AI 면접 백엔드 Kotlin 이관과 GoCD 파이프라인 도입 - 설계
 
 > **Superseded (2026-09-17).** `2026-09-17-interview-coach-platform-problem-definition.md`가
 > 이 문서를 대체한다. 전제가 바뀌었다: 면접 API 전체를 JVM으로 옮기지 않고 워커가 드릴
@@ -26,7 +26,7 @@
 충분하고, 굳이 JVM 오리진을 둘 이유가 없다. **이 문서는 그 사실을 숨기지 않는다.**
 다만 경력 목적이 설계를 오염시키지 않도록, 아래 원칙을 둔다.
 
-> **원칙 — 이력서에 적고 싶다는 것은 기술 선택의 근거가 될 수 없다.**
+> **원칙 - 이력서에 적고 싶다는 것은 기술 선택의 근거가 될 수 없다.**
 > 어떤 기술을 쓰는 이유가 "공고에 있어서"뿐이라면 쓰지 않는다.
 > 이 원칙 때문에 실제로 기각된 것이 §4.1의 Spring WebFlux다.
 
@@ -43,7 +43,7 @@ workers/interview   src 1,635줄 / test 1,588줄, 테스트 파일 19개
 
 테스트 19개가 auth, token, access-verifier, invite, rate-limit, usage-policy, budget,
 sse, claude, question, prompt, corpus, kv, admin, egress, smoke를 덮고 있다.
-**이관에서 이 테스트들은 부담이 아니라 자산이다 — 행동 계약이 이미 문서화돼 있다.**
+**이관에서 이 테스트들은 부담이 아니라 자산이다 - 행동 계약이 이미 문서화돼 있다.**
 
 ---
 
@@ -158,7 +158,7 @@ boot    조립 + Modulith 검증 테스트
 한정된다. `infra`의 어댑터는 Modulith 모듈 경계 밖에 있다. 코어 경계만 검증하는
 것으로 충분하다고 판단했다. giftify의 `bc:*` 구성과 대조해 확인할 것.
 
-### 4.3 포팅 전략 — characterization test
+### 4.3 포팅 전략 - characterization test
 
 기존 Worker를 지우지 않고 살려둔 채, 같은 요청에 같은 응답을 내는지 대조한다.
 
@@ -202,7 +202,7 @@ Supabase    도쿄 있고 pgvector 도 있으나, 7일 유휴 시 프로젝트 �
             -> 가용성을 설계 주제로 삼는 프로젝트와 정면 충돌
 ```
 
-### 5.2 KV와 PG의 정합성 — 유실을 허용하고 범위를 명시한다
+### 5.2 KV와 PG의 정합성 - 유실을 허용하고 범위를 명시한다
 
 **D5. KV -> PG 반영 실패 시 유실을 허용한다.** 대신 허용 범위를 못 박는다.
 
@@ -229,7 +229,7 @@ audit_log           actor, action, target, created_at
 
 Flyway로 관리하고 마이그레이션을 GoCD 파이프라인 단계에 넣는다. 배포와 스키마
 변경의 순서 문제를 실제로 다루게 되며, 확장-축소(expand-contract) 패턴을 기본으로
-한다 — 롤백 불가능한 파괴적 마이그레이션은 파이프라인에서 거부한다.
+한다 - 롤백 불가능한 파괴적 마이그레이션은 파이프라인에서 거부한다.
 
 ### 5.4 KV 접근 경로
 
@@ -254,7 +254,7 @@ GCP asia-northeast1
 ```
 
 **D7. GoCD는 spot, 앱은 Cloud Run.** spot은 24시간 내 언제든 선점되므로 앱을
-올리면 안 된다. 반면 **CI가 멈추는 것은 참을 수 있다** — 배포만 지연되고 서비스는
+올리면 안 된다. 반면 **CI가 멈추는 것은 참을 수 있다** - 배포만 지연되고 서비스는
 살아 있다. 이 비대칭이 배치를 결정한다.
 
 선점 대응이 별도 과제로 생긴다. GoCD 데이터를 영속 디스크에 두고, 자동 재기동을
@@ -272,7 +272,7 @@ toss.tech의 4단계 진화 중 규모에 맞는 지점을 고른다.
 ```
 1  Pipeline as Code   YAML + Git + gocd-yaml-config-plugin        채택
 2  Template           공통 설정 추상화                             채택
-3  Helm Template      조건문/반복문으로 프로그래머블하게            기각 — 파이프라인 3개
+3  Helm Template      조건문/반복문으로 프로그래머블하게            기각 - 파이프라인 3개
 4  CI 검증            재렌더링 diff 를 테스트로                     채택 (다른 도구로)
 ```
 
@@ -431,7 +431,7 @@ Cloudflare Worker      제한 실측 필요   ★ 미결
 ```
 메트릭, 로그      Cloud Logging + Cloud Monitoring   무료 티어 내 $0
 SLO 대시보드      Grafana Cloud 무료 티어
-자체 구축         하지 않음 — giftify 에 이미 있고, spot 위에 둘 수 없다
+자체 구축         하지 않음 - giftify 에 이미 있고, spot 위에 둘 수 없다
 ```
 
 측정 대상은 §7.3의 가용성 목표를 실제로 재는 것을 우선한다.
@@ -505,7 +505,7 @@ SSE               MockMvc asyncDispatch                   정상/중간실패/�
 접근은 **얇게 세로로 먼저 관통(walking skeleton)** 이다.
 
 ```
-Week 1 — 관통
+Week 1 - 관통
   D1   spot VM 생성(도쿄) + 영속 디스크 + GoCD Server/Agent Compose
        병행: Oracle ARM 확보 크론
   D2   GoCD 파이프라인 YAML 1개 (gocd-yaml-config-plugin)
@@ -515,13 +515,13 @@ Week 1 — 관통
   D6   Worker 프록시 라우트 + characterization 하네스
   D7   버퍼 / spot 선점 시뮬레이션
 
-Week 2 — 이관
+Week 2 - 이관
   D8-9    auth, token, invite 포팅 + 테스트 이식
   D10-11  usage, rate-limit, budget 포팅 + 멱등키 구현
   D12-13  interview, prompt, corpus 포팅 + SSE 계약
   D14     Flyway + Testcontainers. 대조 전량 통과 -> 트래픽 전환
 
-Week 3 — 굳히기
+Week 3 - 굳히기
   D15  GoCD Template 도입
   D16  관측 지표 + SLO 대시보드
   D17  장애 훈련 4건, RTO/RPO 실측 -> INFRA.md 갱신
@@ -550,7 +550,7 @@ Week 3 — 굳히기
 | D9 | SSE 에러를 `event: error`로 프로토콜에 명시. 부분 토큰 계상 |
 | D10 | 메시지 전송에 멱등키 요구 |
 | D11 | 관측은 관리형. spot VM에 두지 않음 |
-| — | Spring WebFlux 기각 (§4.1). 재검토 조건 명시 |
+| - | Spring WebFlux 기각 (§4.1). 재검토 조건 명시 |
 
 ---
 
