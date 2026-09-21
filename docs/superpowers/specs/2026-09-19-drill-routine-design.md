@@ -4,7 +4,7 @@ disclosure: internal
 created: 260919
 project: chan99k-blog
 status: draft
-version: 1.1                     # 1.1 (2026-09-20): D1 scope, D2 no stuck button, D3 subject prefix, D4 uuidv7 id
+version: 1.2                     # 1.1 (2026-09-20): D1 scope, D2 no stuck button, D3 subject prefix, D4 uuidv7 id; 1.2 (2026-09-21): D5 no index key, D6 idempotent open, D7 abandoned is derived
 supersedes:
 superseded_by:
 review_trigger: [second user onboards, more than one missed cron fire a month, sub-project 2 backend starts, Web Speech API fails on the phone I actually use]
@@ -86,7 +86,7 @@ Browser       --> GET /api/admin/drill/{date}        (owner via Access)
               --> POST /api/admin/drill/{date}/turn  = AnswerTurn with drill prompt
                                 --> strip verdict tail, then
                                 --> put DRILLS:stuck:{keyId}:{date}:{n}   never expires
-                                --> put DRILLS:index:{keyId}:{yyyymm}     list of stuck keys
+                                    (month listing = prefix list on stuck:{keyId}:{yyyy-mm}, no index key)
 ```
 Record shape (the expensive part):
 ```json
@@ -163,6 +163,7 @@ Tech: Cloudflare Cron Trigger calling the worker's `scheduled()` handler. The ha
 scheduled(event, env, ctx) -> openDrill(container(env), { now })
 POST /api/admin/drill/open -> same use case, owner via Access   (manual fallback)
 ```
+`OpenDrill` is idempotent per date. It first reads `drill:{keyId}:{date}`; if the record exists it returns it and does nothing else, so a manual open after a cron fire, or a double fire, never rewrites the record or sends Slack twice. Only when the date is new does it pick a slug, write the drill, and notify. In the same pass it settles yesterday: a `drill:{keyId}:{yesterday}` still in `pending` is rewritten as `missed`, and one still in `open` whose session is gone is rewritten as `abandoned`. That is the only place those two terminal states are written; nothing watches TTL expiry. (D6, D7 갱신 2026-09-21)
 On the scheduler choice: Cron Trigger is already a managed scheduler (Cloudflare runs it, we run no process). GCP Cloud Scheduler would swap one vendor's scheduler for another and add a public endpoint that needs its own auth, in exchange for retries and an execution log. Both call the same use case, so switching later is a day's work. Start with Cron; revisit on the miss threshold in Q1.
 Constraint: a Free-plan miss is accepted (P8).
 
@@ -199,9 +200,9 @@ DRILLS:stuck:{keyId}:{date}:{turn}   { schemaVersion, id, keyId, date, postSlug,
                                        selfReport: "stuck"|"answered"|null,
                                        modelVerdict: "sufficient"|"insufficient"|"wrong"|null,
                                        modelReason, createdAt }
-DRILLS:index:{keyId}:{yyyymm}        [ "stuck:{keyId}:{date}:{turn}", ... ]
 DRILLS:cursor:{keyId}                { lastSlug }
 ```
+There is no month index key. An earlier draft kept `index:{keyId}:{yyyymm}` as an array of stuck keys, appended on every turn. On KV that is a read-modify-write with no atomic append, and freshly written keys can be invisible for up to a minute (backend.md), so two turns a minute apart could drop an entry. The date in the key is `YYYY-MM-DD`, so a prefix list on `stuck:{keyId}:{yyyy-mm}` gives the same month view with no second write and no lost update. Export uses that list. (D5 갱신 2026-09-21)
 `keyId` is the subject axis the worker already has: the `KeyRecord` key that owns the session (today only the owner's). It goes into the KV key, not just the value, because KV can only list by prefix. Without it, "every stuck record of this person" is impossible to enumerate once there is more than one person, and these records never expire, so a later rename means rewriting all of them. ADR-043 found the same gap on session keys and deferred it because sessions expire; stuck records do not, so the deferral argument does not apply here. (D3 갱신 2026-09-20)
 
 `id` is a UUIDv7 (`uuid` package, `v7()`), minted when the record is written. It is not the KV key; the natural key above stays for prefix listing. It exists so the record has a stable identity when it is imported into MySQL in sub-project 2: time-ordered, so it indexes well as a primary key, and globally unique across users. Existing `sessionId` keeps its current format; only new records get UUIDv7. (D4 갱신 2026-09-20)
@@ -229,6 +230,8 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 ### Architecture
 ```
    Cloudflare Cron ---> scheduled() ---> OpenDrill
+                                           |  get drill:{keyId}:{date}; exists -> return, no Slack (D6)
+                                           |  settle yesterday: pending -> missed, open w/o session -> abandoned (D7)
                                            |  RoundRobinSelector (CORPUS, DRILLS:cursor:{keyId})
                                            |  put DRILLS:drill:{keyId}:{date}
                                            +-> SlackWebhookNotifier ---> Slack: link /drill?d=
@@ -253,6 +256,9 @@ New code follows the existing rule: use case first, route last, adapters chosen 
 | Session | existing `StartSession` / `AnswerTurn`, new `buildDrillPrompt` with one post |
 | Signal extraction | structured `<self>` + `<verdict>` tail in model reply, stripped before streaming; no stuck button (D2) |
 | Record store | KV namespace `DRILLS`, no TTL, `schemaVersion` on every record, monthly export route from day one |
+| Month listing | prefix list on `stuck:{keyId}:{yyyy-mm}`; no index key, no read-modify-write (D5) |
+| Open idempotency | `OpenDrill` reads `drill:{keyId}:{date}` first; existing record means no rewrite and no second Slack (D6) |
+| Terminal states | `missed` and `abandoned` are written by the next day's `OpenDrill`, not by any TTL watcher (D7) |
 | Record identity | KV key carries the subject: `stuck:{keyId}:{date}:{turn}` (D3); record value carries `id` as UUIDv7 (D4) |
 | Scope | drill only; no extension into the four-phase session in this sub-project (D1) |
 | Privacy | `DRILLS` only behind owner Access; never under `/api/interview/*` |
@@ -324,15 +330,15 @@ New code follows the existing rule: use case first, route last, adapters chosen 
  +-----------------+                   |   selfReport, modelVerdict   |
                                        |   modelReason                |
                                        +------------------------------+
-                                     index {keyId}:{yyyymm} -> [stuck keys]
                                      cursor {keyId} -> lastSlug
+                                     (month view = prefix list stuck {keyId}:{yyyy-mm}, D5)
 ```
 The session is the working copy and expires; the stuck record is the durable copy and is what leaves. `sessionId` on the drill is a pointer, never a dependency: a stuck record must be readable after its session is gone. `keyId` is the one foreign reference that must survive: it is how sub-project 3 will partition records per user. (D3, D4 갱신 2026-09-20)
 Correspondence: `stuck` here is the element type of the Interface View's export array.
 
 ### Interface View
 Three outbound contracts, listed by reversal cost.
-1. **Export** `GET /api/admin/drill/export?month=YYYYMM` returns `StuckRecord[]` with `schemaVersion`. Additive changes only; a breaking change bumps `schemaVersion` and the exporter must still emit old records unchanged.
+1. **Export** `GET /api/admin/drill/export?month=YYYYMM` returns `StuckRecord[]` with `schemaVersion`, built from a prefix list on `stuck:{keyId}:{yyyy-mm}` (D5). Additive changes only; a breaking change bumps `schemaVersion` and the exporter must still emit old records unchanged.
 2. **Verdict tail**: the model reply ends with `<self turn="n">stuck|answered</self><verdict turn="n">sufficient|insufficient|wrong</verdict><reason>...</reason>`. Absent or malformed tail yields `selfReport: null, modelVerdict: null`, never a failed turn. (D2 갱신 2026-09-20)
 3. **Admin routes** `GET /drill/{date}`, `POST /drill/{date}/turn` (SSE, same envelope as interview), `POST /drill/open`, `GET /drill/export`. All under `/api/admin`, owner only. (D2 갱신 2026-09-20: `/stuck` removed)
 Correspondence: `POST /drill/{date}/turn` writes the `stuck` entity of the Information View once, at stream end.
@@ -359,10 +365,11 @@ Correspondence: one `put stuck` per turn; the State View's `open -> closed` tran
 |---------|-------|------|-------------|
 | (none) | cron fires / manual open | `pending` | drill written, Slack sent |
 | `pending` | owner opens page | `open` | session created with drill prompt |
-| `pending` | next cron fires | `missed` | new day's drill written; missed is terminal |
+| `pending` | next day's `OpenDrill` runs | `missed` | yesterday's record rewritten; new day's drill written; missed is terminal |
 | `open` | last follow-up answered | `closed` | closedAt set |
-| `open` | session TTL expires | `abandoned` | stuck records so far are kept |
-Correspondence: `status` is the field on `drill` in the Information View.
+| `open` | next day's `OpenDrill` finds the session gone | `abandoned` | yesterday's record rewritten; stuck records so far are kept |
+| any | `OpenDrill` runs again the same day | unchanged | no write, no Slack (D6) |
+Correspondence: `status` is the field on `drill` in the Information View. `missed` and `abandoned` are written only by the next `OpenDrill` pass; between the event and that pass the stored value is stale and readers treat `open` plus a missing session as abandoned (D7 갱신 2026-09-21).
 
 ## Quality Attribute Scenarios
 
@@ -374,6 +381,8 @@ Correspondence: `status` is the field on `drill` in the Information View.
 | Data durability | session TTL expires mid-drill | two stuck records written | records remain readable via export | `wrangler kv key get` after TTL |
 | Robustness | model reply has no verdict tail or a malformed one | normal turn | stream completes, `selfReport: null, modelVerdict: null`, turn not refunded | unit test on the tail parser |
 | Modifiability | a second user's records must be listed separately | `keyId` in every `DRILLS` key | prefix list on `stuck:{keyId}:` returns only that user's records, no rewrite | unit test on `KvDrillStore` with two keyIds |
+| Robustness | cron fires and the owner hits `/drill/open` the same day | drill already `pending` or `open` | second call returns the existing drill; no rewrite, one Slack message | unit test on `OpenDrill` with an in-memory store and a counting notifier |
+| Data durability | two stuck records written a minute apart | KV eventual consistency | both appear in the month export | unit test on export using prefix list; no index key to lose |
 
 ## Traceability
 
@@ -397,6 +406,9 @@ Correspondence: `status` is the field on `drill` in the Information View.
 | Q4 | ~~When the owner flags stuck before answering, still send the turn for a verdict?~~ Decided 2026-09-20: yes, and there is no flag button. Saying "모르겠다" is the answer; the model transcribes it into `<self>` (D2) | done | Recording, cost | done |
 | Q9 | Subject prefix in `DRILLS` keys. Raised by ADR-043 D on 2026-09-20. Decided the same day: add `keyId` now, because stuck records never expire and a later rename rewrites all of them (D3) | done | Recording | done |
 | Q10 | UUIDv7 as record `id`. Decided 2026-09-20: yes, value field only, KV key stays natural (D4). `sessionId` format unchanged | done | Recording | done |
+| Q11 | Month index key on KV. Found in the 2026-09-21 system-design audit: read-modify-write on KV can lose entries. Decided the same day: drop it, prefix list on `stuck:{keyId}:{yyyy-mm}` (D5) | done | Recording | done |
+| Q12 | Same-day double `OpenDrill` (cron + manual). Decided 2026-09-21: read-before-write, existing record short-circuits (D6) | done | Scheduling | done |
+| Q13 | Who writes `abandoned` when no process watches session TTL? Decided 2026-09-21: the next day's `OpenDrill` settles yesterday; readers derive it in between (D7) | done | Scheduling, Recording | done |
 
 ### 확인 필요
 | # | Question | How |
@@ -415,6 +427,8 @@ Correspondence: `status` is the field on `drill` in the Information View.
 | 확장 계획 | PRD roadmap covers phases; what changes in sub-project 2 is already stated in P2, P3 and the Selection/Recording subdomains | sub-project 2 design starts |
 
 ## 관련 자료
+
+- 2026-09-21: v1.2 changes came from re-reading v1.1 through the engineering plugin's `system-design` framework (Anthropic, knowledge-work-plugins). Three findings, all in error handling: D5, D6, D7.
 
 - PRD: `docs/superpowers/specs/2026-09-17-interview-coach-platform-problem-definition.md`
 - ADRs: 023 (auth), 024 (budget), 026 (context injection), 028 (exit strategy), 034 (single origin), 035 (layers), 036 (access model), 038 (AI Gateway), 041 (turn refund), 042 (egress relay), 043 (multi-user extension points; D3 here answers its point D for stuck records. Drafted 2026-09-20, check ADR.md for its commit status)
