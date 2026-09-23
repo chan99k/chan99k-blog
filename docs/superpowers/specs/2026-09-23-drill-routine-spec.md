@@ -19,12 +19,13 @@ related:
 
 ## Scope
 
-This spec covers everything needed for the drill routine to fire once a day and leave a permanent stuck record, inside `workers/interview` and the Next `/drill` page. In: the `scheduled()` entry and `OpenDrill` use case with per-date idempotency; `DrillSelector` and `Notifier` ports with their KV and Slack adapters; `buildDrillPrompt` and the `<self>`/`<verdict>` tail parser; the `DRILLS` KV namespace with `drill`, `stuck` and `cursor` keys; `RecordStuck`; four owner-only routes under `/api/admin/drill`; and the `/drill` client page with Web Speech dictation and typed fallback. Out: extending a drill into the four-phase session (D1), weakness-first selection (sub-project 2), any reviewer-reachable route touching `DRILLS`, audio storage, retries on Slack failure, running a drill on the local runtime (`npm run local`, recorded as 지금은 필요 없음), and the Kotlin import side of the export contract. The `wrangler.deploy.toml` edits (new namespace id, cron expression, webhook secret) are listed as manual steps, not code.
+This spec covers everything needed for the drill routine to fire once a day and leave a permanent stuck record, inside `workers/interview` and the Next `/today` page. In: the `scheduled()` entry and `OpenDrill` use case with per-date idempotency; `DrillSelector` and `Notifier` ports with their KV and Slack adapters; `buildDrillPrompt` and the `<self>`/`<verdict>` tail parser; the `DRILLS` KV namespace with `drill`, `stuck` and `cursor` keys; `RecordStuck`; four owner-only routes under `/api/admin/drill`; and the `/today` client page with Web Speech dictation and typed fallback. Out: extending a drill into the four-phase session (D1), weakness-first selection (sub-project 2), any reviewer-reachable route touching `DRILLS`, audio storage, retries on Slack failure, running a drill on the local runtime (`npm run local`, recorded as 지금은 필요 없음), and the Kotlin import side of the export contract. The `wrangler.deploy.toml` edits (new namespace id, cron expression, webhook secret) are listed as manual steps, not code.
 
 ## Context
 
 - 상위 설계: [[2026-09-19-drill-routine-design]] v1.2. Decisions implemented: P2, P6, P7, D1, D2, D3, D4, D5, D6, D7.
 - 선행 조건: none in code. Before first deploy: `DRILLS` KV namespace created and its id placed in `wrangler.deploy.toml`; Slack webhook for the drill channel (Q2) stored with `wrangler secret put SLACK_DRILL_WEBHOOK_URL`; cron expression under `[triggers]`. Q5 and Q6 are checked against Cloudflare docs before the `wrangler.toml` edit and the answer recorded in the design doc 확인 필요 table.
+- 용어 (2026-09-23 결정): the screen, Slack and URL say 오늘의 질문 and `/today`; "드릴" never reaches the user or the model. Code, KV, routes under `/api/admin/drill` and this spec keep the name Drill. Mapping recorded in `.claude/rules/domain-language.yaml`.
 - Facts from code [사실, read 2026-09-21]:
   - `CorpusReader.publishedPosts()` returns bodies, not slugs. The port gains `publishedSlugs()` and `post(slug)`.
   - Owner key is `owner:{email lowercased}`, minted by `AuthenticateOwner`. `scheduled()` derives `keyId` from `env.OWNER_EMAIL` the same way.
@@ -187,7 +188,7 @@ async function scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext)
 // logs date, postSlug, created and the notifier result; never the webhook URL
 ```
 
-Slack body: `{ "text": "오늘의 드릴: {title}\nhttps://blog.chan99k.dev/drill?d={date}" }`. `title` is the first `# ` heading of the CORPUS body, else the slug.
+Slack body: `{ "text": "오늘의 질문: {title}\nhttps://blog.chan99k.dev/today?d={date}" }`. `title` is the first `# ` heading of the CORPUS body, else the slug.
 
 ## Data Flow
 
@@ -204,7 +205,7 @@ cron 07:00 KST                         OpenDrill                      DRILLS / C
    |                                       |                                   |
    | (second call the same day: findDrill returns the drill -> return {created:false}, no Slack)
 
-browser /drill?d=today                 routes                          use cases
+browser /today?d=today                 routes                          use cases
    |                                       |                                   |
    |-- GET /api/admin/drill/{date} ------->|-- findDrill ---------------------->|
    |                                       |-- pending? StartSession(empty seed), saveDrill(open, sessionId)
@@ -239,13 +240,13 @@ Rules:
 | E2 | Slack webhook returns non-2xx or throws | Drill stays `pending`, error logged with date and status code, no retry, `open` still returns 200 with `created: true` | `OpenDrill` wraps `Notifier.notify` |
 | E3 | Yesterday's drill is still `pending` when today's `OpenDrill` runs | Yesterday becomes `missed` before today's record is written (D7) | `OpenDrill` settle step |
 | E4 | Yesterday's drill is `open` and its session has expired (TTL 3600 s) | Yesterday becomes `abandoned`; stuck records already written stay untouched | `OpenDrill` settle step |
-| E5 | `turn` POST on an `open` drill whose session no longer exists | 404 `SESSION_NOT_FOUND`, drill status unchanged; the page shows "내일 다시" and hides the input | `AnswerTurn` session gate, `/drill` page |
+| E5 | `turn` POST on an `open` drill whose session no longer exists | 404 `SESSION_NOT_FOUND`, drill status unchanged; the page shows "내일 다시" and hides the input | `AnswerTurn` session gate, `/today` page |
 | E6 | Model reply at turn >= 2 has no tail or a malformed tail | StuckRecord written with `selfReport`, `modelVerdict`, `modelReason` all null; turn is not refunded | `parseVerdictTail` never throws, `RecordStuck` |
 | E7 | Model never emits `<done/>` | `RecordStuck` closes the drill when `turn >= 5`; finish frame carries `done: true` | `RecordStuck` hard cap |
 | E8 | KV put for the StuckRecord fails after the stream completed | Error frame sent, session already saved; resending the same content rewrites the same `stuck:{keyId}:{date}:{turn}` key. Accepted: last write wins | `turn` route `onFinish` |
 | E9 | Zero published posts in `CORPUS` | `open` returns 500 `CORPUS_READ_ERROR`; no drill, no cursor change, no Slack | `OpenDrill` before selection |
 | E10 | `cursor.lastSlug` is no longer in the published list | Selection restarts from the first slug of the sorted list | `nextSlug` |
-| E11 | Web Speech API absent or microphone permission denied | Mic button hidden, textarea only; no error banner | `/drill` page feature detection |
+| E11 | Web Speech API absent or microphone permission denied | Mic button hidden, textarea only; no error banner | `/today` page feature detection |
 | E12 | Reviewer cookie hits any `/api/admin/drill/*` route | 403 `ACCESS_FORBIDDEN` before any `DRILLS` read | owner-role middleware |
 | E13 | Owner answers across midnight (Asia/Seoul) | `date` on the drill and its records stays the opening date; the next `OpenDrill` leaves the drill alone while its session exists | `Drill.date` fixed at open, settle step checks session |
 | E14 | `export` for a month with no records | 200 with `[]` and the attachment header | `export` route |
@@ -279,7 +280,7 @@ Parsing
 
 Export and UI
 - [ ] AC16. `GET .../export?month=202609` returns records sorted by `(date, turn)` with the attachment header; an empty month returns `[]`; `month=2026-9` returns 400. (route)
-- [ ] AC17. `/drill` renders the textarea without the mic button when `window.SpeechRecognition` and `webkitSpeechRecognition` are both undefined. (frontend vitest, mocked window)
+- [ ] AC17. `/today` renders the textarea without the mic button when `window.SpeechRecognition` and `webkitSpeechRecognition` are both undefined. (frontend vitest, mocked window)
 - [ ] AC18. Owner completes one full drill on production and a record appears in that month's export. (manual, first deploy)
 
 ## Sub-issue Breakdown
@@ -291,7 +292,7 @@ Export and UI
 | S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated; container wires `drills`, `selector`, `notifier` | AC1–AC5 |
 | S4 | `RecordStuck` and `AnswerTurn` `promptFor` override | application | S2 | `AnswerTurn` accepts optional `promptFor`; interview callers unchanged and the existing interview suite passes untouched; `RecordStuck` writes one record per turn >= 2 and closes on `<done/>` or turn 5 | AC10, AC11 (usecase half), AC12 |
 | S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper that strips the tail and emits the extended finish frame, `scheduled()` export in `src/index.ts` | AC7–AC9, AC11, AC13, AC16 |
-| S6 | `/drill` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1) | AC17 |
+| S6 | `/today` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1) | AC17 |
 | S7 | Deploy and first live drill | ops | S6 | `DRILLS` namespace created, id in `wrangler.deploy.toml`, `SLACK_DRILL_WEBHOOK_URL` set, cron expression added, Q5/Q6 answered from Cloudflare docs, one real drill completed and exported | AC18 |
 | S8 | Ubiquitous language sync | docs | S1–S6 | Terms that changed during implementation reflected in `.claude/rules/domain-language.yaml`; design doc 확인 필요 table updated; `prd.yaml` marks the drill routine implemented | none |
 

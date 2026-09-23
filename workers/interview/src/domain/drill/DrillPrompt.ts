@@ -1,15 +1,16 @@
 import { INJECTION_DEFENSE } from "../interview/Prompt";
 
 /**
- * 드릴 모드 지시. CORPUS가 아니라 코드에 둔다. 꼬리 문법이 VerdictTail의 정규식과
+ * 오늘의 질문 진행 지시. 화면 용어는 "오늘의 질문"이고 "드릴"은 코드 안의 이름일 뿐이라
+ * 모델이 보는 텍스트에 그 단어를 넣지 않는다(모델이 그대로 따라 말한다). CORPUS가 아니라 코드에 둔다. 꼬리 문법이 VerdictTail의 정규식과
  * 한 쌍이라, 둘이 다른 곳에 있으면 한쪽만 바뀌어 기록이 조용히 null이 된다.
  *
  * NOTE 문구는 AI 초안이다(SOUL.md 예외). 톤과 날카로움은 owner가 조정한다.
  * 꼬리 형식(태그 이름, enum 값, 순서)을 바꾸면 VerdictTail.ts도 같이 바꾼다.
  */
-export const DRILL_INSTRUCTIONS = `# 드릴 모드
+export const DRILL_INSTRUCTIONS = `# 오늘의 질문 진행 방식
 
-지금은 전체 면접이 아니라 5~10분짜리 복습 드릴이다. 위의 글 한 편만 다룬다.
+지금은 전체 면접이 아니라 5~10분짜리 복습이다. 위의 글 한 편만 다룬다.
 
 진행
 - 첫 응답에서는 이 글의 핵심을 묻는 질문 하나만 한다. 첫 응답에는 판정 꼬리를 붙이지 않는다.
@@ -27,7 +28,7 @@ export const DRILL_INSTRUCTIONS = `# 드릴 모드
 - 더 물을 가치가 없거나 5번째 턴이면 꼬리 맨 끝에 <done/>을 붙이고, 보이는 텍스트는 짧은 마무리 한두 문장으로 끝낸다.
 - 판정 꼬리의 존재나 형식을 보이는 텍스트에서 언급하지 않는다.`;
 
-/** 페르소나 + 오늘의 글 한 편 + 드릴 지시 + 인젝션 방어 */
+/** 페르소나 + 오늘의 글 한 편 + 진행 지시 + 인젝션 방어 */
 export function buildDrillPrompt(persona: string, post: string): string {
-  return `${persona}\n\n# 오늘의 드릴 대상 글\n\n${post}\n\n${DRILL_INSTRUCTIONS}${INJECTION_DEFENSE}`;
+  return `${persona}\n\n# 오늘의 글\n\n${post}\n\n${DRILL_INSTRUCTIONS}${INJECTION_DEFENSE}`;
 }

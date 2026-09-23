@@ -143,8 +143,8 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   CLAUDE_API_ERROR:
     "AI 면접 기능이 현재 중단돼 있습니다. 이 서비스가 올라가 있는 Cloudflare가 요청을 홍콩 리전으로 내보내는데, Anthropic이 해당 지역을 차단하면서 모델 호출이 막혔습니다. 호출 경로를 옮기는 작업을 진행 중입니다.",
   CORPUS_READ_ERROR: "면접 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
-  DRILL_NOT_FOUND: "오늘의 드릴을 찾지 못했습니다. 알림 링크로 다시 들어와 주세요.",
-  DRILL_NOT_OPEN: "이미 끝난 드릴입니다. 내일 다시 만나요.",
+  DRILL_NOT_FOUND: "오늘의 질문을 찾지 못했습니다. 알림 링크로 다시 들어와 주세요.",
+  DRILL_NOT_OPEN: "오늘의 질문은 이미 끝났습니다. 내일 다시 만나요.",
   INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
 

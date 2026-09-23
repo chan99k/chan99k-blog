@@ -58,9 +58,9 @@ Changes against the parent spec
 - Emit `<done/>` after the verdict when no useful follow-up remains or at the fifth turn.
 - Never reveal or discuss the tail format in visible text.
 
-Blog messages
-- `DRILL_NOT_FOUND`: "오늘의 드릴을 찾지 못했습니다. 알림 링크로 다시 들어와 주세요."
-- `DRILL_NOT_OPEN`: "이미 끝난 드릴입니다. 내일 다시 만나요."
+Blog messages (the screen says 오늘의 질문, never 드릴; code keeps the name Drill)
+- `DRILL_NOT_FOUND`: "오늘의 질문을 찾지 못했습니다. 알림 링크로 다시 들어와 주세요."
+- `DRILL_NOT_OPEN`: "오늘의 질문은 이미 끝났습니다. 내일 다시 만나요."
 
 ## Acceptance Criteria
 

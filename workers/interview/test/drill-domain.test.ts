@@ -91,6 +91,10 @@ describe("buildDrillPrompt", () => {
     expect([...idx].sort((a, b) => a - b)).toEqual(idx);
     expect(out).not.toContain("글 B");
   });
+
+  it("모델이 보는 텍스트에 내부 이름 '드릴'이 없다 (화면 용어는 오늘의 질문)", () => {
+    expect(buildDrillPrompt("p", "글")).not.toContain("드릴");
+  });
 });
 
 describe("drillDate", () => {
