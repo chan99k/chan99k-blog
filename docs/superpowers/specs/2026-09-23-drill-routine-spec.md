@@ -6,7 +6,7 @@ project: chan99k-blog
 status: draft
 scale: full
 tags: [interview, drill, cloudflare-workers, spec]
-jira_issue:
+jira_issue: C9K-78
 linear_issue:
 related:
   - "[[2026-09-19-drill-routine-design]]"
@@ -96,9 +96,15 @@ export function buildDrillPrompt(persona: string, post: string): string;
 
 // DrillCursor.ts
 export interface DrillCursor { lastSlug: string | null }
-export function nextSlug(published: string[], cursor: DrillCursor): string;
+export function nextSlug(published: string[], cursor: DrillCursor): string | null;
 // published is sorted ascending. Returns the slug after lastSlug, wrapping to the first.
-// Returns the first slug when lastSlug is null or not in the list.
+// Returns the first slug when lastSlug is null or not in the list. Returns null for an empty list
+// (the domain returns verdicts, never throws); OpenDrill maps null to CORPUS_READ_ERROR.
+
+// Id.ts
+export function uuidv7(ms: number, random: Uint8Array): string;
+// RFC 9562 layout from a caller-supplied clock and 10 random bytes, so the domain stays pure.
+// Callers in S3/S4 pass Date.now() and crypto.getRandomValues(new Uint8Array(10)).
 ```
 
 `Message { role: "user" | "assistant"; content: string }` is reused from `src/domain/interview/Session.ts`.
@@ -137,7 +143,7 @@ interface Notifier {
 }
 ```
 
-`src/domain/ErrorCode.ts` gains `"DRILL_NOT_FOUND"` and `"DRILL_NOT_OPEN"`.
+`src/domain/ErrorCode.ts` gains `"DRILL_NOT_FOUND"` and `"DRILL_NOT_OPEN"`. `INJECTION_DEFENSE` in `domain/interview/Prompt.ts` becomes exported so `buildDrillPrompt` can reuse it.
 
 ## API Contract
 
@@ -280,12 +286,12 @@ Export and UI
 
 | # | Sub-issue | Layer | Depends on | 완료 조건 | Covers |
 |---|---|---|---|---|---|
-| S1 | Drill domain types and pure functions | domain | none | `Drill`, `drillDate`, `StuckRecord`, `DrillCursor`, `parseVerdictTail`, `nextSlug`, `buildDrillPrompt` under `src/domain/drill/`; `DRILL_NOT_FOUND` and `DRILL_NOT_OPEN` added; ESLint layer rule passes | AC6, AC14, AC15 |
+| S1 | Drill domain types and pure functions | domain | none | `Drill`, `drillDate`, `StuckRecord`, `DrillCursor`, `parseVerdictTail`, `nextSlug`, `buildDrillPrompt`, `uuidv7` under `src/domain/drill/`; `DRILL_NOT_FOUND` and `DRILL_NOT_OPEN` added to `ErrorCode.ts` and to the blog's `MESSAGES` map (its `Record<InterviewErrorCode, string>` type breaks the build otherwise); ESLint layer rule passes. Detail: [[2026-09-23-drill-s1-domain-spec-light]] | AC6, AC14, AC15 |
 | S2 | Ports and KV adapters | application, infrastructure | S1 | `DrillStore`, `DrillSelector`, `Notifier` in `ports.ts`; `CorpusReader` gains `publishedSlugs` and `post`; `KvDrillStore`, `KvCorpusReader` extension, `SlackNotifier`, in-memory doubles; `DRILLS` binding in `wrangler.toml` and `wrangler.test.toml` | enables S3+ |
 | S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated; container wires `drills`, `selector`, `notifier` | AC1–AC5 |
 | S4 | `RecordStuck` and `AnswerTurn` `promptFor` override | application | S2 | `AnswerTurn` accepts optional `promptFor`; interview callers unchanged and the existing interview suite passes untouched; `RecordStuck` writes one record per turn >= 2 and closes on `<done/>` or turn 5 | AC10, AC11 (usecase half), AC12 |
 | S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper that strips the tail and emits the extended finish frame, `scheduled()` export in `src/index.ts` | AC7–AC9, AC11, AC13, AC16 |
-| S6 | `/drill` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, `DRILL_NOT_FOUND` and `DRILL_NOT_OPEN` in the error map, "내일 다시" state | AC17 |
+| S6 | `/drill` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1) | AC17 |
 | S7 | Deploy and first live drill | ops | S6 | `DRILLS` namespace created, id in `wrangler.deploy.toml`, `SLACK_DRILL_WEBHOOK_URL` set, cron expression added, Q5/Q6 answered from Cloudflare docs, one real drill completed and exported | AC18 |
 | S8 | Ubiquitous language sync | docs | S1–S6 | Terms that changed during implementation reflected in `.claude/rules/domain-language.yaml`; design doc 확인 필요 table updated; `prd.yaml` marks the drill routine implemented | none |
 
