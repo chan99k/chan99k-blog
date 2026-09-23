@@ -1,0 +1,128 @@
+import { describe, it, expect } from "vitest";
+import { drillDate } from "../src/domain/drill/Drill";
+import { nextSlug } from "../src/domain/drill/DrillCursor";
+import { parseVerdictTail } from "../src/domain/drill/VerdictTail";
+import { buildDrillPrompt, DRILL_INSTRUCTIONS } from "../src/domain/drill/DrillPrompt";
+import { uuidv7 } from "../src/domain/drill/Id";
+import { INJECTION_DEFENSE } from "../src/domain/interview/Prompt";
+import { INTERVIEW_ERROR_CODES, isInterviewErrorCode } from "../src/domain/ErrorCode";
+
+describe("nextSlug", () => {
+  const published = ["a", "b", "c"];
+  it.each([
+    [null, "a"],
+    ["a", "b"],
+    ["b", "c"],
+    ["c", "a"], // 끝에서 처음으로 돈다
+    ["gone", "a"], // 발행 목록에서 사라진 슬러그면 처음부터
+  ])("lastSlug=%s 다음은 %s", (lastSlug, expected) => {
+    expect(nextSlug(published, { lastSlug })).toBe(expected);
+  });
+
+  it("빈 목록이면 throw하지 않고 null을 돌려준다", () => {
+    expect(nextSlug([], { lastSlug: null })).toBeNull();
+    expect(nextSlug([], { lastSlug: "a" })).toBeNull();
+  });
+});
+
+describe("parseVerdictTail", () => {
+  const TAIL =
+    '<self turn="2">stuck</self><verdict turn="2">insufficient</verdict><reason>트랜잭션 경계를 빼먹었다.</reason>';
+
+  it("정상 꼬리를 떼어내고 필드를 채운다", () => {
+    const r = parseVerdictTail(`좋습니다. 다음 질문입니다.\n${TAIL}`);
+    expect(r).toEqual({
+      visible: "좋습니다. 다음 질문입니다.",
+      turn: 2,
+      selfReport: "stuck",
+      modelVerdict: "insufficient",
+      modelReason: "트랜잭션 경계를 빼먹었다.",
+      done: false,
+    });
+  });
+
+  it("태그 사이 공백과 줄바꿈, 끝의 <done/>을 허용한다", () => {
+    const r = parseVerdictTail(
+      '마지막입니다.\n\n<self turn="5">answered</self>\n  <verdict turn="5">sufficient</verdict>\n<reason>충분하다.</reason>\n<done/>\n',
+    );
+    expect(r.visible).toBe("마지막입니다.");
+    expect(r.selfReport).toBe("answered");
+    expect(r.modelVerdict).toBe("sufficient");
+    expect(r.done).toBe(true);
+  });
+
+  it("<reason>이 없으면 modelReason만 null이다", () => {
+    const r = parseVerdictTail(
+      '질문.<self turn="3">answered</self><verdict turn="3">wrong</verdict>',
+    );
+    expect(r.modelVerdict).toBe("wrong");
+    expect(r.modelReason).toBeNull();
+    expect(r.visible).toBe("질문.");
+  });
+
+  it.each([
+    ["알 수 없는 enum", '본문<self turn="2">maybe</self><verdict turn="2">sufficient</verdict>'],
+    ["본문 중간의 꼬리", `앞${TAIL}뒤에 텍스트가 더 있다`],
+    ["꼬리 없음", "첫 질문입니다."],
+    ["빈 문자열", ""],
+  ])("%s는 꼬리 없음으로 처리한다", (_, full) => {
+    const r = parseVerdictTail(full);
+    expect(r).toEqual({
+      visible: full,
+      turn: null,
+      selfReport: null,
+      modelVerdict: null,
+      modelReason: null,
+      done: false,
+    });
+  });
+});
+
+describe("buildDrillPrompt", () => {
+  it("페르소나, 글 하나, 드릴 지시, 인젝션 방어를 순서대로 담는다", () => {
+    const out = buildDrillPrompt("너는 면접관이다", "글 A 본문");
+    const idx = [
+      out.indexOf("너는 면접관이다"),
+      out.indexOf("글 A 본문"),
+      out.indexOf(DRILL_INSTRUCTIONS),
+      out.indexOf(INJECTION_DEFENSE),
+    ];
+    expect(idx.every((i) => i >= 0)).toBe(true);
+    expect([...idx].sort((a, b) => a - b)).toEqual(idx);
+    expect(out).not.toContain("글 B");
+  });
+});
+
+describe("drillDate", () => {
+  it("Asia/Seoul 자정을 경계로 날짜가 바뀐다", () => {
+    expect(drillDate(new Date("2026-09-22T15:00:00Z"))).toBe("2026-09-23");
+    expect(drillDate(new Date("2026-09-22T14:59:59Z"))).toBe("2026-09-22");
+  });
+});
+
+describe("uuidv7", () => {
+  const zeros = new Uint8Array(10);
+
+  it("시각을 앞 48비트에 담고 version 7, variant 10을 세운다", () => {
+    const id = uuidv7(0x0190_0000_0000, zeros);
+    expect(id).toBe("01900000-0000-7000-8000-000000000000");
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  it("난수 바이트가 있어도 version, variant 비트는 유지된다", () => {
+    const id = uuidv7(1, new Uint8Array(10).fill(0xff));
+    expect(id).toBe("00000000-0001-7fff-bfff-ffffffffffff");
+  });
+
+  it("ms가 커지면 문자열 정렬도 커진다", () => {
+    const ids = [1, 2, 1_000, 1_758_585_600_000].map((ms) => uuidv7(ms, zeros));
+    expect([...ids].sort()).toEqual(ids);
+  });
+});
+
+describe("drill error codes", () => {
+  it("DRILL_NOT_FOUND, DRILL_NOT_OPEN이 닫힌 목록에 있다", () => {
+    expect(INTERVIEW_ERROR_CODES).toContain("DRILL_NOT_FOUND");
+    expect(isInterviewErrorCode("DRILL_NOT_OPEN")).toBe(true);
+  });
+});
