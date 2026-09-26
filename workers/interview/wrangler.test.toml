@@ -27,6 +27,11 @@ id = "placeholder_counters"
 binding = "CORPUS"
 id = "placeholder_corpus"
 
+# 오늘의 질문 기록(코드 이름 Drill). 만료 없는 영구 기록이라 다른 네임스페이스와 분리한다.
+[[kv_namespaces]]
+binding = "DRILLS"
+id = "placeholder_drills"
+
 # 모델 호출의 egress colo를 도쿄로 고정하는 릴레이(ADR-042).
 # DO 안에서 나가는 subrequest는 DO가 놓인 colo에서 나가고, 그 위치는 코드가 지정한다.
 [[durable_objects.bindings]]

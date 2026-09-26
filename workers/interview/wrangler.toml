@@ -21,6 +21,11 @@ id = "placeholder_counters"
 binding = "CORPUS"
 id = "placeholder_corpus"
 
+# 오늘의 질문 기록(코드 이름 Drill). 만료 없는 영구 기록이라 다른 네임스페이스와 분리한다.
+[[kv_namespaces]]
+binding = "DRILLS"
+id = "placeholder_drills"
+
 # Cloudflare Access(/admin 경로) 설정. 식별자라 평문이고, 시크릿은 wrangler secret으로만 넣는다.
 # ACCESS_AUD는 Access 애플리케이션을 만든 뒤 실값으로 교체한다(7단계).
 [vars]

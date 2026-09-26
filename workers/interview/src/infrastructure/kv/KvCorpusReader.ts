@@ -16,5 +16,20 @@ export function kvCorpusReader(corpus: KVNamespace): CorpusReader {
       // 개별 slug null(누락)은 건너뛰고 나머지로 진행
       return bodies.filter((b): b is string => b !== null);
     },
+    publishedSlugs: async () => {
+      const slugs: string[] = [];
+      let cursor: string | undefined;
+      // list는 한 번에 최대 1000개라 끝까지 따라간다
+      for (;;) {
+        const page = await corpus.list({ prefix: POSTS, cursor });
+        slugs.push(...page.keys.map((k) => k.name.slice(POSTS.length)));
+        if (page.list_complete) break;
+        cursor = page.cursor;
+      }
+      return slugs.sort();
+    },
+    post: (slug) => corpus.get(POSTS + slug),
   };
 }
+
+const POSTS = "posts:";

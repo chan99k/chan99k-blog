@@ -7,6 +7,8 @@ export interface Env {
   SESSIONS: KVNamespace;
   COUNTERS: KVNamespace;
   CORPUS: KVNamespace;
+  /** 오늘의 질문과 막힘 기록. 만료 없는 영구 기록이다(P2) */
+  DRILLS: KVNamespace;
   TOKEN_SIGNING_SECRET: string;
   ANTHROPIC_API_KEY: string;
   /**
@@ -25,5 +27,7 @@ export interface Env {
    * 워커 colo에서 그대로 나간다 — 단위 테스트가 그 경로다.
    */
   EGRESS?: DurableObjectNamespace;
+  /** 오늘의 질문 알림을 보낼 Slack webhook. 시크릿이며 로그에 남기지 않는다 */
+  SLACK_DRILL_WEBHOOK_URL?: string;
   ASSETS: Fetcher; // 블로그 정적 산출물 서빙
 }

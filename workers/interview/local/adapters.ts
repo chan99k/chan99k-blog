@@ -74,19 +74,27 @@ export function zeroBudgetLedger(): BudgetLedger {
  * SSOT는 upload-corpus.mjs이며, 그쪽이 바뀌면 여기도 따라 고친다.
  */
 export function fileCorpusReader(repoRoot: string): CorpusReader {
+  const published = async () => {
+    const raw = await readFile(path.join(repoRoot, ".velite", "posts.json"), "utf8").catch(
+      () => null,
+    );
+    if (!raw) {
+      console.warn("[corpus] .velite/posts.json이 없습니다 — 글 없이 진행합니다 (npm run build)");
+      return [];
+    }
+    const posts = JSON.parse(raw) as { status?: string; slug?: string; raw?: string }[];
+    return posts.filter((p) => p.status === "published");
+  };
   return {
     persona: () => readFile(path.join(repoRoot, "SOUL.md"), "utf8"),
-    publishedPosts: async () => {
-      const raw = await readFile(path.join(repoRoot, ".velite", "posts.json"), "utf8").catch(
-        () => null,
-      );
-      if (!raw) {
-        console.warn("[corpus] .velite/posts.json이 없습니다 — 글 없이 진행합니다 (npm run build)");
-        return [];
-      }
-      const posts = JSON.parse(raw) as { status?: string; raw?: string }[];
-      return posts.filter((p) => p.status === "published").map((p) => p.raw ?? "");
-    },
+    publishedPosts: async () => (await published()).map((p) => p.raw ?? ""),
+    // upload-corpus.mjs가 posts:{slug}로 올리는 것과 같은 슬러그다
+    publishedSlugs: async () =>
+      (await published())
+        .map((p) => p.slug)
+        .filter((s): s is string => typeof s === "string")
+        .sort(),
+    post: async (slug) => (await published()).find((p) => p.slug === slug)?.raw ?? null,
   };
 }
 

@@ -1,5 +1,8 @@
 import type { KeyRecord } from "../domain/access/KeyRecord";
 import type { UsageSnapshot } from "../domain/access/UsagePolicy";
+import type { Drill } from "../domain/drill/Drill";
+import type { DrillCursor } from "../domain/drill/DrillCursor";
+import type { StuckRecord } from "../domain/drill/StuckRecord";
 import type { Message, Session } from "../domain/interview/Session";
 
 /**
@@ -46,6 +49,37 @@ export interface BudgetLedger {
 export interface CorpusReader {
   persona(): Promise<string>;
   publishedPosts(): Promise<string[]>;
+  /** 발행글 슬러그, 오름차순. 오늘의 질문이 글 하나를 고를 때 쓴다 */
+  publishedSlugs(): Promise<string[]>;
+  /** 슬러그 하나의 본문. 없으면 null */
+  post(slug: string): Promise<string | null>;
+}
+
+/**
+ * 오늘의 질문 기록 저장소. 기록은 영구다(P2). 어댑터는 만료를 걸지 않는다.
+ * 키에 주체(keyId)가 들어가 멀티유저로 넓혀도 다시 쓰지 않는다(D3).
+ */
+export interface DrillStore {
+  findDrill(keyId: string, date: string): Promise<Drill | null>;
+  saveDrill(drill: Drill): Promise<void>;
+  saveStuck(record: StuckRecord): Promise<void>;
+  /** yearMonth는 "YYYY-MM". (date, turn) 순으로 돌려준다 */
+  listStuck(keyId: string, yearMonth: string): Promise<StuckRecord[]>;
+  findCursor(keyId: string): Promise<DrillCursor | null>;
+  saveCursor(keyId: string, cursor: DrillCursor): Promise<void>;
+}
+
+/**
+ * 오늘의 글을 고른다. 지금은 순환뿐이지만 하위 프로젝트 2에서 약점 우선 선택으로
+ * 바뀌는 자리라 포트로 둔다. 빈 목록일 때만 null.
+ */
+export interface DrillSelector {
+  pick(published: string[], cursor: DrillCursor): Promise<string | null>;
+}
+
+/** 알림 한 건을 보낸다. 실패(2xx 아님)는 던진다. 재시도는 하지 않는다 */
+export interface Notifier {
+  notify(message: { text: string }): Promise<void>;
 }
 
 export interface ModelRequest {
