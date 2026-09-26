@@ -137,7 +137,7 @@ interface DrillStore {
   saveCursor(keyId: string, cursor: DrillCursor): Promise<void>;
 }
 interface DrillSelector {
-  pick(published: string[], cursor: DrillCursor): Promise<string>;
+  pick(published: string[], cursor: DrillCursor): Promise<string | null>;   // null only for an empty list
 }
 interface Notifier {
   notify(message: { text: string }): Promise<void>;   // throws on non-2xx
@@ -288,7 +288,7 @@ Export and UI
 | # | Sub-issue | Layer | Depends on | 완료 조건 | Covers |
 |---|---|---|---|---|---|
 | S1 | Drill domain types and pure functions | domain | none | `Drill`, `drillDate`, `StuckRecord`, `DrillCursor`, `parseVerdictTail`, `nextSlug`, `buildDrillPrompt`, `uuidv7` under `src/domain/drill/`; `DRILL_NOT_FOUND` and `DRILL_NOT_OPEN` added to `ErrorCode.ts` and to the blog's `MESSAGES` map (its `Record<InterviewErrorCode, string>` type breaks the build otherwise); ESLint layer rule passes. Detail: [[2026-09-23-drill-s1-domain-spec-light]] | AC6, AC14, AC15 |
-| S2 | Ports and KV adapters | application, infrastructure | S1 | `DrillStore`, `DrillSelector`, `Notifier` in `ports.ts`; `CorpusReader` gains `publishedSlugs` and `post`; `KvDrillStore`, `KvCorpusReader` extension, `SlackNotifier`, in-memory doubles; `DRILLS` binding in `wrangler.toml` and `wrangler.test.toml` | enables S3+ |
+| S2 | Ports and KV adapters | application, infrastructure | S1 | `DrillStore`, `DrillSelector`, `Notifier` in `ports.ts`; `CorpusReader` gains `publishedSlugs` and `post`; `KvDrillStore`, `KvCorpusReader` extension, `SlackNotifier`, `CyclicDrillSelector` (tests use Miniflare KV, no in-memory doubles; container wiring moves to S3); `DRILLS` binding in `wrangler.toml` and `wrangler.test.toml` | enables S3+ |
 | S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated; container wires `drills`, `selector`, `notifier` | AC1–AC5 |
 | S4 | `RecordStuck` and `AnswerTurn` `promptFor` override | application | S2 | `AnswerTurn` accepts optional `promptFor`; interview callers unchanged and the existing interview suite passes untouched; `RecordStuck` writes one record per turn >= 2 and closes on `<done/>` or turn 5 | AC10, AC11 (usecase half), AC12 |
 | S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper that strips the tail and emits the extended finish frame, `scheduled()` export in `src/index.ts` | AC7–AC9, AC11, AC13, AC16 |
