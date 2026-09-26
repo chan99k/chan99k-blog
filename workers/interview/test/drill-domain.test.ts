@@ -92,6 +92,15 @@ describe("buildDrillPrompt", () => {
     expect(out).not.toContain("글 B");
   });
 
+  it("지시문이 파서와 같은 꼬리 태그를 가르친다 (둘은 한 쌍)", () => {
+    for (const tag of ['<self turn="N">', "</self>", '<verdict turn="N">', "</verdict>", "<reason>", "</reason>", "<done/>"]) {
+      expect(DRILL_INSTRUCTIONS).toContain(tag);
+    }
+    for (const v of ["stuck", "answered", "sufficient", "insufficient", "wrong"]) {
+      expect(DRILL_INSTRUCTIONS).toContain(v);
+    }
+  });
+
   it("모델이 보는 텍스트에 내부 이름 '드릴'이 없다 (화면 용어는 오늘의 질문)", () => {
     expect(buildDrillPrompt("p", "글")).not.toContain("드릴");
   });
