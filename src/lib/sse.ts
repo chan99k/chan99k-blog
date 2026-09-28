@@ -14,6 +14,9 @@ export interface SseCallbacks {
   onError: (message: string) => void;
 }
 
+const EOF_MESSAGE =
+  "응답을 받는 중 연결이 끊어졌습니다. 잠시 후 다시 시도해 주세요.";
+
 // 워커 프레임: data: {json}\n\n (type: text|finish|error)
 export async function parseSseStream(
   body: ReadableStream<Uint8Array>,
@@ -22,13 +25,14 @@ export async function parseSseStream(
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let terminated = false;
   try {
-    for (;;) {
+    for (; !terminated; ) {
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       let sep: number;
-      while ((sep = buffer.indexOf("\n\n")) !== -1) {
+      while (!terminated && (sep = buffer.indexOf("\n\n")) !== -1) {
         const event = buffer.slice(0, sep);
         buffer = buffer.slice(sep + 2);
         const line = event.trim();
@@ -42,10 +46,16 @@ export async function parseSseStream(
           continue; // 파싱 불가 프레임은 무시
         }
         if (frame.type === "text") cb.onText(frame.text ?? "");
-        else if (frame.type === "finish") cb.onFinish(frame as FinishFrame);
-        else if (frame.type === "error") cb.onError(frame.message ?? "스트림 오류");
+        else if (frame.type === "finish") {
+          cb.onFinish(frame as FinishFrame);
+          terminated = true;
+        } else if (frame.type === "error") {
+          cb.onError(frame.message ?? "스트림 오류");
+          terminated = true;
+        }
       }
     }
+    if (!terminated) cb.onError(EOF_MESSAGE);
   } finally {
     reader.releaseLock();
   }
