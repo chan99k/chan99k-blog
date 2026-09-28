@@ -12,23 +12,24 @@ interview.post("/api/interview/sessions", authMiddleware, async (c) => {
   type Body = { questionId?: string; mode?: "standard" | "deep" };
   const body = await c.req.json<Body>().catch(() => ({}) as Body);
 
-  const session = await startSession(c.get("container"), {
+  const result = await startSession(c.get("container"), {
     key: c.get("key"),
     now: new Date(),
     sessionId: crypto.randomUUID(),
     questionId: body.questionId,
+    mode: body.mode,
   });
 
   return c.json(
     {
-      sessionId: session.sessionId,
-      mode: body.mode ?? "standard",
-      phase: session.phase,
+      sessionId: result.session.sessionId,
+      mode: result.mode,
+      phase: result.session.phase,
       status: "active",
-      createdAt: session.startedAt,
+      createdAt: result.session.startedAt,
       // 확정된 질문을 돌려준다 — 클라이언트가 보낸 id가 낡았을 수 있으므로
       // 화면에 깔 첫 이력은 서버가 준 이 값이어야 한다.
-      messages: session.messages,
+      messages: result.session.messages,
     },
     201,
   );
