@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { AppError } from "../../errors";
 import type { Container } from "./container";
 import admin from "./routes/admin";
+import drill from "./routes/drill";
 import interview from "./routes/interview";
 import invite from "./routes/invite";
 import type { Env } from "../../types";
@@ -36,6 +37,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   app.get("/health", (c) => c.json({ ok: true }));
   app.route("/", admin);
+  app.route("/", drill);
   app.route("/", invite);
   app.route("/", interview);
 

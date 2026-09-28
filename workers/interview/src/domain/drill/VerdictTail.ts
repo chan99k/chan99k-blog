@@ -41,3 +41,20 @@ export function parseVerdictTail(full: string): ParsedReply {
     done: m[5] !== undefined,
   };
 }
+
+const TAIL_START = "<self";
+
+/**
+ * 스트리밍 중 지금까지 받은 텍스트에서 "내보내도 안전한" 끝 위치.
+ * 꼬리는 항상 `<self`로 시작하므로 그 앞까지만 내보내고, 끝이 `<`, `<s`처럼
+ * `<self`의 앞머리일 수 있으면 그 몇 글자만 붙잡아 둔다. 화면이 늦어지는 양은 최대 4글자다.
+ * 꼬리가 깨져 있었다면 스트림이 끝난 뒤 parseVerdictTail의 visible이 나머지를 내보낸다.
+ */
+export function safeVisibleEnd(full: string): number {
+  const at = full.indexOf(TAIL_START);
+  if (at >= 0) return at;
+  for (let n = Math.min(TAIL_START.length - 1, full.length); n > 0; n--) {
+    if (full.endsWith(TAIL_START.slice(0, n))) return full.length - n;
+  }
+  return full.length;
+}

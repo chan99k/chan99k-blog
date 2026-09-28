@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { drillDate } from "../src/domain/drill/Drill";
 import { nextSlug } from "../src/domain/drill/DrillCursor";
-import { parseVerdictTail } from "../src/domain/drill/VerdictTail";
+import { parseVerdictTail, safeVisibleEnd } from "../src/domain/drill/VerdictTail";
 import { buildDrillPrompt, DRILL_INSTRUCTIONS } from "../src/domain/drill/DrillPrompt";
 import { uuidv7 } from "../src/domain/drill/Id";
 import { INJECTION_DEFENSE } from "../src/domain/interview/Prompt";
@@ -137,5 +137,19 @@ describe("drill error codes", () => {
   it("DRILL_NOT_FOUND, DRILL_NOT_OPEN이 닫힌 목록에 있다", () => {
     expect(INTERVIEW_ERROR_CODES).toContain("DRILL_NOT_FOUND");
     expect(isInterviewErrorCode("DRILL_NOT_OPEN")).toBe(true);
+  });
+});
+
+describe("safeVisibleEnd", () => {
+  it.each([
+    ["평범한 문장", 6],
+    ["질문입니다 <", 6],
+    ["질문입니다 <s", 6],
+    ["질문입니다 <sel", 6],
+    ["질문입니다 <self turn=\"2\">stuck", 6],
+    ["a < b 이다", 8],
+    ["<", 0],
+  ])("%j -> %i", (full, end) => {
+    expect(safeVisibleEnd(full)).toBe(end);
   });
 });
