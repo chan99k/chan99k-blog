@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { INTERVIEW_ERROR_CODES } from "@interview-domain/ErrorCode";
-import { ApiError, isUnauthorized, messageFor } from "./interviewApi";
+import { ApiError, isUnauthorized, messageFor, sendMessage } from "./interviewApi";
 
 describe("messageFor", () => {
   it("워커가 던지는 모든 에러 코드에 문구가 있다", () => {
@@ -39,5 +39,38 @@ describe("isUnauthorized", () => {
 
   it("ApiError가 아니면 거짓", () => {
     expect(isUnauthorized(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("sendMessage 재시도 (ADR-041)", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("상류 실패는 경유지를 다시 뽑도록 새 요청으로 다시 보낸다", async () => {
+    vi.useFakeTimers();
+    const responses = [json(502, { error: "CLAUDE_API_ERROR" }), new Response("data: {}\n\n")];
+    const fetch = vi.fn(async () => responses.shift()!);
+    vi.stubGlobal("fetch", fetch);
+    const onRetry = vi.fn();
+
+    const pending = sendMessage("s1", "답", { onRetry });
+    await vi.runAllTimersAsync();
+
+    expect((await pending).status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(onRetry).toHaveBeenCalledWith(1, 8);
+  });
+
+  it("상류 실패가 아니면 한 번만 보낸다", async () => {
+    const fetch = vi.fn(async () => json(429, { error: "RATE_LIMITED" }));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(sendMessage("s1", "답")).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

@@ -26,7 +26,7 @@ export interface StartedSession {
   messages: ChatMessage[];
 }
 
-async function throwFromResponse(res: Response): Promise<never> {
+export async function throwFromResponse(res: Response): Promise<never> {
   let code = "INTERNAL_ERROR";
   let message = `요청 실패 (${res.status})`;
   try {
@@ -88,20 +88,26 @@ export interface SendOptions {
   onRetry?: (attempt: number, total: number) => void;
 }
 
-export async function sendMessage(
-  sessionId: string,
+/**
+ * 모델을 부르는 POST 한 번을 상류 실패에 한해 다시 보낸다. 면접과 오늘의 질문이 같이 쓴다.
+ * 오늘의 질문은 owner 전용이라 계량되지 않아, 재시도가 턴을 태우지 않는다.
+ */
+export async function withUpstreamRetry(
+  url: string,
   content: string,
   options: SendOptions = {},
 ): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(`/api/interview/sessions/${sessionId}/messages`, {
+      const res = await fetch(url, {
         method: "POST",
         credentials: "include",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ content }),
       });
-      if (!res.ok) return throwFromResponse(res);
+      // await가 빠지면 거부된 Promise가 그대로 반환돼 아래 catch를 지나친다.
+      // 2026-08-31부터 09-28까지 재시도가 한 번도 돌지 않은 원인이다
+      if (!res.ok) return await throwFromResponse(res);
       return res;
     } catch (e) {
       if (attempt >= UPSTREAM_RETRIES || !isTransientUpstream(e)) throw e;
@@ -109,6 +115,14 @@ export async function sendMessage(
       await sleep(RETRY_DELAY_MS);
     }
   }
+}
+
+export async function sendMessage(
+  sessionId: string,
+  content: string,
+  options: SendOptions = {},
+): Promise<Response> {
+  return withUpstreamRetry(`/api/interview/sessions/${sessionId}/messages`, content, options);
 }
 
 /**
