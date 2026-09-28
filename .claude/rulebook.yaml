@@ -32,6 +32,9 @@ layers:
     order: 9
     generate: false        # AI 대필 금지(content.md)
 
+# 테스트 위치 규약 단위로 적는다(파일, 케이스 단위 아님). 새 규약이 생길 때만 늘린다
+tests: ["workers/interview/test/**", "**/*.test.ts"]
+
 dispatch_fallback: ask_human
 
 gates:
