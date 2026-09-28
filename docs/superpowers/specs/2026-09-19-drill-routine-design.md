@@ -401,7 +401,7 @@ Correspondence: `status` is the field on `drill` in the Information View. `misse
 | # | Question | Proposed | Affects | Decide by |
 |---|----------|----------|---------|-----------|
 | Q1 | At how many missed cron fires a month do we move to Cloud Scheduler? | more than one | Scheduling only | after the first month of operation |
-| Q2 | Reuse the `#hermes` webhook or mint a dedicated `#drill` one? | dedicated, so drill noise never mixes with agent logs | a secret value | before first deploy |
+| Q2 | ~~Reuse the `#hermes` webhook or mint a dedicated `#drill` one?~~ Decided 2026-09-28: reuse `#hermes` for now. One message a day mixes little, and the value is piped from the existing Keychain item (`chan99k-slack-#hermes-webhook`) into `wrangler secret put`, so no interactive prompt and no paste. Moving to a dedicated channel later is a secret swap, no code change | done | a secret value | done |
 | Q3 | ~~Is "extend to full four-phase session" (FR-2) in the two-week scope?~~ Decided 2026-09-20: no. Keep scope small; drill only (D1) | done | Drill session | done |
 | Q4 | ~~When the owner flags stuck before answering, still send the turn for a verdict?~~ Decided 2026-09-20: yes, and there is no flag button. Saying "모르겠다" is the answer; the model transcribes it into `<self>` (D2) | done | Recording, cost | done |
 | Q9 | Subject prefix in `DRILLS` keys. Raised by ADR-043 D on 2026-09-20. Decided the same day: add `keyId` now, because stuck records never expire and a later rename rewrites all of them (D3) | done | Recording | done |
