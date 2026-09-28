@@ -29,11 +29,20 @@ export interface AnswerTurnInput {
   sessionId: string;
   content: string | undefined;
   now: Date;
+  /**
+   * 시스템 프롬프트를 바꿔 끼운다. 오늘의 질문이 글 한 편만 넣을 때 쓴다.
+   * 함수인 이유: 기본 프롬프트와 같은 자리(게이트 통과 뒤)에서 불려야 게이트 순서가 안 바뀐다.
+   */
+  promptFor?: () => Promise<string>;
 }
 
 export interface AnswerTurnResult {
   /** 면접관 응답 토큰 스트림 */
   stream: AsyncIterable<string>;
+  /** 이번 턴 번호. 1부터, session.turnCount + 1 */
+  turn: number;
+  /** 이번 답 직전의 면접관 메시지. 없으면 null. 저장된 원문 그대로다 */
+  question: string | null;
   /** 스트림이 끝난 뒤 호출 — 세션 저장과 비용 누적 */
   onComplete(full: string): Promise<void>;
 }
@@ -64,8 +73,10 @@ export async function answerTurn(
     throw new AppError("SESSION_FORBIDDEN", 403, "다른 키로 생성한 세션에 접근할 수 없습니다");
   }
 
-  const [persona, posts] = [await deps.corpus.persona(), await deps.corpus.publishedPosts()];
-  const system = buildSystemPrompt(persona, posts);
+  const system = input.promptFor
+    ? await input.promptFor()
+    : buildSystemPrompt(await deps.corpus.persona(), await deps.corpus.publishedPosts());
+  const previous = loaded.messages.at(-1);
 
   const asked = withUserMessage(loaded, input.content);
   const stream = await deps.model.stream({
@@ -75,6 +86,8 @@ export async function answerTurn(
 
   return {
     stream,
+    turn: loaded.turnCount + 1,
+    question: previous?.role === "assistant" ? previous.content : null,
     onComplete: async (full) => {
       await deps.sessions.save(withAssistantMessage(asked, full));
       await deps.budget.accrue(input.now); // 계층4 사후 누적
