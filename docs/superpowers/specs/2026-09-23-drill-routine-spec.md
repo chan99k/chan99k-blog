@@ -188,7 +188,7 @@ async function scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext)
 // logs date, postSlug, created and the notifier result; never the webhook URL
 ```
 
-Slack body: `{ "text": "오늘의 질문: {title}\nhttps://blog.chan99k.dev/today?d={date}" }`. `title` is the first `# ` heading of the CORPUS body, else the slug.
+Slack body: `{ "text": "오늘의 질문: {title}\nhttps://blog.chan99k.dev/today?d={date}" }`. `{title}` is the slug: `post.raw` has no `# ` heading (C6 checked 2026-09-28).
 
 ## Data Flow
 
@@ -197,8 +197,8 @@ cron 07:00 KST                         OpenDrill                      DRILLS / C
    |                                       |                                   |
    |-- scheduled(event) ------------------>|                                   |
    |                                       |-- findDrill(keyId, today) ------->|  null
+   |                                       |-- publishedSlugs() -------------->|  [a, b, c]  (empty -> CORPUS_READ_ERROR, nothing written)
    |                                       |-- settle yesterday: pending->missed, open w/o session->abandoned
-   |                                       |-- publishedSlugs() -------------->|  [a, b, c]
    |                                       |-- findCursor / pick / saveCursor->|  lastSlug = b
    |                                       |-- saveDrill(pending, postSlug=b)->|
    |                                       |-- notify({text}) ---------------->|  200 (or logged failure)
@@ -289,7 +289,7 @@ Export and UI
 |---|---|---|---|---|---|
 | S1 | Drill domain types and pure functions | domain | none | `Drill`, `drillDate`, `StuckRecord`, `DrillCursor`, `parseVerdictTail`, `nextSlug`, `buildDrillPrompt`, `uuidv7` under `src/domain/drill/`; `DRILL_NOT_FOUND` and `DRILL_NOT_OPEN` added to `ErrorCode.ts` and to the blog's `MESSAGES` map (its `Record<InterviewErrorCode, string>` type breaks the build otherwise); ESLint layer rule passes. Detail: [[2026-09-23-drill-s1-domain-spec-light]] | AC6, AC14, AC15 |
 | S2 | Ports and KV adapters | application, infrastructure | S1 | `DrillStore`, `DrillSelector`, `Notifier` in `ports.ts`; `CorpusReader` gains `publishedSlugs` and `post`; `KvDrillStore`, `KvCorpusReader` extension, `SlackNotifier`, `CyclicDrillSelector` (tests use Miniflare KV, no in-memory doubles; container wiring moves to S3); `DRILLS` binding in `wrangler.toml` and `wrangler.test.toml` | enables S3+ |
-| S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated; container wires `drills`, `selector`, `notifier` | AC1–AC5 |
+| S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated and returned as `notified`; container wires `drills`, `selector`, `notifier`. Detail: [[2026-09-28-drill-s3-open-drill-spec-light]] | AC1–AC5 |
 | S4 | `RecordStuck` and `AnswerTurn` `promptFor` override | application | S2 | `AnswerTurn` accepts optional `promptFor`; interview callers unchanged and the existing interview suite passes untouched; `RecordStuck` writes one record per turn >= 2 and closes on `<done/>` or turn 5 | AC10, AC11 (usecase half), AC12 |
 | S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper that strips the tail and emits the extended finish frame, `scheduled()` export in `src/index.ts` | AC7–AC9, AC11, AC13, AC16 |
 | S6 | `/today` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1) | AC17 |
@@ -309,5 +309,5 @@ Notes
 - Rules: `.claude/rules/backend.md`, `backend-testing.md`, `frontend.md`, `domain-language.yaml`
 - Code: `workers/interview/src/application/ports.ts`, `usecases/AnswerTurn.ts`, `interfaces/http/routes/admin.ts`, `sse.ts`, `src/index.ts`, `scripts/upload-corpus.mjs`
 - Manual steps before first deploy: `DRILLS` namespace id and `[triggers] crons` in `wrangler.deploy.toml`, `wrangler secret put SLACK_DRILL_WEBHOOK_URL`
-- Challenge (2026-09-23) fixed six gaps inline: C1 `Message` reuse, C2 opener sent by the page, C3 `DRILL_NOT_OPEN`, C4 server turn wins over the tail attribute, C5 `drillDate`, C6 Slack title source. C6 stays [미검증]: check whether `post.raw` starts with a heading; if not, a later issue has the upload script write `posts-meta:{slug}` with `{ title }`. Slack shows the slug until then.
+- Challenge (2026-09-23) fixed six gaps inline: C1 `Message` reuse, C2 opener sent by the page, C3 `DRILL_NOT_OPEN`, C4 server turn wins over the tail attribute, C5 `drillDate`, C6 Slack title source. C6 checked 2026-09-28: `post.raw` never starts with a `# ` heading, so Slack shows the slug. A title would need the upload script to write `posts-meta:{slug}` with `{ title }`; not scheduled.
 - Testing `scheduled()` directly through the vitest workers pool is [미검증] for the installed version; S5 keeps it a thin wrapper and AC1–AC5 cover the use case beneath it.
