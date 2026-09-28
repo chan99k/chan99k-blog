@@ -281,7 +281,7 @@ Parsing
 
 Export and UI
 - [ ] AC16. `GET .../export?month=202609` returns records sorted by `(date, turn)` with the attachment header; an empty month returns `[]`; `month=2026-9` returns 400. (route)
-- [ ] AC17. `/today` renders the textarea without the mic button when `window.SpeechRecognition` and `webkitSpeechRecognition` are both undefined. (frontend vitest, mocked window)
+- [ ] AC17. `speechRecognitionCtor(win)` returns null when `SpeechRecognition` and `webkitSpeechRecognition` are both undefined, and `/today` renders the mic only when it returns a constructor. (frontend vitest in node, mocked window; no DOM library)
 - [ ] AC18. Owner completes one full drill on production and a record appears in that month's export. (manual, first deploy)
 
 ## Sub-issue Breakdown
@@ -293,7 +293,7 @@ Export and UI
 | S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated and returned as `notified`; container wires `drills`, `selector`, `notifier`. Detail: [[2026-09-28-drill-s3-open-drill-spec-light]] | AC1–AC5 |
 | S4 | `RecordStuck` and `AnswerTurn` `promptFor` override | application | S2 | `AnswerTurn` accepts optional `promptFor` and returns `turn` and `question`; interview callers unchanged and the existing interview suite passes untouched; `RecordStuck` writes one record per turn >= 2 and closes on `<done/>` or turn 5; `AnswerDrillTurn` joins drill lookup, `answerTurn` and `RecordStuck`. Detail: [[2026-09-28-drill-s4-record-stuck-spec-light]] | AC10, AC11 (usecase half), AC12 |
 | S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper around `AnswerDrillTurn` that strips the tail and emits the extended finish frame, GET strips the tail from stored assistant messages, `EnterDrill` use case for the GET route, `scheduled()` export in `src/index.ts`. Detail: [[2026-09-28-drill-s5-routes-spec-light]] | AC7–AC9, AC11–AC13, AC16 |
-| S6 | `/today` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1) | AC17 |
+| S6 | `/today` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1), an open button when today's date is 404. Detail: [[2026-09-28-drill-s6-today-page-spec-light]] | AC17 |
 | S7 | Deploy and first live drill | ops | S6 | `DRILLS` namespace created, id in `wrangler.deploy.toml`, `SLACK_DRILL_WEBHOOK_URL` set, cron expression added, Q5/Q6 answered from Cloudflare docs, one real drill completed and exported | AC18 |
 | S8 | Ubiquitous language sync | docs | S1–S6 | Terms that changed during implementation reflected in `.claude/rules/domain-language.yaml`; design doc 확인 필요 table updated; `prd.yaml` marks the drill routine implemented | none |
 
