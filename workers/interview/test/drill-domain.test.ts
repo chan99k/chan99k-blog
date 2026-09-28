@@ -101,6 +101,15 @@ describe("buildDrillPrompt", () => {
     }
   });
 
+  it("지원자를 저자로 대하고 글은 드러내지 않는다 (2026-09-28 첫 실측 피드백)", () => {
+    // 첫 실측에서 "글에서는 어떻게 막아야 한다고 제안하나요?"처럼 제3자 독해 문제로 물었다
+    expect(DRILL_INSTRUCTIONS).toContain("지원자는 이 글을 직접 쓴 사람이다");
+    expect(DRILL_INSTRUCTIONS).toContain("보이는 텍스트에서 글을 언급하지 않는다");
+    // 판정 기준도 글을 잣대로 드러내지 않는다. 글은 면접관만 아는 배경이다
+    const verdictRules = DRILL_INSTRUCTIONS.slice(DRILL_INSTRUCTIONS.indexOf("- verdict:"));
+    expect(verdictRules).not.toMatch(/글의 내용|글의 표현|글과 어긋|글의 대목/);
+  });
+
   it("모델이 보는 텍스트에 내부 이름 '드릴'이 없다 (화면 용어는 오늘의 질문)", () => {
     expect(buildDrillPrompt("p", "글")).not.toContain("드릴");
   });
