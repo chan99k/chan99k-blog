@@ -231,7 +231,7 @@ Rules:
 - From turn 2 every reply writes exactly one record, with nulls when the tail is missing.
 - `<done/>` is the stop marker. `RecordStuck` also closes the drill when `turn >= 5`.
 - The session stores the assistant reply with its tail, so the model sees its own format. The GET route strips it from `messages`.
-- Tail stripping happens in a route-layer stream wrapper that buffers the last 400 characters and releases them only once they cannot be the start of `<self`.
+- Tail stripping happens in a route-layer stream wrapper that holds back only a trailing proper prefix of `<self` (at most four characters) and cuts at `<self` (`safeVisibleEnd`, S5).
 
 ## Edge Cases
 
@@ -270,7 +270,7 @@ Drill session
 - [ ] AC9. After a turn-1 reply no `stuck:` key exists. After a turn-2 reply with a well-formed tail exactly one `stuck:{keyId}:{date}:02` key exists and its fields match the tail. (route + store)
 - [ ] AC10. After a turn-2 reply with no tail, the record exists with `selfReport`, `modelVerdict`, `modelReason` all null. (usecase)
 - [ ] AC11. When the reply contains `<done/>`, or when `turn` reaches 5, the drill becomes `closed` and the finish frame has `done: true`. A further `turn` POST returns 409 `DRILL_NOT_OPEN`. (route)
-- [ ] AC12. When the model call fails, the turn is refunded and no `stuck:` key is written. (route, existing refund test pattern)
+- [ ] AC12. When the model call fails, the route returns 502, no `stuck:` key is written, and the usage counter is untouched. Owners are not metered, so there is no turn to refund. (route)
 
 Access
 - [ ] AC13. Every `/api/admin/drill/*` route returns 403 for a reviewer cookie and 401 with no cookie, and the drill store receives zero reads in those cases. (route, spy on store)
@@ -292,7 +292,7 @@ Export and UI
 | S2 | Ports and KV adapters | application, infrastructure | S1 | `DrillStore`, `DrillSelector`, `Notifier` in `ports.ts`; `CorpusReader` gains `publishedSlugs` and `post`; `KvDrillStore`, `KvCorpusReader` extension, `SlackNotifier`, `CyclicDrillSelector` (tests use Miniflare KV, no in-memory doubles; container wiring moves to S3); `DRILLS` binding in `wrangler.toml` and `wrangler.test.toml` | enables S3+ |
 | S3 | `OpenDrill` use case with settle step | application | S2 | Idempotent open, cursor advance, yesterday settle, notifier failure tolerated and returned as `notified`; container wires `drills`, `selector`, `notifier`. Detail: [[2026-09-28-drill-s3-open-drill-spec-light]] | AC1–AC5 |
 | S4 | `RecordStuck` and `AnswerTurn` `promptFor` override | application | S2 | `AnswerTurn` accepts optional `promptFor` and returns `turn` and `question`; interview callers unchanged and the existing interview suite passes untouched; `RecordStuck` writes one record per turn >= 2 and closes on `<done/>` or turn 5; `AnswerDrillTurn` joins drill lookup, `answerTurn` and `RecordStuck`. Detail: [[2026-09-28-drill-s4-record-stuck-spec-light]] | AC10, AC11 (usecase half), AC12 |
-| S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper around `AnswerDrillTurn` that strips the tail and emits the extended finish frame, GET strips the tail from stored assistant messages, `scheduled()` export in `src/index.ts` | AC7–AC9, AC11, AC13, AC16 |
+| S5 | Owner drill routes, tail stripping, `scheduled()` | interfaces/http | S3, S4 | Four routes under `/api/admin/drill`, owner-role check, SSE wrapper around `AnswerDrillTurn` that strips the tail and emits the extended finish frame, GET strips the tail from stored assistant messages, `EnterDrill` use case for the GET route, `scheduled()` export in `src/index.ts`. Detail: [[2026-09-28-drill-s5-routes-spec-light]] | AC7–AC9, AC11–AC13, AC16 |
 | S6 | `/today` page | frontend | S5 | Next client page: open by date, auto-send `"시작"` when messages is empty, message list, textarea, Web Speech dictation with feature detection, "내일 다시" state (the error map entries land in S1) | AC17 |
 | S7 | Deploy and first live drill | ops | S6 | `DRILLS` namespace created, id in `wrangler.deploy.toml`, `SLACK_DRILL_WEBHOOK_URL` set, cron expression added, Q5/Q6 answered from Cloudflare docs, one real drill completed and exported | AC18 |
 | S8 | Ubiquitous language sync | docs | S1–S6 | Terms that changed during implementation reflected in `.claude/rules/domain-language.yaml`; design doc 확인 필요 table updated; `prd.yaml` marks the drill routine implemented | none |
@@ -311,4 +311,4 @@ Notes
 - Code: `workers/interview/src/application/ports.ts`, `usecases/AnswerTurn.ts`, `interfaces/http/routes/admin.ts`, `sse.ts`, `src/index.ts`, `scripts/upload-corpus.mjs`
 - Manual steps before first deploy: `DRILLS` namespace id and `[triggers] crons` in `wrangler.deploy.toml`, `wrangler secret put SLACK_DRILL_WEBHOOK_URL`
 - Challenge (2026-09-23) fixed six gaps inline: C1 `Message` reuse, C2 opener sent by the page, C3 `DRILL_NOT_OPEN`, C4 server turn wins over the tail attribute, C5 `drillDate`, C6 Slack title source. C6 checked 2026-09-28: `post.raw` never starts with a `# ` heading, so Slack shows the slug. A title would need the upload script to write `posts-meta:{slug}` with `{ title }`; not scheduled.
-- Testing `scheduled()` directly through the vitest workers pool is [미검증] for the installed version; S5 keeps it a thin wrapper and AC1–AC5 cover the use case beneath it.
+- Testing `scheduled()` directly: the installed vitest-pool-workers exports `createScheduledController` and `createExecutionContext` (checked 2026-09-28), so S5 tests it directly.
