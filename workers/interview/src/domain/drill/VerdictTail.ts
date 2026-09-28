@@ -11,10 +11,11 @@ export interface ParsedReply {
   done: boolean;
 }
 
-// 꼬리는 응답 맨 끝에만 온다. 태그 사이 공백과 줄바꿈은 허용하고,
-// enum 밖의 값이나 본문 중간의 꼬리는 매치되지 않아 "꼬리 없음"이 된다.
+// 태그 사이 공백과 줄바꿈은 허용하고, enum 밖의 값은 매치되지 않아 "꼬리 없음"이 된다.
+// 지시문은 꼬리를 맨 끝에 두라고 하지만 모델이 늘 지키지는 않는다. 2026-09-28 첫 실측에서
+// 질문, 꼬리, 마무리 문단 순서로 답했다. 그래서 위치와 상관없이 찾아 떼어낸다.
 const TAIL =
-  /<self turn="(\d+)">(stuck|answered)<\/self>\s*<verdict turn="\d+">(sufficient|insufficient|wrong)<\/verdict>\s*(?:<reason>([\s\S]*?)<\/reason>)?\s*(<done\s*\/>)?\s*$/;
+  /<self turn="(\d+)">(stuck|answered)<\/self>\s*<verdict turn="\d+">(sufficient|insufficient|wrong)<\/verdict>\s*(?:<reason>([\s\S]*?)<\/reason>)?\s*(<done\s*\/>)?/;
 
 /**
  * 모델 응답에서 판정 꼬리를 분리한다. 형식이 어긋나면 전부 null로 돌려주고 절대 던지지 않는다
@@ -33,13 +34,22 @@ export function parseVerdictTail(full: string): ParsedReply {
     };
   }
   return {
-    visible: full.slice(0, m.index).trimEnd(),
+    visible: joinAround(full.slice(0, m.index), full.slice(m.index + m[0].length)),
     turn: Number(m[1]),
     selfReport: m[2] as SelfReport,
     modelVerdict: m[3] as ModelVerdict,
     modelReason: m[4] ?? null,
     done: m[5] !== undefined,
   };
+}
+
+/** 꼬리 앞뒤 텍스트를 잇는다. 뒤가 비었으면 앞만 남는다 */
+function joinAround(before: string, after: string): string {
+  const head = before.trimEnd();
+  const tail = after.trim();
+  if (!tail) return head;
+  if (!head) return tail;
+  return `${head}\n\n${tail}`;
 }
 
 const TAIL_START = "<self";

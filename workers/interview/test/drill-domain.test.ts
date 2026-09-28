@@ -60,9 +60,34 @@ describe("parseVerdictTail", () => {
     expect(r.visible).toBe("질문.");
   });
 
+  it("본문 중간의 꼬리도 떼어내고 앞뒤 텍스트를 잇는다", () => {
+    const r = parseVerdictTail(`앞 문단\n\n${TAIL}\n\n뒤 문단`);
+    expect(r.visible).toBe("앞 문단\n\n뒤 문단");
+    expect(r.modelVerdict).toBe("insufficient");
+  });
+
+  it("2026-09-28 첫 실측의 모양: 질문, 꼬리, 마무리 문단 순서", () => {
+    // 모델이 "꼬리는 맨 끝" 지시를 어겼다. 파서가 끝에서만 찾던 시절에는 꼬리가 화면에 새고
+    // 5턴 판정이 null로 저장됐다
+    const reply =
+      "그 키를 그대로 두면 어떤 문제가 생기나요?\n\n" +
+      '<self turn="5">answered</self>\n<verdict turn="5">sufficient</verdict>\n' +
+      "<reason>원자성의 핵심을 짚었다.</reason>\n<done/>\n\n" +
+      "오늘 다룬 핵심은 원자성 문제였습니다.";
+    const r = parseVerdictTail(reply);
+    expect(r).toEqual({
+      visible: "그 키를 그대로 두면 어떤 문제가 생기나요?\n\n오늘 다룬 핵심은 원자성 문제였습니다.",
+      turn: 5,
+      selfReport: "answered",
+      modelVerdict: "sufficient",
+      modelReason: "원자성의 핵심을 짚었다.",
+      done: true,
+    });
+    expect(r.visible).not.toMatch(/<self|<verdict|<reason|<done/);
+  });
+
   it.each([
     ["알 수 없는 enum", '본문<self turn="2">maybe</self><verdict turn="2">sufficient</verdict>'],
-    ["본문 중간의 꼬리", `앞${TAIL}뒤에 텍스트가 더 있다`],
     ["꼬리 없음", "첫 질문입니다."],
     ["빈 문자열", ""],
   ])("%s는 꼬리 없음으로 처리한다", (_, full) => {

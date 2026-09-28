@@ -88,7 +88,7 @@ export interface ParsedReply {
 export function parseVerdictTail(full: string): ParsedReply;
 // Tail grammar, must sit at the end of the reply, whitespace and newlines tolerated between tags:
 //   <self turn="n">stuck|answered</self><verdict turn="n">sufficient|insufficient|wrong</verdict><reason>...</reason>[<done/>]
-// Any deviation (missing tags, unknown enum value, tail in the middle of the text) -> visible = full, every field null, done = false.
+// Missing tags or an unknown enum value -> visible = full, every field null, done = false. A tail anywhere in the text is removed (2026-09-28).
 // Never throws. The turn attribute is parsed but never used for the KV key; the server value session.turnCount + 1 wins.
 
 // DrillPrompt.ts
@@ -276,7 +276,7 @@ Access
 - [ ] AC13. Every `/api/admin/drill/*` route returns 403 for a reviewer cookie and 401 with no cookie, and the drill store receives zero reads in those cases. (route, spy on store)
 
 Parsing
-- [ ] AC14. `parseVerdictTail` handles a well-formed tail, extra whitespace and newlines, missing `<reason>`, an unknown enum value, and a tail in the middle of the text (treated as absent), and never throws. (domain, table test)
+- [ ] AC14. `parseVerdictTail` handles a well-formed tail, extra whitespace and newlines, missing `<reason>`, an unknown enum value, and a tail in the middle of the text (removed, the text before and after joined; changed 2026-09-28 after the model put the tail mid-reply in the first live run), and never throws. (domain, table test)
 - [ ] AC15. `buildDrillPrompt` output contains the persona, the single post body, the drill instructions, and `INJECTION_DEFENSE`, and none of the other posts. (domain)
 
 Export and UI

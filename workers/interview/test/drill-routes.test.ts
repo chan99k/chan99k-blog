@@ -190,6 +190,27 @@ describe("POST /api/admin/drill/:date/turn", () => {
     expect(await res.json()).toMatchObject({ error: "DRILL_NOT_OPEN" });
   });
 
+  it("꼬리가 본문 중간에 와도 화면에 새지 않고 판정이 기록된다 (2026-09-28 첫 실측)", async () => {
+    await seedPending();
+    await enter();
+    mockClaude(["첫 질문"]);
+    await frames(await post(`/${DATE}/turn`, { content: "시작" }));
+
+    // 질문, 꼬리, 마무리 문단 순서. 꼬리를 조각 경계에 걸리게 쪼갠다
+    const reply = `그 키를 그대로 두면요?\n\n${TAIL_2}<done/>\n\n오늘 다룬 핵심은 원자성이었습니다.`;
+    const cut = reply.indexOf("<verdict");
+    mockClaude([reply.slice(0, cut), reply.slice(cut)]);
+    const fs = await frames(await post(`/${DATE}/turn`, { content: "답" }));
+
+    const text = textOf(fs);
+    for (const tag of ["<self", "<verdict", "<reason", "<done"]) expect(text).not.toContain(tag);
+    expect(text).toContain("그 키를 그대로 두면요?");
+    expect(text).toContain("오늘 다룬 핵심은 원자성이었습니다.");
+    expect(fs.at(-1)).toMatchObject({ selfReport: "stuck", modelVerdict: "insufficient", done: true });
+    const [record] = await kvDrillStore(env.DRILLS).listStuck(OWNER, "2026-09");
+    expect(record.modelVerdict).toBe("insufficient");
+  });
+
   it("모델 호출이 실패하면 502, 기록 없음, 카운터 불변 (AC12)", async () => {
     await seedPending();
     await enter();
