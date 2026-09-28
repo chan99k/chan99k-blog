@@ -71,3 +71,6 @@ infra/terraform/**/backend.hcl
 infra/terraform/**/.terraform.tfstate.lock.info
 # TF가 생성하는 배포 전용 wrangler 설정
 workers/interview/wrangler.deploy.toml
+
+# affx gate 결과 파일
+/.gate/

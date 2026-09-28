@@ -1,0 +1,59 @@
+version: 1
+
+layers:
+  - id: worker-domain
+    paths: ["workers/interview/src/domain/**"]
+    canon: .claude/rules/backend.md
+    order: 1
+    generate: false        # 순수 규칙(access, budget, Prompt). 사람 전용
+  - id: worker-application
+    paths: ["workers/interview/src/application/**"]
+    canon: .claude/rules/backend.md
+    order: 2               # 포트(ports.ts)를 소유
+    generate: true
+  - id: worker-infrastructure
+    paths: ["workers/interview/src/infrastructure/**"]
+    canon: .claude/rules/backend.md
+    order: 3
+    generate: false        # crypto, access, egress. 보안 경계라 사람 전용
+  - id: worker-interfaces
+    paths: ["workers/interview/src/interfaces/**"]
+    canon: .claude/rules/backend.md
+    order: 4
+    generate: true
+  - id: blog
+    paths: ["src/**"]
+    canon: .claude/rules/frontend.md
+    order: 5
+    generate: true
+  - id: content
+    paths: ["content/**"]
+    canon: .claude/rules/content.md
+    order: 9
+    generate: false        # AI 대필 금지(content.md)
+
+dispatch_fallback: ask_human
+
+gates:
+  - id: blog-test
+    run: "npm test -- --reporter=json --outputFile=.gate/blog-test.json"
+    green:
+      kind: count
+      file: .gate/blog-test.json
+      passed: numPassedTests
+      failed: numFailedTests
+      min: 1
+  - id: worker-test        # npm test = tsc --noEmit && vitest run
+    run: "cd workers/interview && npm test -- --reporter=json --outputFile=../../.gate/worker-test.json"
+    green:
+      kind: count
+      file: .gate/worker-test.json
+      passed: numPassedTests
+      failed: numFailedTests
+      min: 1
+
+limits:
+  prod_lines_per_unit: 500
+
+judgment:
+  retry_max: 3             # thresholds 는 P4(C9K-75) 몫이라 생략
