@@ -1,5 +1,5 @@
 locals {
-  kv_bindings = ["KEYS", "SESSIONS", "COUNTERS", "CORPUS"]
+  kv_bindings = ["KEYS", "SESSIONS", "COUNTERS", "CORPUS", "DRILLS"]
 }
 
 # v5 스키마: account_id, title

@@ -28,7 +28,7 @@ variable "blog_hostname" {
 # 워커 시크릿 이름 목록 — 문서화 용도. 값은 `wrangler secret put`로 주입(TF는 값 미관리).
 variable "worker_secret_names" {
   type    = list(string)
-  default = ["TOKEN_SIGNING_SECRET", "ANTHROPIC_API_KEY"]
+  default = ["TOKEN_SIGNING_SECRET", "ANTHROPIC_API_KEY", "SLACK_DRILL_WEBHOOK_URL"]
 }
 
 # Cloudflare Access(/admin 경로) 설정값. 시크릿이 아니라 식별자라 평문 변수로 둔다.

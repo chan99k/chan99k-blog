@@ -413,8 +413,8 @@ Correspondence: `status` is the field on `drill` in the Information View. `misse
 ### 확인 필요
 | # | Question | How |
 |---|----------|-----|
-| Q5 | Free-plan Cron Trigger limits: triggers per worker, and whether `scheduled()` shares the daily request quota | Cloudflare docs before writing `wrangler.toml` |
-| Q6 | KV Free-plan write limit (1,000 writes/day as recalled) versus about 10 writes per drill | Cloudflare docs |
+| Q5 | ~~Free-plan Cron Trigger limits~~ Resolved 2026-09-28 from developers.cloudflare.com/workers/platform/limits: 5 Cron Triggers per **account** on Workers Free (250 on Paid), 15 min duration per cron invocation. The docs do not say whether a cron invocation counts toward the 100,000/day request limit; one run a day is negligible either way. The cron lives in the Terraform template (`infra/terraform/templates/wrangler.deploy.toml.tftpl`), not in a hand-edited `wrangler.deploy.toml` | done |
+| Q6 | ~~KV Free-plan write limit~~ Resolved 2026-09-28 from developers.cloudflare.com/workers/platform/pricing: 1,000 keys written/day, 1,000 list requests/day, reset at 00:00 UTC, per account. One drill writes about 20 keys (drill, cursor, yesterday settle, 5 session saves, 4 stuck records, closing, budget accrual), well inside the limit. Also 1 write/second to the same key; no drill path writes one key twice within a second | done |
 | Q7 | Web Speech API on iOS Safari for Korean: does `webkitSpeechRecognition` exist and return interim results? | test on a real phone |
 | Q8 | ~~Can `scheduled()` call the existing container factory without a `Request`?~~ Resolved 2026-09-19: `containerFor(env)` takes only `Env` [사실, `interfaces/http/container.ts`]. No refactor. The only entry change is `src/index.ts`, which now exports `createApp(...)` as default and must become `{ fetch: app.fetch, scheduled }`. | done |
 
