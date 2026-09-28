@@ -109,4 +109,21 @@ describe("parseSseStream", () => {
     expect(onFinish).toHaveBeenCalledOnce();
     expect(onError).not.toHaveBeenCalled();
   });
+  it("finish 프레임의 판정 필드를 onFinish에 넘긴다 (오늘의 질문)", async () => {
+    const onFinish = vi.fn();
+    const finish = {
+      type: "finish",
+      finishReason: "stop",
+      turn: 2,
+      selfReport: "stuck",
+      modelVerdict: "insufficient",
+      done: true,
+    };
+    await parseSseStream(streamOf([`data: ${JSON.stringify(finish)}\n\n`]), {
+      onText: vi.fn(),
+      onFinish,
+      onError: vi.fn(),
+    });
+    expect(onFinish).toHaveBeenCalledWith(finish);
+  });
 });
