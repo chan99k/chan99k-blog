@@ -35,6 +35,9 @@ layers:
 # 테스트 위치 규약 단위로 적는다(파일, 케이스 단위 아님). 새 규약이 생길 때만 늘린다
 tests: ["workers/interview/test/**", "**/*.test.ts"]
 
+# 에이전트가 쓰지도 리뷰하지도 않는 파일. '/' 없는 glob 은 모든 폴더의 파일명에 맞는다
+ignore: ["package-lock.json"]
+
 dispatch_fallback: ask_human
 
 gates:
@@ -54,9 +57,17 @@ gates:
       passed: numPassedTests
       failed: numFailedTests
       min: 1
+  - id: lint               # 개수 없는 게이트. exit 0 이 green
+    argv: ["npx", "eslint", "."]
+    green:
+      kind: exit
+    timeout: 300
 
 limits:
   prod_lines_per_unit: 500
 
 judgment:
   retry_max: 3             # thresholds 는 P4(C9K-75) 몫이라 생략
+
+# main 직커밋 레포(git.md)라 PR 을 열지 않고 브랜치와 커밋만 보고하고 멈춘다
+finish: branch
