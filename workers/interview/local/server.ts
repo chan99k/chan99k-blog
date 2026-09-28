@@ -17,6 +17,9 @@ import {
   memorySessionStore,
   memoryUsageCounter,
   OWNER_KEY,
+  unsupportedDrillSelector,
+  unsupportedDrillStore,
+  unsupportedNotifier,
   zeroBudgetLedger,
 } from "./adapters";
 
@@ -45,6 +48,9 @@ const container: Container = {
   model: cliInterviewerModel({ model: process.env.CLAUDE_MODEL, cwd: HERE }),
   access: denyingAccessVerifier,
   invites: denyingInviteReader,
+  drills: unsupportedDrillStore,
+  selector: unsupportedDrillSelector,
+  notifier: unsupportedNotifier,
 };
 
 const env = {

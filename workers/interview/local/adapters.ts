@@ -4,8 +4,11 @@ import type {
   AccessVerifier,
   BudgetLedger,
   CorpusReader,
+  DrillSelector,
+  DrillStore,
   InviteTokenReader,
   KeyStore,
+  Notifier,
   SessionStore,
   UsageCounter,
 } from "../src/application/ports";
@@ -105,3 +108,22 @@ export function fileCorpusReader(repoRoot: string): CorpusReader {
  */
 export const denyingAccessVerifier: AccessVerifier = { verify: async () => null };
 export const denyingInviteReader: InviteTokenReader = { read: async () => null };
+
+/**
+ * 로컬 런타임은 오늘의 질문을 돌리지 않는다(상위 Spec Scope, "지금은 필요 없음").
+ * 호출되면 실패한다. 조용히 비어 있는 척하면 로컬에서 기록이 사라진 것처럼 보인다.
+ */
+const DRILL_UNSUPPORTED = "로컬 런타임은 오늘의 질문을 지원하지 않는다";
+const unsupported = async (): Promise<never> => {
+  throw new Error(DRILL_UNSUPPORTED);
+};
+export const unsupportedDrillStore: DrillStore = {
+  findDrill: unsupported,
+  saveDrill: unsupported,
+  saveStuck: unsupported,
+  listStuck: unsupported,
+  findCursor: unsupported,
+  saveCursor: unsupported,
+};
+export const unsupportedDrillSelector: DrillSelector = { pick: unsupported };
+export const unsupportedNotifier: Notifier = { notify: unsupported };

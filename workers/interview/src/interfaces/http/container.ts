@@ -2,21 +2,27 @@ import type {
   AccessVerifier,
   BudgetLedger,
   CorpusReader,
+  DrillSelector,
+  DrillStore,
   InterviewerModel,
   InviteTokenReader,
   KeyStore,
+  Notifier,
   SessionStore,
   UsageCounter,
 } from "../../application/ports";
 import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
 import { claudeInterviewerModel } from "../../infrastructure/claude/ClaudeInterviewerModel";
+import { cyclicDrillSelector } from "../../infrastructure/drill/CyclicDrillSelector";
 import { hmacInviteTokenReader } from "../../infrastructure/crypto/InviteToken";
 import { relayFetch } from "../../infrastructure/egress/EgressRelay";
 import { kvBudgetLedger } from "../../infrastructure/kv/KvBudgetLedger";
 import { kvCorpusReader } from "../../infrastructure/kv/KvCorpusReader";
+import { kvDrillStore } from "../../infrastructure/kv/KvDrillStore";
 import { kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
 import { kvSessionStore } from "../../infrastructure/kv/KvSessionStore";
 import { kvUsageCounter } from "../../infrastructure/kv/KvUsageCounter";
+import { slackNotifier } from "../../infrastructure/slack/SlackNotifier";
 import type { Env } from "../../types";
 
 /**
@@ -32,6 +38,9 @@ export interface Container {
   model: InterviewerModel;
   access: AccessVerifier;
   invites: InviteTokenReader;
+  drills: DrillStore;
+  selector: DrillSelector;
+  notifier: Notifier;
 }
 
 export function containerFor(env: Env): Container {
@@ -50,5 +59,17 @@ export function containerFor(env: Env): Container {
     ),
     access: cloudflareAccessVerifier(env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD),
     invites: hmacInviteTokenReader(env.TOKEN_SIGNING_SECRET),
+    drills: kvDrillStore(env.DRILLS),
+    selector: cyclicDrillSelector(),
+    // 웹훅이 없어도 워커는 뜬다. 알림만 실패해 OpenDrill의 notified:false 경로(E2)로 간다
+    notifier: env.SLACK_DRILL_WEBHOOK_URL
+      ? slackNotifier(env.SLACK_DRILL_WEBHOOK_URL)
+      : unconfiguredNotifier,
   };
 }
+
+const unconfiguredNotifier: Notifier = {
+  notify: async () => {
+    throw new Error("slack webhook not configured");
+  },
+};
