@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { answerTurn } from "../../../application/usecases/AnswerTurn";
 import { startSession } from "../../../application/usecases/StartSession";
+import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
 import { rateLimitMiddleware } from "../rate-limit";
@@ -40,7 +41,11 @@ interview.post(
   authMiddleware,
   rateLimitMiddleware,
   async (c) => {
-    const body = await c.req.json<{ content?: string }>().catch(() => ({}) as { content?: string });
+    const body = await c.req.json<{ content?: unknown }>().catch(() => ({}) as { content?: unknown });
+
+    if (typeof body.content !== "string") {
+      throw new AppError("VALIDATION_ERROR", 400, "content는 문자열이어야 합니다");
+    }
 
     const { stream, onComplete } = await answerTurn(c.get("container"), {
       key: c.get("key"),

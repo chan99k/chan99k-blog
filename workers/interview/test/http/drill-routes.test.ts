@@ -273,6 +273,29 @@ describe("POST /api/admin/drill/:date/turn", () => {
     expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
   });
 
+  it.each([42, { a: 1 }, [1, 2], null, true])(
+    "content=%j (문자열이 아님) 는 400 VALIDATION_ERROR",
+    async (content) => {
+      await seedPending();
+      await enter();
+
+      const res = await post(`/${DATE}/turn`, { content });
+
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+    },
+  );
+
+  it("content가 없으면(missing) 400 VALIDATION_ERROR", async () => {
+    await seedPending();
+    await enter();
+
+    const res = await post(`/${DATE}/turn`, {});
+
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
   it("content가 4,001자(trim)를 넘으면 400 VALIDATION_ERROR", async () => {
     await seedPending();
     await enter();

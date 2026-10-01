@@ -247,4 +247,40 @@ describe("interview routes", () => {
     });
     expect(res.status).toBe(200);
   });
+
+  it.each([42, { a: 1 }, [1, 2], null, true])(
+    "content=%j (문자열이 아님) 는 400 VALIDATION_ERROR",
+    async (content) => {
+      const id = await createSession();
+      const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({ content }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json() as { error: string }).error).toBe("VALIDATION_ERROR");
+    },
+  );
+
+  it("content가 없으면(missing) 400 VALIDATION_ERROR", async () => {
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({}),
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
+  it("content가 문자열이 아니면 리뷰어 턴 소비가 환불된다", async () => {
+    const id = await createSession(reviewerCookie);
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: reviewerCookie },
+      body: JSON.stringify({ content: 42 }),
+    });
+    expect(res.status).toBe(400);
+    expect(await containerFor(env).usage.read(REVIEWER)).toEqual({ total: 0 });
+  });
 });

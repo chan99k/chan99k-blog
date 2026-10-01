@@ -49,7 +49,11 @@ drill.get("/api/admin/drill/:date", async (c) => {
 
 drill.post("/api/admin/drill/:date/turn", rateLimitMiddleware, async (c) => {
   const date = validDate(c.req.param("date"));
-  const body = await c.req.json<{ content?: string }>().catch(() => ({}) as { content?: string });
+  const body = await c.req.json<{ content?: unknown }>().catch(() => ({}) as { content?: unknown });
+
+  if (typeof body.content !== "string") {
+    throw new AppError("VALIDATION_ERROR", 400, "content는 문자열이어야 합니다");
+  }
 
   const { stream, onComplete } = await answerDrillTurn(c.get("container"), {
     keyId: c.get("key"),
