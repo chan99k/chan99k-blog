@@ -1,9 +1,9 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { sign } from "../src/infrastructure/crypto/token";
-import { kvDrillStore } from "../src/infrastructure/kv/KvDrillStore";
-import { containerFor } from "../src/interfaces/http/container";
-import type { Drill } from "../src/domain/drill/Drill";
+import { sign } from "../../src/infrastructure/crypto/token";
+import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
+import { containerFor } from "../../src/interfaces/http/container";
+import type { Drill } from "../../src/domain/drill/Drill";
 
 const REVIEWER = "rev:whitespace";
 const OWNER = "owner:whitespace";

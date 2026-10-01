@@ -1,10 +1,10 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
-import type { Drill } from "../src/domain/drill/Drill";
-import type { StuckRecord } from "../src/domain/drill/StuckRecord";
-import { sign } from "../src/infrastructure/crypto/token";
-import { kvDrillStore } from "../src/infrastructure/kv/KvDrillStore";
-import { budgetPrefix } from "../src/infrastructure/kv/KvBudgetLedger";
+import type { Drill } from "../../src/domain/drill/Drill";
+import type { StuckRecord } from "../../src/domain/drill/StuckRecord";
+import { sign } from "../../src/infrastructure/crypto/token";
+import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
+import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 
 const OWNER = "owner:me@example.com";
 const REVIEWER = "rev:drill";

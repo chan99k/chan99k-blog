@@ -1,10 +1,10 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import { Hono } from "hono";
-import { authMiddleware } from "../src/interfaces/http/auth";
-import { sign } from "../src/infrastructure/crypto/token";
-import { AppError } from "../src/errors";
-import type { Env } from "../src/types";
+import { authMiddleware } from "../../src/interfaces/http/auth";
+import { sign } from "../../src/infrastructure/crypto/token";
+import { AppError } from "../../src/errors";
+import type { Env } from "../../src/types";
 
 function appWithAuth() {
   const app = new Hono<{ Bindings: Env; Variables: { key: string } }>();

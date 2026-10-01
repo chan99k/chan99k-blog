@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
-import { sign } from "../src/infrastructure/crypto/token";
+import { sign } from "../../src/infrastructure/crypto/token";
 
 const FUTURE = new Date(Date.now() + 21 * 86400_000).toISOString();
 

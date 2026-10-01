@@ -1,13 +1,13 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import type { InterviewerModel, ModelRequest } from "../src/application/ports";
-import { answerDrillTurn } from "../src/application/usecases/AnswerDrillTurn";
-import type { Drill } from "../src/domain/drill/Drill";
-import { newSession } from "../src/domain/interview/Session";
-import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
-import { kvCorpusReader } from "../src/infrastructure/kv/KvCorpusReader";
-import { kvDrillStore } from "../src/infrastructure/kv/KvDrillStore";
-import { kvSessionStore } from "../src/infrastructure/kv/KvSessionStore";
+import type { InterviewerModel, ModelRequest } from "../../src/application/ports";
+import { answerDrillTurn } from "../../src/application/usecases/AnswerDrillTurn";
+import type { Drill } from "../../src/domain/drill/Drill";
+import { newSession } from "../../src/domain/interview/Session";
+import { kvBudgetLedger } from "../../src/infrastructure/kv/KvBudgetLedger";
+import { kvCorpusReader } from "../../src/infrastructure/kv/KvCorpusReader";
+import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
+import { kvSessionStore } from "../../src/infrastructure/kv/KvSessionStore";
 
 const KEY = "owner:x";
 const DATE = "2026-09-28";

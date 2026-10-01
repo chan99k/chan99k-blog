@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { startSession } from "../src/application/usecases/StartSession";
-import type { StartSessionInput } from "../src/application/usecases/StartSession";
-import { AppError } from "../src/errors";
-import type { Session } from "../src/domain/interview/Session";
-import type { SessionStore } from "../src/application/ports";
+import { startSession } from "../../src/application/usecases/StartSession";
+import type { StartSessionInput } from "../../src/application/usecases/StartSession";
+import { AppError } from "../../src/errors";
+import type { Session } from "../../src/domain/interview/Session";
+import type { SessionStore } from "../../src/application/ports";
 
 function inMemorySessionStore(): SessionStore & { saveCalls: number } {
   const store = new Map<string, Session>();

@@ -1,14 +1,14 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
-import type { Notifier } from "../src/application/ports";
-import { openDrill } from "../src/application/usecases/OpenDrill";
-import type { Drill } from "../src/domain/drill/Drill";
-import { newSession } from "../src/domain/interview/Session";
-import { AppError } from "../src/errors";
-import { cyclicDrillSelector } from "../src/infrastructure/drill/CyclicDrillSelector";
-import { kvCorpusReader } from "../src/infrastructure/kv/KvCorpusReader";
-import { kvDrillStore } from "../src/infrastructure/kv/KvDrillStore";
-import { kvSessionStore } from "../src/infrastructure/kv/KvSessionStore";
+import type { Notifier } from "../../src/application/ports";
+import { openDrill } from "../../src/application/usecases/OpenDrill";
+import type { Drill } from "../../src/domain/drill/Drill";
+import { newSession } from "../../src/domain/interview/Session";
+import { AppError } from "../../src/errors";
+import { cyclicDrillSelector } from "../../src/infrastructure/drill/CyclicDrillSelector";
+import { kvCorpusReader } from "../../src/infrastructure/kv/KvCorpusReader";
+import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
+import { kvSessionStore } from "../../src/infrastructure/kv/KvSessionStore";
 
 const KEY = "owner:x";
 // 2026-09-28 07:00 KST. 어제는 2026-09-27

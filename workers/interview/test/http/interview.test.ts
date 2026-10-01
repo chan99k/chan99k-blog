@@ -1,8 +1,8 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
-import { sign } from "../src/infrastructure/crypto/token";
-import { COST_PER_TURN_KRW, MONTHLY_BUDGET_KRW } from "../src/domain/budget/BudgetPolicy";
-import { budgetPrefix } from "../src/infrastructure/kv/KvBudgetLedger";
+import { sign } from "../../src/infrastructure/crypto/token";
+import { COST_PER_TURN_KRW, MONTHLY_BUDGET_KRW } from "../../src/domain/budget/BudgetPolicy";
+import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 
 let cookie: string;
 

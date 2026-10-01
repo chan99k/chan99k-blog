@@ -1,6 +1,6 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { describe, it, expect, beforeAll } from "vitest";
-import { sign } from "../src/infrastructure/crypto/token";
+import { sign } from "../../src/infrastructure/crypto/token";
 
 const OWNER = "owner:me@example.com";
 const BASE = "https://example.com/api/admin/drill";
