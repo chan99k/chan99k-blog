@@ -164,3 +164,15 @@ known_issues:
       test/claude.test.ts가 헤더 매칭으로 회귀를 막는다(제거 실측 확인).
       대시보드 토글도 OFF로 되돌렸으나, 보증하는 것은 헤더 쪽이다
     found: 2026-08-17
+  - id: I6
+    issue: >
+      입력 검증 위치 규칙(backend.md "형식이면 interfaces, 의미면 application")에 어긋나는
+      형식 검사가 application 에 남아 있다.
+      (a) AnswerTurn.ts:61 필수 필드 검사가 공백 금지와 한 조건으로 묶여 있다
+      (b) VerifyInvite.ts:23 초대 토큰 필수 검사
+      (c) StartSession.ts:34 mode 허용값(enum) 검사
+    severity: LOW
+    action: >
+      형식 검사를 interfaces 로 옮긴다. (a)는 검사가 rateLimitMiddleware 앞뒤 어디에
+      놓이는지에 따라 턴 차감 순서가 바뀌므로(I3) 그 순서를 먼저 정한다
+    found: 2026-10-01
