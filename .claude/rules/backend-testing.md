@@ -6,6 +6,7 @@
 
 - Cloudflare Workers: **Vitest + `@cloudflare/vitest-pool-workers`** (Workers 런타임에서 실행)
 - 로컬 통합 검증: `wrangler dev` — KV 바인딩은 로컬 시뮬레이터 사용
+- 위치: HTTP 로 워커를 부르는 테스트는 `test/http/`, usecase 를 직접 부르는 테스트는 `test/application/`, interfaces 단위는 `test/interfaces/`, domain 과 infrastructure 단위는 `test/` 바로 아래에 둔다. 새 케이스는 같은 대상의 기존 파일에 덧붙이는 것이 먼저다
 
 ## 필수 테스트 대상 (우선순위)
 

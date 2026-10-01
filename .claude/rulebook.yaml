@@ -11,6 +11,7 @@ layers:
     canon: .claude/rules/backend.md
     order: 2               # 포트(ports.ts)를 소유
     generate: true
+    tests: ["workers/interview/test/application/**"]
   - id: worker-infrastructure
     paths: ["workers/interview/src/infrastructure/**"]
     canon: .claude/rules/backend.md
@@ -21,6 +22,7 @@ layers:
     canon: .claude/rules/backend.md
     order: 4
     generate: true
+    tests: ["workers/interview/test/http/**", "workers/interview/test/interfaces/**"]
   - id: blog
     paths: ["src/**"]
     canon: .claude/rules/frontend.md
