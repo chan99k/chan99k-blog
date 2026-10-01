@@ -223,4 +223,28 @@ describe("interview routes", () => {
     expect(res.status).toBe(403);
     expect((await res.json() as { error: string }).error).toBe("SESSION_FORBIDDEN");
   });
+
+  it("content가 4,001자(trim)를 넘으면 400 VALIDATION_ERROR", async () => {
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "a".repeat(4001) }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe("VALIDATION_ERROR");
+    expect(body.message).toBe("content는 4000자 이하여야 합니다");
+  });
+
+  it("content가 정확히 4,000자(trim)면 모델까지 도달해 200으로 끝난다", async () => {
+    mockClaudeOnce();
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "a".repeat(4000) }),
+    });
+    expect(res.status).toBe(200);
+  });
 });

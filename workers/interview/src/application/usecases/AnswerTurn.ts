@@ -63,6 +63,10 @@ export async function answerTurn(
     throw new AppError("TOKEN_LIMIT", 400, "입력이 턴당 토큰 상한을 초과했습니다");
   }
 
+  if (input.content.trim().length > 4000) {
+    throw new AppError("VALIDATION_ERROR", 400, "content는 4000자 이하여야 합니다");
+  }
+
   // 계층4: 전역 월 예산 — 호출 전 차단
   if (isBudgetExhausted(await deps.budget.spent(input.now))) {
     throw new AppError("BUDGET_EXCEEDED", 503, "월 전역 예산 상한에 도달했습니다");

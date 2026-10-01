@@ -272,6 +272,29 @@ describe("POST /api/admin/drill/:date/turn", () => {
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
   });
+
+  it("content가 4,001자(trim)를 넘으면 400 VALIDATION_ERROR", async () => {
+    await seedPending();
+    await enter();
+
+    const res = await post(`/${DATE}/turn`, { content: "a".repeat(4001) });
+
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe("VALIDATION_ERROR");
+    expect(body.message).toBe("content는 4000자 이하여야 합니다");
+  });
+
+  it("content가 정확히 4,000자(trim)면 턴이 완료된다", async () => {
+    await seedPending();
+    await enter();
+
+    mockClaude(["멱등성이 ", "뭔가요?"]);
+    const fs = await frames(await post(`/${DATE}/turn`, { content: "a".repeat(4000) }));
+
+    expect(textOf(fs)).toBe("멱등성이 뭔가요?");
+    expect(fs.at(-1)).toMatchObject({ type: "finish", turn: 1, done: false });
+  });
 });
 
 describe("POST /api/admin/drill/open", () => {
