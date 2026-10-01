@@ -30,6 +30,7 @@ drill.post("/api/admin/drill/open", async (c) => {
 drill.get("/api/admin/drill/export", async (c) => {
   const m = MONTH.exec(c.req.query("month") ?? "");
   if (!m) throw new AppError("VALIDATION_ERROR", 400, "month는 YYYYMM 형식이어야 합니다");
+  if (!monthInRange(Number(m[2]))) throw new AppError("VALIDATION_ERROR", 400, "month의 월이 올바르지 않습니다");
   const records = await c.get("container").drills.listStuck(c.get("key"), `${m[1]}-${m[2]}`);
   c.header("content-disposition", `attachment; filename="drill-${m[1]}${m[2]}.json"`);
   return c.json(records);
@@ -61,8 +62,23 @@ drill.post("/api/admin/drill/:date/turn", rateLimitMiddleware, async (c) => {
   return streamResponse(visible.stream, async (raw) => ({ ...(await onComplete(raw)) }), visible.raw);
 });
 
+function monthInRange(month: number): boolean {
+  return month >= 1 && month <= 12;
+}
+
+function isRealDate(year: number, month: number, day: number): boolean {
+  if (!monthInRange(month)) return false;
+  const d = new Date(0);
+  d.setUTCFullYear(year, month - 1, day);
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
+
 function validDate(date: string): string {
   if (!DATE.test(date)) throw new AppError("VALIDATION_ERROR", 400, "날짜는 YYYY-MM-DD 형식이어야 합니다");
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+  if (!isRealDate(year, month, day)) throw new AppError("VALIDATION_ERROR", 400, "존재하지 않는 날짜입니다");
   return date;
 }
 
