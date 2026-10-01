@@ -74,3 +74,11 @@ judgment:
 
 # main 직커밋 레포(git.md)라 PR 을 열지 않고 브랜치와 커밋만 보고하고 멈춘다
 finish: branch
+
+# lead 실행마다 .claude/worktrees/affx-<name> 워크트리에서 돈다. 미추적 파일과 다른 세션 작업이 섞이지 않게
+isolation:
+  mode: worktree
+  setup:
+    - argv: ["npm", "ci"]
+    - argv: ["npm", "ci"]
+      cwd: workers/interview
