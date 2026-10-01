@@ -55,7 +55,8 @@ export async function answerTurn(
   deps: AnswerTurnDeps,
   input: AnswerTurnInput,
 ): Promise<AnswerTurnResult> {
-  if (!input.content) throw new AppError("VALIDATION_ERROR", 400, "content가 필요합니다");
+  if (!input.content || input.content.trim() === "")
+    throw new AppError("VALIDATION_ERROR", 400, "content가 필요합니다");
 
   // 계층1: 사용자 입력 토큰 폭탄 방지
   if (exceedsInputLimit(input.content)) {
