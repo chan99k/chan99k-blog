@@ -40,6 +40,10 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   import하면 런타임을 바꿀 수 없게 되고, CLI 어댑터가 워커 번들에 딸려 들어간다
 
 - 새 기능은 유스케이스부터 쓴다. 라우트에 분기가 쌓이면 계층을 잘못 고른 신호다
+- **입력 검증은 형식이면 interfaces, 의미면 application 에 둔다.** interfaces/http 는
+  "파싱할 수 있나"(타입, 필수 필드, 날짜 형식)만 보고, "업무상 허용되나"(길이 상한,
+  공백 금지)는 application 이하가 본다. 예: `drill.ts` 의 날짜 형식과 달력 검사는
+  interfaces, `AnswerTurn` 의 공백 금지와 길이 상한은 application 이다
 - 블로그(`src/**`)는 워커의 **순수 도메인만** `@interview-domain/<모듈>` 형태로 참조한다.
   그 외 경로는 ESLint가 막는다
 - 도메인 규칙을 계층 밖(운영 스크립트 등)에서 복사해야 하면 SSOT가 어디인지 주석으로 명시
