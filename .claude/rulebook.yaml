@@ -65,6 +65,7 @@ gates:
 
 limits:
   prod_lines_per_unit: 500
+  unit_budget_seconds: 900
 
 judgment:
   retry_max: 3             # thresholds 는 P4(C9K-75) 몫이라 생략
