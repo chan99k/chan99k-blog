@@ -3,8 +3,12 @@ import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { COST_PER_TURN_KRW, MONTHLY_BUDGET_KRW } from "../../src/domain/budget/BudgetPolicy";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
+import { containerFor } from "../../src/interfaces/http/container";
+
+const REVIEWER = "rev:interview";
 
 let cookie: string;
+let reviewerCookie: string;
 
 const SSE_FIXTURE =
   'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"좋은 "}}\n\n' +
@@ -27,8 +31,22 @@ beforeAll(async () => {
     "owner:other",
     JSON.stringify({ role: "owner", key: "owner:other", tier: "sonnet" }),
   );
+  // 턴 환불은 카운터가 있는 리뷰어에게서만 보인다. owner 는 카운터를 만들지 않는다
+  await env.KEYS.put(
+    REVIEWER,
+    JSON.stringify({
+      role: "reviewer",
+      key: REVIEWER,
+      tier: "sonnet",
+      company: "테스트회사",
+      totalLimit: 15,
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      issuedAt: new Date().toISOString(),
+    }),
+  );
   await env.CORPUS.put("persona:default", "너는 채용 면접관이다");
   cookie = `trial_token=${await sign("owner:me", env.TOKEN_SIGNING_SECRET)}`;
+  reviewerCookie = `trial_token=${await sign(REVIEWER, env.TOKEN_SIGNING_SECRET)}`;
   fetchMock.activate();
   fetchMock.disableNetConnect();
 });
@@ -37,12 +55,14 @@ afterEach(async () => {
   // 예산 집계 정리(L4 테스트 격리). 턴마다 고유 키라 접두사째 지운다
   const { keys } = await env.COUNTERS.list({ prefix: budgetPrefix(new Date()) });
   await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
+  const turns = await env.COUNTERS.list({ prefix: `turn:${REVIEWER}:` });
+  await Promise.all(turns.keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
 });
 
-async function createSession(): Promise<string> {
+async function createSession(as: string = cookie): Promise<string> {
   const res = await SELF.fetch("https://example.com/api/interview/sessions", {
     method: "POST",
-    headers: { "content-type": "application/json", cookie },
+    headers: { "content-type": "application/json", cookie: as },
     body: JSON.stringify({ mode: "standard" }),
   });
   expect(res.status).toBe(201);
@@ -167,6 +187,21 @@ describe("interview routes", () => {
     expect(res.status).toBe(400);
     expect((await res.json() as { error: string }).error).toBe("VALIDATION_ERROR");
   });
+
+  it.each(["   ", "\n\t"])(
+    "공백만 있는 content=%j 는 400 VALIDATION_ERROR, 턴 소비는 환불된다",
+    async (content) => {
+      const id = await createSession(reviewerCookie);
+      const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: reviewerCookie },
+        body: JSON.stringify({ content }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json() as { error: string }).error).toBe("VALIDATION_ERROR");
+      expect(await containerFor(env).usage.read(REVIEWER)).toEqual({ total: 0 });
+    },
+  );
 
   it("returns 404 for messages to an unknown session", async () => {
     const res = await SELF.fetch("https://example.com/api/interview/sessions/nope/messages", {

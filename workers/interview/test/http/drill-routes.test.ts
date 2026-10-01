@@ -132,6 +132,26 @@ describe("GET /api/admin/drill/:date", () => {
     expect((await get("/2026-01-01")).status).toBe(404);
     expect((await get("/2026-9-1")).status).toBe(400);
   });
+
+  it("월이 범위를 벗어나면 400", async () => {
+    const res = await get("/2026-13-01");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
+  it("2월 30일은 400", async () => {
+    expect((await get("/2026-02-30")).status).toBe(400);
+  });
+
+  it("평년의 2월 29일은 400 (2026년은 윤년이 아니다)", async () => {
+    expect((await get("/2026-02-29")).status).toBe(400);
+  });
+
+  it("윤년의 2월 29일은 달력상 유효 - 드릴이 없으면 404 (400이 아님)", async () => {
+    const res = await get("/2028-02-29");
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe("DRILL_NOT_FOUND");
+  });
 });
 
 describe("POST /api/admin/drill/:date/turn", () => {
@@ -232,6 +252,26 @@ describe("POST /api/admin/drill/:date/turn", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toMatchObject({ error: "SESSION_NOT_FOUND" });
   });
+
+  it("월이 범위를 벗어나면 400, 유스케이스(모델 호출)에 닿지 않는다", async () => {
+    const res = await post("/2026-13-01/turn", { content: "x" });
+    expect(res.status).toBe(400);
+  });
+
+  it("2월 30일은 400, 유스케이스(모델 호출)에 닿지 않는다", async () => {
+    const res = await post("/2026-02-30/turn", { content: "x" });
+    expect(res.status).toBe(400);
+  });
+
+  it.each(["   ", "\n\t"])("공백만 있는 content=%j 는 400 VALIDATION_ERROR", async (content) => {
+    await seedPending();
+    await enter();
+
+    const res = await post(`/${DATE}/turn`, { content });
+
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
 });
 
 describe("POST /api/admin/drill/open", () => {
@@ -284,6 +324,14 @@ describe("GET /api/admin/drill/export", () => {
     expect(empty.status).toBe(200);
     expect(await empty.json()).toEqual([]);
     expect((await get("/export?month=2026-9")).status).toBe(400);
+  });
+
+  it("월이 13 이상이면 400", async () => {
+    expect((await get("/export?month=202613")).status).toBe(400);
+  });
+
+  it("월이 00이면 400", async () => {
+    expect((await get("/export?month=202600")).status).toBe(400);
   });
 });
 
