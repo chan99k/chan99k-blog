@@ -17,6 +17,9 @@ import type {
   SessionStore,
 } from "../ports";
 
+// 답변 문자수 상한. MAX_INPUT_TOKENS 는 토큰 단위라 다른 값이다
+const MAX_ANSWER_CHARS = 4000;
+
 export interface AnswerTurnDeps {
   sessions: SessionStore;
   budget: BudgetLedger;
@@ -63,7 +66,7 @@ export async function answerTurn(
     throw new AppError("TOKEN_LIMIT", 400, "입력이 턴당 토큰 상한을 초과했습니다");
   }
 
-  if (input.content.trim().length > 4000) {
+  if (input.content.trim().length > MAX_ANSWER_CHARS) {
     throw new AppError("VALIDATION_ERROR", 400, "content는 4000자 이하여야 합니다");
   }
 
