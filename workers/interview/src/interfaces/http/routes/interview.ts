@@ -10,15 +10,19 @@ import { streamResponse } from "../sse";
 const interview = new Hono<AppEnv>();
 
 interview.post("/api/interview/sessions", authMiddleware, async (c) => {
-  type Body = { questionId?: string; mode?: "standard" | "deep" };
+  type Body = { questionId?: string; mode?: unknown };
   const body = await c.req.json<Body>().catch(() => ({}) as Body);
+
+  if (body.mode !== undefined && body.mode !== "standard" && body.mode !== "deep") {
+    throw new AppError("VALIDATION_ERROR", 400, "mode가 올바르지 않습니다");
+  }
 
   const result = await startSession(c.get("container"), {
     key: c.get("key"),
     now: new Date(),
     sessionId: crypto.randomUUID(),
     questionId: body.questionId,
-    mode: body.mode,
+    mode: body.mode as "standard" | "deep" | undefined,
   });
 
   return c.json(
