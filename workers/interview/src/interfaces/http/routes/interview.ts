@@ -6,12 +6,13 @@ import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
 import { rateLimitMiddleware } from "../rate-limit";
 import { streamResponse } from "../sse";
+import { parseJsonBody, requireContent } from "../body";
 
 const interview = new Hono<AppEnv>();
 
 interview.post("/api/interview/sessions", authMiddleware, async (c) => {
   type Body = { questionId?: string; mode?: unknown };
-  const body = await c.req.json<Body>().catch(() => ({}) as Body);
+  const body = await parseJsonBody<Body>(c.req);
 
   if (body.mode !== undefined && body.mode !== "standard" && body.mode !== "deep") {
     throw new AppError("VALIDATION_ERROR", 400, "mode가 올바르지 않습니다");
@@ -45,16 +46,13 @@ interview.post(
   authMiddleware,
   rateLimitMiddleware,
   async (c) => {
-    const body = await c.req.json<{ content?: unknown }>().catch(() => ({}) as { content?: unknown });
-
-    if (typeof body.content !== "string") {
-      throw new AppError("VALIDATION_ERROR", 400, "content는 문자열이어야 합니다");
-    }
+    const body = await parseJsonBody<{ content?: unknown }>(c.req);
+    const content = requireContent(body.content);
 
     const { stream, onComplete } = await answerTurn(c.get("container"), {
       key: c.get("key"),
       sessionId: c.req.param("id"),
-      content: body.content,
+      content,
       now: new Date(),
     });
 

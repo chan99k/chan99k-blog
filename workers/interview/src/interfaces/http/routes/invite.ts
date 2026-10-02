@@ -4,6 +4,7 @@ import { sign } from "../../../infrastructure/crypto/token";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { secondsUntil, sessionCookie } from "../cookie";
+import { parseJsonBody } from "../body";
 
 /** 쿠키·토큰이 초대보다 오래 살지 않게 하는 상한 */
 const MAX_TOKEN_TTL_SEC = 21 * 86400;
@@ -11,7 +12,7 @@ const MAX_TOKEN_TTL_SEC = 21 * 86400;
 const invite = new Hono<AppEnv>();
 
 invite.post("/api/invite/verify", async (c) => {
-  const body = await c.req.json<{ invite?: string }>().catch(() => ({}) as { invite?: string });
+  const body = await parseJsonBody<{ invite?: string }>(c.req);
   const now = new Date();
 
   if (typeof body.invite !== "string" || body.invite === "") {

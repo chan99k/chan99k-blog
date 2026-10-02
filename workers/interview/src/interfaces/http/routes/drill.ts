@@ -8,6 +8,7 @@ import { authMiddleware } from "../auth";
 import { ownerOnly } from "../owner";
 import { rateLimitMiddleware } from "../rate-limit";
 import { streamResponse, withoutVerdictTail } from "../sse";
+import { parseJsonBody, requireContent } from "../body";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^(\d{4})(\d{2})$/;
@@ -49,16 +50,13 @@ drill.get("/api/admin/drill/:date", async (c) => {
 
 drill.post("/api/admin/drill/:date/turn", rateLimitMiddleware, async (c) => {
   const date = validDate(c.req.param("date"));
-  const body = await c.req.json<{ content?: unknown }>().catch(() => ({}) as { content?: unknown });
-
-  if (typeof body.content !== "string") {
-    throw new AppError("VALIDATION_ERROR", 400, "content는 문자열이어야 합니다");
-  }
+  const body = await parseJsonBody<{ content?: unknown }>(c.req);
+  const content = requireContent(body.content);
 
   const { stream, onComplete } = await answerDrillTurn(c.get("container"), {
     keyId: c.get("key"),
     date,
-    content: body.content,
+    content,
     now: new Date(),
   });
 
