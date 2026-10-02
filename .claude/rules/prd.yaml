@@ -144,6 +144,11 @@ known_issues:
     severity: LOW
     action: 소비 시점을 유스케이스 검증 이후로 옮긴다
     found: 2026-08-15
+    resolved: 2026-10-02
+    resolution: >
+      소비 시점은 옮기지 않았다. ADR-041 환불(rate-limit.ts 의 `c.error` 확인)이 스트림 전에
+      던진 오류 전부(검증 실패, SESSION_NOT_FOUND, SESSION_FORBIDDEN)의 턴을 되돌려 실질
+      소모가 없다. 검사를 rateLimit 뒤에 두는 순서는 I6-(a) 때 유지하기로 결정
   - id: I4
     issue: >
       만료된 초대의 사용턴을 알 수 없다 — 카운터 TTL이 expiresAt+1일이라 집계가 증발한다.
@@ -176,3 +181,8 @@ known_issues:
       형식 검사를 interfaces 로 옮긴다. (a)는 검사가 rateLimitMiddleware 앞뒤 어디에
       놓이는지에 따라 턴 차감 순서가 바뀌므로(I3) 그 순서를 먼저 정한다
     found: 2026-10-01
+    resolved: 2026-10-02
+    resolution: >
+      (a) 6cd18b5 형식 검사는 라우트 typeof 에 맡기고 공백 금지만 남김, rateLimit 뒤 순서 유지
+      (b) 262d9b6 초대 토큰 필수 검사를 invite 라우트로 이전
+      (c) 01c93eb mode 허용값 검사를 sessions 라우트로 이전
