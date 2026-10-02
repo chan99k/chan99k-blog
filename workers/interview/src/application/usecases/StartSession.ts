@@ -1,9 +1,6 @@
 import { resolveSeedQuestion } from "../../domain/interview/Question";
 import { newSession, type Session } from "../../domain/interview/Session";
-import { AppError } from "../../errors";
 import type { SessionStore } from "../ports";
-
-const ALLOWED_MODES = ["standard", "deep"] as const;
 
 export interface StartSessionInput {
   key: string;
@@ -31,9 +28,6 @@ export async function startSession(
   deps: { sessions: SessionStore },
   input: StartSessionInput,
 ): Promise<StartSessionResult> {
-  if (input.mode !== undefined && !ALLOWED_MODES.includes(input.mode)) {
-    throw new AppError("VALIDATION_ERROR", 400, "mode가 올바르지 않습니다");
-  }
   const mode = input.mode ?? "standard";
 
   const question = resolveSeedQuestion(input.questionId);

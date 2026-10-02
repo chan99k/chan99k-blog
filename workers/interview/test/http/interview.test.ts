@@ -283,4 +283,16 @@ describe("interview routes", () => {
     expect(res.status).toBe(400);
     expect(await containerFor(env).usage.read(REVIEWER)).toEqual({ total: 0 });
   });
+
+  it("mode가 알 수 없는 값이면 400 VALIDATION_ERROR", async () => {
+    const res = await SELF.fetch("https://example.com/api/interview/sessions", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ mode: "invalid-mode" }),
+    });
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string; message: string };
+    expect(body.error).toBe("VALIDATION_ERROR");
+    expect(body.message).toBe("mode가 올바르지 않습니다");
+  });
 });
