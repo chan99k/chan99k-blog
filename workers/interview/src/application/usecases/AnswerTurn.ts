@@ -30,7 +30,7 @@ export interface AnswerTurnDeps {
 export interface AnswerTurnInput {
   key: string;
   sessionId: string;
-  content: string | undefined;
+  content: string;
   now: Date;
   /**
    * 시스템 프롬프트를 바꿔 끼운다. 오늘의 질문이 글 한 편만 넣을 때 쓴다.
@@ -58,7 +58,7 @@ export async function answerTurn(
   deps: AnswerTurnDeps,
   input: AnswerTurnInput,
 ): Promise<AnswerTurnResult> {
-  if (!input.content || input.content.trim() === "")
+  if (input.content.trim() === "")
     throw new AppError("VALIDATION_ERROR", 400, "content가 필요합니다");
 
   // 계층1: 사용자 입력 토큰 폭탄 방지

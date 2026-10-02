@@ -8,7 +8,7 @@ export interface AnswerDrillTurnInput {
   keyId: string;
   /** YYYY-MM-DD. 드릴을 연 날짜다. 자정을 넘겨도 바뀌지 않는다(E13) */
   date: string;
-  content: string | undefined;
+  content: string;
   now: Date;
 }
 
@@ -57,7 +57,7 @@ export async function answerDrillTurn(
         drill,
         turn: turn.turn,
         question: turn.question,
-        answer: input.content ?? "",
+        answer: input.content,
         reply: full,
         now: input.now,
       });
