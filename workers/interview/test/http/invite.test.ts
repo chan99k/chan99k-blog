@@ -81,6 +81,17 @@ describe("POST /api/invite/verify", () => {
     expect(res.status).toBe(400);
   });
 
+  it("숫자형 invite를 400으로 거부한다", async () => {
+    const res = await post(12345);
+    expect(res.status).toBe(400);
+    expect((await res.json() as { error: string }).error).toBe("VALIDATION_ERROR");
+  });
+
+  it("빈 문자열 invite를 400으로 거부한다", async () => {
+    const res = await post("");
+    expect(res.status).toBe(400);
+  });
+
   it("KV 레코드가 없는 토큰을 401로 거부한다 (서명은 유효해도)", async () => {
     const res = await post(await sign("invite:ghost", env.TOKEN_SIGNING_SECRET, 3600));
     expect(res.status).toBe(401);
