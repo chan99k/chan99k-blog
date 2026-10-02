@@ -1,3 +1,10 @@
+---
+paths:
+  - "src/**"
+  - "vitest.config.ts"
+  - "scripts/**"
+---
+
 # Frontend 테스트 규칙
 
 `src/**` 테스트 및 검증 작업 시 적용.

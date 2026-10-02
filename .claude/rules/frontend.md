@@ -1,3 +1,10 @@
+---
+paths:
+  - "src/**"
+  - "next.config.ts"
+  - "mdx-components.tsx"
+---
+
 # Frontend 규칙 — Next.js 16 SSG
 
 `src/**` 작업 시 적용. Next.js API가 학습 데이터와 다를 수 있으므로

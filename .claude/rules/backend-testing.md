@@ -1,3 +1,8 @@
+---
+paths:
+  - "workers/**"
+---
+
 # Backend 테스트 규칙 — 면접 Worker
 
 > 실행: `cd workers/interview && npx vitest run`. 건수는 여기 적지 않는다 — 실행 결과가 SSOT다.

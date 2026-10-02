@@ -1,3 +1,9 @@
+---
+paths:
+  - "content/**"
+  - "velite.config.ts"
+---
+
 # 콘텐츠 규칙
 
 `content/**` 작업 시 적용. 작성 상세(frontmatter 전체 필드, MDX 문법, 이미지 규칙)는

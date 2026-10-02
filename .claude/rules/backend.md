@@ -1,3 +1,9 @@
+---
+paths:
+  - "workers/**"
+  - "infra/terraform/**"
+---
+
 # Backend 규칙 — 면접 Worker (`workers/interview/`)
 
 > 2026-08-15 갱신. 백엔드는 더 이상 "Phase 2에 생길 것"이 아니라 존재하는 코드다.
@@ -59,18 +65,7 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   `cf-aig-collect-log-payload: false`를 실어 AI Gateway 로그에 본문을 남기지 않는다
   (ADR-038). 대시보드 토글에 의존하지 않는 이유는 재생성 시 기본값으로 돌아가서다.
   타인 입력을 저장하는 새 경로(분석·이력 기능 등)를 열려면 화면 고지가 선행한다
-- 시크릿(API 키, 서명 시드)은 Workers secret/환경변수로만 — 코드·커밋·테스트 픽스처 금지.
-  `TOKEN_SIGNING_SECRET` 회전은 발급된 초대 링크를 전멸시킨다. 회수는 KV `revoked`로
-- **`TOKEN_SIGNING_SECRET`은 예외적으로 로컬 사본이 필요하다.** 초대 토큰이 HMAC(대칭키)
-  이라 발급자와 검증자가 같은 값을 알아야 하는데, Workers secret은 write-only다.
-  워커에만 넣으면 검증은 되고 발급이 막힌다. 생성 시 Keychain
-  (`interview-token-signing-secret`)에 함께 저장한다 — 절차는 `infra/terraform/README.md` 8번.
-  비대칭키로 바꾸면 이 사본이 필요 없어진다(개인키만 로컬, 공개키만 워커). 발급 경로를
-  `/admin` 백오피스로 옮길 때 재검토한다
-- **초대 회수는 KV에서 레코드를 읽어 그 위에 `revoked: true`를 얹는다.** 발급 시점
-  JSON에 얹어 덮어쓰면 워커가 그사이 기록한 `firstSeenAt`/`lastSeenAt`이 날아간다
-  (2026-08-17 셀프테스트 초대에서 실제로 유실). 회수는 `kv key get` → 편집 → `kv key put`
-  순서다. 회사 초대에서 이러면 방문 추적을 잃는다
+- 시크릿, 초대 회수, KV 스크립트 규칙은 `ops.md` 에 있다 (Bash 만으로 일어나는 작업이라 항상 로드)
 - **Hono 미들웨어를 `try { await next() } catch`로 감싸지 않는다.** Hono는 핸들러가 던진
   오류를 미들웨어로 되던지지 않고 내부에서 붙잡아 `onError`로 보낸다. catch 블록은 영원히
   실행되지 않는다. 오류는 `await next()` 이후 **`c.error`**에 실려 온다. 턴 환불이 이 위에
@@ -79,13 +74,6 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   접두사에서 아무 키나 지우는 방식으로 바꾸지 않는다 — KV list가 방금 쓴 키를 못 봐서
   남의 턴을 지우거나 아무것도 못 지운다. 환불과 브라우저 재시도(`sendMessage`)는 한 쌍이라,
   환불을 걷어내면 재시도가 리뷰어 턴을 9배로 태운다
-- **KV에 갓 쓴 키는 즉시 안 보일 수 있다.** 발급 직후 초대 링크가 401을 내는 일이 실제로
-  있었다(2026-08-31). 회사에 링크를 주기 전에 시간을 두거나, 발급 직후 실패를 만료·회수로
-  오진하지 않는다
-- KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
-  엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
-  kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
-  yargs가 뒤 인자를 삼켜 실패한다. wrangler를 v4로 올릴 때 이 항목을 다시 본다
 
 ## 참고 문서 주의
 
