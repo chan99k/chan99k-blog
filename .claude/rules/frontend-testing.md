@@ -1,8 +1,9 @@
 ---
 paths:
-  - "src/**"
-  - "vitest.config.ts"
-  - "scripts/**"
+  - "src/app/**"
+  - "src/components/**"
+  - "src/lib/**"
+  - "scripts/check-draft-leak.mjs"
 ---
 
 # Frontend 테스트 규칙

@@ -1,6 +1,9 @@
 ---
 paths:
-  - "src/**"
+  - "src/app/**"
+  - "src/components/**"
+  - "src/fonts/**"
+  - "src/lib/**"
   - "next.config.ts"
   - "mdx-components.tsx"
 ---
