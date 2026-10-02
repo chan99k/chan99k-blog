@@ -17,11 +17,9 @@ export interface VerifyInviteResult {
  */
 export async function verifyInvite(
   deps: { keys: KeyStore; invites: InviteTokenReader },
-  token: string | undefined,
+  token: string,
   now: Date,
 ): Promise<VerifyInviteResult> {
-  if (!token) throw new AppError("VALIDATION_ERROR", 400, "초대 토큰이 필요합니다");
-
   const key = await deps.invites.read(token);
   if (!key) throw new AppError("INVALID_INVITE", 401, "유효하지 않은 초대 링크입니다");
 

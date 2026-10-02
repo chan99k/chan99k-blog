@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { verifyInvite } from "../../../application/usecases/VerifyInvite";
 import { sign } from "../../../infrastructure/crypto/token";
+import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { secondsUntil, sessionCookie } from "../cookie";
 
@@ -12,6 +13,11 @@ const invite = new Hono<AppEnv>();
 invite.post("/api/invite/verify", async (c) => {
   const body = await c.req.json<{ invite?: string }>().catch(() => ({}) as { invite?: string });
   const now = new Date();
+
+  if (typeof body.invite !== "string" || body.invite === "") {
+    throw new AppError("VALIDATION_ERROR", 400, "초대 토큰이 필요합니다");
+  }
+
   const container = c.get("container");
 
   const { record, firstVisit } = await verifyInvite(container, body.invite, now);
