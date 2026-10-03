@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { answerDrillTurn } from "../../../application/usecases/AnswerDrillTurn";
 import { enterDrill } from "../../../application/usecases/EnterDrill";
+import { exportStuck } from "../../../application/usecases/ExportStuck";
 import { openDrill } from "../../../application/usecases/OpenDrill";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
@@ -32,7 +33,10 @@ drill.get("/api/admin/drill/export", async (c) => {
   const m = MONTH.exec(c.req.query("month") ?? "");
   if (!m) throw new AppError("VALIDATION_ERROR", 400, "month는 YYYYMM 형식이어야 합니다");
   if (!monthInRange(Number(m[2]))) throw new AppError("VALIDATION_ERROR", 400, "month의 월이 올바르지 않습니다");
-  const records = await c.get("container").drills.listStuck(c.get("key"), `${m[1]}-${m[2]}`);
+  const records = await exportStuck(c.get("container"), {
+    keyId: c.get("key"),
+    yearMonth: `${m[1]}-${m[2]}`,
+  });
   c.header("content-disposition", `attachment; filename="drill-${m[1]}${m[2]}.json"`);
   return c.json(records);
 });
