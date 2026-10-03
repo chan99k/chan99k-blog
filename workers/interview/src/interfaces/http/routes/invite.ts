@@ -21,18 +21,17 @@ invite.post("/api/invite/verify", async (c) => {
 
   const container = c.get("container");
 
-  const { record, firstVisit } = await verifyInvite(container, body.invite, now);
+  const { record, firstVisit, turnsRemaining } = await verifyInvite(container, body.invite, now);
 
   // 쿠키 수명을 초대 만료에 맞춘다 — 링크가 죽은 뒤에도 쿠키로 계속 쓰는 구멍을 막는다.
   const ttl = secondsUntil(new Date(record.expiresAt), now, MAX_TOKEN_TTL_SEC);
   const token = await sign(record.key, c.env.TOKEN_SIGNING_SECRET, ttl);
   c.header("Set-Cookie", sessionCookie(token, ttl));
 
-  const used = (await container.usage.read(record.key)).total;
   return c.json({
     tier: record.tier,
     company: record.company,
-    turnsRemaining: Math.max(0, record.totalLimit - used),
+    turnsRemaining,
     expiresAt: record.expiresAt,
     firstVisit,
   });

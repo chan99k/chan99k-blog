@@ -1,12 +1,14 @@
 import type { ReviewerKeyRecord } from "../../domain/access/KeyRecord";
 import { isExpired } from "../../domain/access/UsagePolicy";
 import { AppError } from "../../errors";
-import type { InviteTokenReader, KeyStore } from "../ports";
+import type { InviteTokenReader, KeyStore, UsageCounter } from "../ports";
 
 export interface VerifyInviteResult {
   record: ReviewerKeyRecord;
   /** 이번 검증이 이 회사의 첫 방문이었는가 — 추적 로그의 신호 */
   firstVisit: boolean;
+  /** 이번 검증 시점의 잔여 턴 - 0 이하로 내려가지 않는다 */
+  turnsRemaining: number;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface VerifyInviteResult {
  * 회수가 불가능하기 때문이다 — 서명 시크릿을 돌리면 전 tier가 한꺼번에 죽는다.
  */
 export async function verifyInvite(
-  deps: { keys: KeyStore; invites: InviteTokenReader },
+  deps: { keys: KeyStore; invites: InviteTokenReader; usage: UsageCounter },
   token: string,
   now: Date,
 ): Promise<VerifyInviteResult> {
@@ -40,5 +42,8 @@ export async function verifyInvite(
     lastSeenAt: stamp,
   });
 
-  return { record, firstVisit };
+  const used = (await deps.usage.read(record.key)).total;
+  const turnsRemaining = Math.max(0, record.totalLimit - used);
+
+  return { record, firstVisit, turnsRemaining };
 }
