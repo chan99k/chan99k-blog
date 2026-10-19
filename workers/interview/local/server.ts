@@ -65,7 +65,13 @@ const inner = createApp({
   fallback: async (c) => {
     const target = new URL(c.req.path + (new URL(c.req.url).search || ""), NEXT_DEV);
     try {
-      return await fetch(target, { headers: c.req.raw.headers });
+      const res = await fetch(target, { headers: c.req.raw.headers });
+      // Node fetch는 gzip 본문을 자동으로 풀어 준다. 원래 헤더를 그대로 넘기면 평문에
+      // content-encoding: gzip이 붙어 브라우저가 ERR_CONTENT_DECODING_FAILED로 멈춘다.
+      const headers = new Headers(res.headers);
+      headers.delete("content-encoding");
+      headers.delete("content-length");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
     } catch {
       return c.text(`Next dev 서버(${NEXT_DEV})가 떠 있지 않습니다. 다른 탭에서 npm run dev`, 502);
     }
