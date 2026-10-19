@@ -1,0 +1,125 @@
+import { describe, it, expect } from "vitest";
+import {
+  clearSavedInterview,
+  parseSavedInterview,
+  readSavedRaw,
+  saveInterview,
+  SAVED_INTERVIEW_KEY,
+  type StorageLike,
+} from "./savedInterview";
+
+function createMapStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key: string) => (map.has(key) ? map.get(key)! : null),
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+  };
+}
+
+function createThrowingStorage(): StorageLike {
+  return {
+    getItem: () => {
+      throw new Error("blocked");
+    },
+    setItem: () => {
+      throw new Error("blocked");
+    },
+    removeItem: () => {
+      throw new Error("blocked");
+    },
+  };
+}
+
+describe("savedInterview", () => {
+  it("저장한 대화를 그대로 읽어 온다", () => {
+    const storage = createMapStorage();
+    const saved = { sessionId: "s1", messages: [{ role: "user" as const, content: "hi" }] };
+    saveInterview(storage, saved);
+    const result = parseSavedInterview(readSavedRaw(storage));
+    expect(result).toEqual(saved);
+  });
+
+  it("저장분이 없으면 null", () => {
+    const storage = createMapStorage();
+    expect(readSavedRaw(storage)).toBeNull();
+    expect(parseSavedInterview(null)).toBeNull();
+  });
+
+  it("JSON 이 깨졌으면 null", () => {
+    const storage = createMapStorage();
+    storage.setItem(SAVED_INTERVIEW_KEY, "{");
+    expect(parseSavedInterview(readSavedRaw(storage))).toBeNull();
+  });
+
+  it("sessionId 가 없거나 문자열이 아니거나 비어 있으면 null", () => {
+    expect(parseSavedInterview(JSON.stringify({ messages: [] }))).toBeNull();
+    expect(parseSavedInterview(JSON.stringify({ sessionId: 1, messages: [] }))).toBeNull();
+    expect(parseSavedInterview(JSON.stringify({ sessionId: "", messages: [] }))).toBeNull();
+  });
+
+  it("messages 가 배열이 아니면 null", () => {
+    expect(
+      parseSavedInterview(JSON.stringify({ sessionId: "s1", messages: "nope" })),
+    ).toBeNull();
+  });
+
+  it("최상위나 메시지 원소가 객체가 아니면 null", () => {
+    expect(parseSavedInterview(JSON.stringify(null))).toBeNull();
+    expect(parseSavedInterview(JSON.stringify(1))).toBeNull();
+    expect(
+      parseSavedInterview(JSON.stringify({ sessionId: "s1", messages: [null] })),
+    ).toBeNull();
+  });
+
+  it("role 이나 content 모양이 다르면 null", () => {
+    expect(
+      parseSavedInterview(
+        JSON.stringify({ sessionId: "s1", messages: [{ role: "system", content: "x" }] }),
+      ),
+    ).toBeNull();
+    expect(
+      parseSavedInterview(
+        JSON.stringify({ sessionId: "s1", messages: [{ role: "user", content: 1 }] }),
+      ),
+    ).toBeNull();
+  });
+
+  it("여분 필드는 버린다", () => {
+    const result = parseSavedInterview(
+      JSON.stringify({
+        sessionId: "s1",
+        messages: [{ role: "user", content: "hi", extra: "drop me" }],
+        extra: "drop me",
+      }),
+    );
+    expect(result).toStrictEqual({
+      sessionId: "s1",
+      messages: [{ role: "user", content: "hi" }],
+    });
+  });
+
+  it("clear 는 저장분을 지운다", () => {
+    const storage = createMapStorage();
+    saveInterview(storage, { sessionId: "s1", messages: [] });
+    clearSavedInterview(storage);
+    expect(readSavedRaw(storage)).toBeNull();
+  });
+
+  it("저장소가 던져도 밖으로 던지지 않는다", () => {
+    const storage = createThrowingStorage();
+    expect(() => saveInterview(storage, { sessionId: "s1", messages: [] })).not.toThrow();
+    expect(() => clearSavedInterview(storage)).not.toThrow();
+    expect(readSavedRaw(storage)).toBeNull();
+  });
+
+  it("저장소가 없으면(null) 아무것도 하지 않는다", () => {
+    expect(() => saveInterview(null, { sessionId: "s1", messages: [] })).not.toThrow();
+    expect(() => clearSavedInterview(null)).not.toThrow();
+    expect(readSavedRaw(null)).toBeNull();
+  });
+});

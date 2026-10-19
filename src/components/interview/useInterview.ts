@@ -1,16 +1,34 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { parseSseStream } from "@/lib/sse";
+import type { InterviewErrorCode } from "@interview-domain/ErrorCode";
 import {
+  ApiError,
   createSession,
   isUnauthorized,
   messageFor,
   sendMessage,
   type ChatMessage,
 } from "@/lib/interviewApi";
+import {
+  browserSessionStorage,
+  clearSavedInterview,
+  parseSavedInterview,
+  readSavedRaw,
+  saveInterview,
+  type SavedInterview,
+} from "@/lib/savedInterview";
 
 export type InterviewPhase = "entry" | "chat";
+
+// 저장소를 바꾸는 쪽은 이 훅뿐이고, 바꾼 직후 항상 setState 로 다시 렌더된다.
+// 렌더마다 getSnapshot 을 다시 읽으므로 따로 알릴 필요가 없다.
+const subscribeNothing = () => () => {};
+const getSavedSnapshot = () => readSavedRaw(browserSessionStorage());
+// 정적 HTML(output:'export')에는 저장분이 없다. 하이드레이션은 null(진입 화면)로 맞추고
+// 직후 클라이언트 스냅샷으로 다시 렌더된다.
+const getServerSavedSnapshot = () => null;
 
 export interface UseInterview {
   phase: InterviewPhase;
@@ -26,15 +44,27 @@ export interface UseInterview {
 }
 
 export function useInterview(): UseInterview {
+  const raw = useSyncExternalStore(subscribeNothing, getSavedSnapshot, getServerSavedSnapshot);
+  const restored = useMemo(() => parseSavedInterview(raw), [raw]);
+  // 이 마운트에서 start/send 가 한 번이라도 돌았는가. 돌기 전에는 저장분이 화면의 주인이다.
+  const [touched, setTouched] = useState(false);
+
   const [phase, setPhase] = useState<InterviewPhase>("entry");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const sessionId = useRef<string | null>(null);
+  // 서버에 확정된 대화(세션 id + 끝난 턴들). 스트리밍 중 부분 텍스트는 담지 않는다.
+  const conversation = useRef<SavedInterview | null>(null);
   // 스트리밍 중 재진입 가드 — state는 클로저에 stale하게 갇히므로 ref로 동기 판정
   const inFlight = useRef(false);
+
+  // 깨졌거나 모양이 다른 저장분은 무시하고 지운다. 렌더 중(getSnapshot)에는 지울 수 없다.
+  useEffect(() => {
+    const storage = browserSessionStorage();
+    if (parseSavedInterview(readSavedRaw(storage)) === null) clearSavedInterview(storage);
+  }, []);
 
   const stream = useCallback(async (id: string, answer: string) => {
     setMessages((prev) => [
@@ -60,17 +90,34 @@ export function useInterview(): UseInterview {
       throw e;
     }
     if (!res.body) throw new Error("응답 본문이 없습니다");
+    let reply = "";
     await parseSseStream(res.body, {
-      onText: (text) =>
+      onText: (text) => {
+        reply += text;
         setMessages((prev) => {
           const next = [...prev];
           const last = next[next.length - 1];
           next[next.length - 1] = { role: "assistant", content: last.content + text };
           return next;
-        }),
+        });
+      },
       onFinish: () => {
         inFlight.current = false;
         setStreaming(false);
+        // 턴이 끝났으니 확정 대화에 이번 턴을 얹어 저장한다. setMessages 업데이터는
+        // 순수해야 하므로(StrictMode 가 두 번 부른다) 저장은 여기서 한다.
+        const c = conversation.current;
+        if (c) {
+          conversation.current = {
+            sessionId: c.sessionId,
+            messages: [
+              ...c.messages,
+              { role: "user", content: answer },
+              { role: "assistant", content: reply },
+            ],
+          };
+          saveInterview(browserSessionStorage(), conversation.current);
+        }
       },
       onError: (message) => {
         inFlight.current = false;
@@ -83,6 +130,7 @@ export function useInterview(): UseInterview {
   const start = useCallback(
     async (questionId: string | undefined, answer: string) => {
       if (inFlight.current || !answer.trim()) return;
+      setTouched(true);
       inFlight.current = true;
       setNotice(null);
       setError(null);
@@ -91,7 +139,8 @@ export function useInterview(): UseInterview {
         // 세션을 먼저 열어 서버가 확정한 질문을 받는다. 화면에 떠 있던 질문이
         // 아니라 이 값이 첫 이력이 된다 — 클라이언트 사본이 낡았을 수 있다.
         const session = await createSession(questionId);
-        sessionId.current = session.sessionId;
+        conversation.current = { sessionId: session.sessionId, messages: session.messages };
+        saveInterview(browserSessionStorage(), conversation.current);
         setMessages(session.messages);
         setPhase("chat");
         await stream(session.sessionId, answer);
@@ -111,9 +160,17 @@ export function useInterview(): UseInterview {
 
   const send = useCallback(
     async (answer: string) => {
-      const id = sessionId.current;
+      // 시작 판정: conversation 이 아직 비어 있고 저장분이 있으면 복원분을 채택한다.
+      const adopt = conversation.current === null && restored !== null && !touched;
+      const id = conversation.current?.sessionId ?? (adopt ? restored.sessionId : null);
       if (!id || inFlight.current || !answer.trim()) return;
       inFlight.current = true;
+      if (adopt) {
+        conversation.current = restored;
+        setMessages(restored.messages);
+        setPhase("chat");
+      }
+      setTouched(true);
       setError(null);
       setStreaming(true);
       try {
@@ -121,11 +178,32 @@ export function useInterview(): UseInterview {
       } catch (e) {
         inFlight.current = false;
         setStreaming(false);
+        if (
+          e instanceof ApiError &&
+          (e.code === ("SESSION_NOT_FOUND" satisfies InterviewErrorCode) ||
+            e.code === ("SESSION_FORBIDDEN" satisfies InterviewErrorCode))
+        ) {
+          // 서버 세션이 사라졌다(KV TTL 3600초 만료 또는 다른 키). 이어갈 수 없으니 저장분을 버리고 진입 화면으로.
+          clearSavedInterview(browserSessionStorage());
+          conversation.current = null;
+          setMessages([]);
+          setPhase("entry");
+          setNotice(messageFor(e));
+          return;
+        }
         setError(messageFor(e));
       }
     },
-    [stream],
+    [stream, restored, touched],
   );
 
-  return { phase, messages, streaming, notice, error, start, send };
+  return {
+    phase: touched ? phase : restored ? "chat" : "entry",
+    messages: touched ? messages : restored ? restored.messages : [],
+    streaming,
+    notice,
+    error,
+    start,
+    send,
+  };
 }
