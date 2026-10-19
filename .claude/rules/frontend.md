@@ -61,7 +61,8 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 ## 컴포넌트 규칙
 
 - **Server Component가 기본.** `'use client'`는 상호작용이 필요한 말단에만
-  (현재: `BlogListClient`, `ThemeToggle`, `TableOfContents`, `Giscus`)
+  (현재: `BlogListClient`, `ThemeToggle`, `TableOfContents`, `Giscus`, `Nav`,
+  면접 `interview/*`, 오늘의 질문 `today/*`)
 - 목록 페이지 패턴: 서버 페이지가 데이터를 조회해 클라이언트 컴포넌트에 props로 전달
 - MDX 커스텀 컴포넌트는 `src/components/mdx/`에 두고 `index.ts`로 재수출,
   루트 `mdx-components.tsx`에 등록
