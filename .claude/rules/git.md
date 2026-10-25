@@ -27,6 +27,9 @@ cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml
 - `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 위 두 줄을 명시적으로 친다
 - 반대로 배포는 커밋 없이도 된다 — 워킹트리 상태가 그대로 나가므로 **배포 전 `git status`를
   확인**한다. 커밋하지 않은 실험이 라이브에 올라가는 사고가 이 구조의 새 실패 모드다
+- 글의 발행 상태를 바꾼 배포(발행, draft로 내림, slug 변경)는 면접관 자료도 맞춘다:
+  `cd workers/interview && node scripts/upload-corpus.mjs`. CORPUS KV는 deploy로 갱신되지
+  않아, 빠뜨리면 draft 글이 면접관 자료에 남는다(C9K-264)
 - Pages 프로젝트(`chan99k-blog`)는 남겨둔다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
 
 ## 커밋 메시지
