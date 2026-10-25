@@ -295,4 +295,24 @@ describe("interview routes", () => {
     expect(body.error).toBe("VALIDATION_ERROR");
     expect(body.message).toBe("mode가 올바르지 않습니다");
   });
+
+  it("리뷰어 답변 SSE 응답에 이번 턴을 뺀 잔여 턴 헤더가 실린다", async () => {
+    const { totalLimit } = (await env.KEYS.get(REVIEWER, "json")) as { totalLimit: number };
+    const used = 2;
+    for (let i = 0; i < used; i += 1) {
+      await containerFor(env).usage.consume(REVIEWER, new Date(Date.now() + 86_400_000));
+    }
+    mockClaudeOnce();
+    const id = await createSession(reviewerCookie);
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: reviewerCookie },
+      body: JSON.stringify({ content: "안녕하세요" }),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(res.headers.get("x-turns-remaining")).toBe(String(totalLimit - used - 1));
+    const text = await res.text();
+    expect(text).toContain('"type":"finish"');
+  });
 });

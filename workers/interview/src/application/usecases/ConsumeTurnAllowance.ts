@@ -16,14 +16,19 @@ const DENIAL_MESSAGE: Record<DenialReason, string> = {
  * owner는 카운터를 읽지도 쓰지도 않는다. 무제한이 "한도를 크게 잡은 것"이 아니라
  * "계량하지 않는 것"이어야, 나중에 한도 코드를 고쳐도 owner가 휩쓸리지 않는다.
  *
- * 영수증을 돌려주는 이유는 환불이다. 모델을 부르지 못하고 실패한 턴은 청구할 근거가
- * 없으므로 호출부가 이 영수증으로 소비를 되돌린다. owner는 계량하지 않았으니 null이다.
+ * 영수증은 환불용이다. 모델을 부르지 못한 턴은 호출부가 이 영수증으로 소비를 되돌린다.
+ *
+ * turnsRemaining 은 이 턴을 소비한 뒤의 잔여다. 판정에 쓴 스냅숏에서 계산하므로 카운터를
+ * 다시 읽지 않는다(KV list 는 무료 플랜 일일 한도에 걸린다). 동시 요청이 있으면 실제보다
+ * 하나 이상 클 수 있다. Math.max 는 판정이 바뀌어도 0 아래로 내려가지 않게 막는다.
+ *
+ * owner 는 계량하지 않으니 null 이다.
  */
 export async function consumeTurnAllowance(
   deps: { keys: KeyStore; usage: UsageCounter },
   key: string,
   now: Date,
-): Promise<TurnReceipt | null> {
+): Promise<{ receipt: TurnReceipt; turnsRemaining: number } | null> {
   const record = await deps.keys.find(key);
   if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
 
@@ -34,9 +39,12 @@ export async function consumeTurnAllowance(
     return null;
   }
 
-  const decision = decideUsage(record, await deps.usage.read(key), now);
+  const snapshot = await deps.usage.read(key);
+  const decision = decideUsage(record, snapshot, now);
   if (!decision.allowed) throw new AppError("RATE_LIMITED", 429, DENIAL_MESSAGE[decision.reason]);
 
   // reviewer 집계는 초대가 만료될 때까지만 의미가 있다.
-  return deps.usage.consume(key, new Date(record.expiresAt));
+  const receipt = await deps.usage.consume(key, new Date(record.expiresAt));
+  // 같은 잔여 개념이 VerifyInvite.ts:46 에도 있다. 그쪽은 소비 전 시점이라 -1 이 없다 (한곳으로 모으는 일은 domain 몫)
+  return { receipt, turnsRemaining: Math.max(0, record.totalLimit - snapshot.total - 1) };
 }

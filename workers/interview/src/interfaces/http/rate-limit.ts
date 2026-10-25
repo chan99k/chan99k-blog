@@ -20,14 +20,24 @@ import type { AppEnv } from "./app";
  *
  * 2026-08-31: 상류(Anthropic)가 지원하지 않는 지역으로 나간 요청이 403으로 잘리는
  * 일이 잦아 이 환불이 필요해졌다. 그전에는 실패해도 턴만 사라졌다.
+ *
+ * 잔여 턴 헤더는 반드시 next() 뒤에, 환불하지 않은 응답에만 단다. 앞에서 달면 Hono 가 준비
+ * 헤더에만 넣어 두는데, 핸들러가 직접 만든 Response(SSE 스트림)는 그 헤더를 받지 못한다.
+ * 또 onError 가 만드는 오류 응답에는 실려, 환불된 턴을 빠진 것처럼 보이게 한다.
  */
 export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const { keys, usage } = c.get("container");
-  const receipt = await consumeTurnAllowance({ keys, usage }, c.get("key"), new Date());
+  const allowance = await consumeTurnAllowance({ keys, usage }, c.get("key"), new Date());
 
   await next();
 
+  if (!allowance) return;
+
   // 환불이 실패해도 원래 응답을 바꾸지 않는다. 과금이 한 턴 더 되는 쪽이,
   // 리뷰어에게 엉뚱한 오류를 보여주는 쪽보다 낫다.
-  if (receipt && c.error) await usage.release(receipt).catch(() => undefined);
+  if (c.error) {
+    await usage.release(allowance.receipt).catch(() => undefined);
+    return;
+  }
+  c.header("x-turns-remaining", String(allowance.turnsRemaining));
 };

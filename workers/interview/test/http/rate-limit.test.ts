@@ -147,4 +147,51 @@ describe("rateLimitMiddleware", () => {
     const { keys } = await env.COUNTERS.list({ prefix: "turn:owner:me:" });
     expect(keys).toHaveLength(0);
   });
+
+  it("reviewer 성공 턴은 이번 턴을 뺀 잔여를 x-turns-remaining 에 싣는다", async () => {
+    const { totalLimit } = (await env.KEYS.get("invite:limited", "json")) as { totalLimit: number };
+    const app = appWithLimit("invite:limited");
+    let usedBefore = 0;
+    const first = await app.request("/turn", {}, env);
+    expect(first.headers.get("x-turns-remaining")).toBe(String(totalLimit - usedBefore - 1));
+    usedBefore += 1;
+    const second = await app.request("/turn", {}, env);
+    expect(second.headers.get("x-turns-remaining")).toBe(String(totalLimit - usedBefore - 1));
+  });
+
+  it("마지막 허용 턴의 잔여 헤더는 0이다 (경계값)", async () => {
+    const { totalLimit } = (await env.KEYS.get("invite:limited", "json")) as { totalLimit: number };
+    const usage = containerFor(env).usage;
+    for (let i = 0; i < totalLimit - 1; i += 1) {
+      await usage.consume("invite:limited", new Date(FUTURE));
+    }
+    const res = await appWithLimit("invite:limited").request("/turn", {}, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-turns-remaining")).toBe("0");
+  });
+
+  it("owner 응답에는 잔여 헤더가 없다", async () => {
+    const res = await appWithLimit("owner:me").request("/turn", {}, env);
+    expect(res.headers.get("x-turns-remaining")).toBeNull();
+  });
+
+  it("환불된 턴(핸들러 실패)에는 잔여 헤더가 없다", async () => {
+    const boom = () => {
+      throw new AppError("CLAUDE_API_ERROR", 502, "상류 오류");
+    };
+    const res = await appWithLimit("invite:limited", boom as () => never).request("/turn", {}, env);
+    expect(res.status).toBe(502);
+    expect(res.headers.get("x-turns-remaining")).toBeNull();
+  });
+
+  it("한도 초과 429 응답에는 잔여 헤더가 없다", async () => {
+    const { totalLimit } = (await env.KEYS.get("invite:limited", "json")) as { totalLimit: number };
+    const usage = containerFor(env).usage;
+    for (let i = 0; i < totalLimit; i += 1) {
+      await usage.consume("invite:limited", new Date(FUTURE));
+    }
+    const res = await appWithLimit("invite:limited").request("/turn", {}, env);
+    expect(res.status).toBe(429);
+    expect(res.headers.get("x-turns-remaining")).toBeNull();
+  });
 });
