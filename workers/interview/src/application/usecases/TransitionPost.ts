@@ -9,6 +9,7 @@ import {
 } from "../../domain/post/PostLifecycle";
 import { AppError } from "../../errors";
 import type { PostEventLog, PostStore } from "../ports";
+import { requirePostSlug } from "./SavePostDraft";
 
 /** create, edit은 SavePostDraft의 일이다. 전이는 나머지 여섯 명령뿐이다 */
 export type TransitionCommand = Exclude<PostCommand["type"], "create" | "edit">;
@@ -33,6 +34,7 @@ export async function transitionPost(
   deps: { posts: PostStore; postEvents: PostEventLog },
   input: TransitionPostInput,
 ): Promise<TransitionPostResult> {
+  requirePostSlug(input.slug);
   const record = await deps.posts.find(input.slug);
   if (!record) throw new AppError("POST_NOT_FOUND", 404, "포스트를 찾을 수 없습니다");
 

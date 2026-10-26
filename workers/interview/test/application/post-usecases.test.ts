@@ -270,6 +270,19 @@ describe("readPost", () => {
     expect(err).toBeInstanceOf(AppError);
     expect(err).toMatchObject({ code: "POST_NOT_FOUND" });
   });
+
+  it("slug 형식이 아니면 저장소를 열기 전에 VALIDATION_ERROR (경로 이탈 차단)", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    for (const slug of ["../ADR", "a/b", "A", ""]) {
+      const read = await readPost(depsFor(posts, postEvents), { slug }).catch((e) => e);
+      expect(read, slug).toMatchObject({ code: "VALIDATION_ERROR" });
+      const moved = await transitionPost(depsFor(posts, postEvents), { slug, event: "submit", now: NOW }).catch(
+        (e) => e,
+      );
+      expect(moved, slug).toMatchObject({ code: "VALIDATION_ERROR" });
+    }
+  });
 });
 
 describe("listPosts", () => {

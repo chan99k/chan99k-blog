@@ -24,6 +24,16 @@ const CATEGORIES = [
 
 const SLUG = /^[a-z0-9-]+$/;
 
+/**
+ * slug 는 파일 경로의 일부가 된다(local 어댑터가 content/posts/<category>/<slug>.md 를 연다).
+ * 읽기, 전이, 저장 모두 저장소를 열기 전에 이 검사를 거친다 - "../" 같은 경로 이탈을 막는 자리다.
+ */
+export function requirePostSlug(slug: string): void {
+  if (!SLUG.test(slug)) {
+    throw new AppError("VALIDATION_ERROR", 400, "slug는 소문자, 숫자, 하이픈만 허용합니다");
+  }
+}
+
 export interface SavePostDraftInput {
   slug: string;
   category: string;
@@ -54,9 +64,7 @@ const EDITABLE_KEYS = [
 ] as const;
 
 function validate(input: SavePostDraftInput): void {
-  if (!SLUG.test(input.slug)) {
-    throw new AppError("VALIDATION_ERROR", 400, "slug는 소문자, 숫자, 하이픈만 허용합니다");
-  }
+  requirePostSlug(input.slug);
   if (input.title.length < 1 || input.title.length > 100) {
     throw new AppError("VALIDATION_ERROR", 400, "title은 1~100자여야 합니다");
   }
