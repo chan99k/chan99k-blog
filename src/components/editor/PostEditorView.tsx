@@ -16,7 +16,7 @@ import { CATEGORIES, CATEGORY_LABELS, type Category } from "./categories";
 import { isValidSlug, slugify } from "./slug";
 import TagInput from "./TagInput";
 import MarkdownToolbar, { handleTabIndent } from "./MarkdownToolbar";
-import StatePanel from "./StatePanel";
+import { StateActionsBar, EventHistorySection } from "./StatePanel";
 import ErrorNotice from "./ErrorNotice";
 
 const AUTOSAVE_DELAY_MS = 1500;
@@ -110,6 +110,17 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         setState(result.state);
         setEvents(result.events);
         setSaved(true);
+        // 저장 라벨의 초기값 — frontmatter.updatedAt이 있으면 그걸, 없으면 이벤트
+        // 이력의 마지막 시각을 쓴다. 새 글을 처음 저장한 직후에는 router.replace로
+        // slug가 생기면서 이 컴포넌트가 key가 바뀌어 통째로 재마운트되는데(WriteApp의
+        // key={slug ?? "new"}), 이전 lastSavedAt state는 그 재마운트에서 사라진다 —
+        // 그래서 "방금 저장했다"는 사실을 record/events에서 다시 읽어 복원해야 한다.
+        {
+          const updatedAt = result.record.frontmatter.updatedAt;
+          const lastEventAt = result.events.length > 0 ? result.events[result.events.length - 1].at : null;
+          const savedAtSource = updatedAt ?? lastEventAt;
+          if (savedAtSource) setLastSavedAt(new Date(savedAtSource));
+        }
         setLoading(false);
       })
       .catch((e) => {
@@ -247,6 +258,8 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
 
   return (
     <div className="flex w-full flex-1 flex-col gap-4 px-[var(--spacing-page-mobile)] py-6 md:px-[var(--spacing-page)]">
+      {/* 상태 조작(검토 요청/되돌리기/발행/보관/복구)을 맨 위로 — 예전에는 에디터·
+          미리보기·고정 하단바 아래에 있어 스크롤해야 보였다(2회차 리뷰 지적) */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
@@ -258,6 +271,8 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         </button>
         <SaveStatusLabel status={saveStatus} message={saveMessage} lastSavedAt={lastSavedAt} />
       </div>
+
+      <StateActionsBar state={state} saved={saved} pendingCommand={pendingCommand} onTransition={handleTransition} />
 
       {/* 보관된 글은 복구하기 전까지 고칠 수 없다(전이표에 archived 의 edited 칸이 없다) */}
       <fieldset disabled={readOnly} className="contents">
@@ -411,15 +426,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       </div>
       </fieldset>
 
-      <div className="rounded-[var(--radius-md)] border p-4" style={{ borderColor: "var(--border)" }}>
-        <StatePanel
-          state={state}
-          events={events}
-          saved={saved}
-          pendingCommand={pendingCommand}
-          onTransition={handleTransition}
-        />
-      </div>
+      <EventHistorySection events={events} />
     </div>
   );
 }
@@ -442,7 +449,7 @@ function SaveStatusLabel({
   if (lastSavedAt) {
     return (
       <span className="text-meta" style={{ color: "var(--text-muted)" }}>
-        저장됨 {lastSavedAt.toLocaleTimeString("ko-KR")}
+        저장됨 {lastSavedAt.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })}
       </span>
     );
   }

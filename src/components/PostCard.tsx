@@ -43,15 +43,20 @@ export default function PostCard({ post }: PostCardProps) {
       </div>
 
       <h2
-        className="mb-2 line-clamp-2 text-post font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent)]"
-        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
+        className="mb-2 line-clamp-2 min-h-0 min-w-0 text-post font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent)]"
+        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all", maxHeight: "2.4em" }}
       >
         {post.title}
       </h2>
 
+      {/* line-clamp(-webkit-box)는 flex 자식(이 <p>의 부모 Link가 flex-col)일 때
+          Chromium이 리플로우 뒤 자동 최소 크기를 콘텐츠 전체 높이로 되돌리는 경우가
+          있어 클램프가 풀린다 — min-h/min-w-0으로 그 자동 최소 크기를 0으로 고정하고,
+          maxHeight를 줄 수 x 행간(em)으로 못 박아 -webkit-box가 어떤 이유로든 틀어져도
+          카드가 늘어나거나 요약이 사라지지 않게 한다. */}
       <p
-        className="mb-4 line-clamp-3 text-body leading-normal text-[var(--text-secondary)]"
-        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
+        className="mb-4 line-clamp-3 min-h-0 min-w-0 text-body leading-normal text-[var(--text-secondary)]"
+        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all", maxHeight: "4.5em" }}
       >
         {post.summary}
       </p>

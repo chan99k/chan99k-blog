@@ -4,20 +4,21 @@ import type { PostEvent, PostState, TransitionCommand } from "@/lib/adminApi";
 import { allowedTransitions, COMMAND_LABELS, CONFIRM_REQUIRED, STATE_LABELS } from "./transitions";
 import EventTimeline from "./EventTimeline";
 
-export default function StatePanel({
-  state,
-  events,
-  saved,
-  pendingCommand,
-  onTransition,
-}: {
+type StateActionsProps = {
   state: PostState;
-  events: PostEvent[];
-  /** 아직 한 번도 저장되지 않은 새 글 - 전이는 저장 후에만 가능하다 */
   saved: boolean;
   pendingCommand: TransitionCommand | null;
   onTransition: (command: TransitionCommand) => void;
-}) {
+};
+
+/**
+ * 상태 배지 + 전이 버튼 — 편집기 맨 위, 저장 상태 줄 옆에 붙는 압축형.
+ *
+ * 예전에는 이 패널이 에디터·미리보기 아래, 고정 하단바 밑에 있어 스크롤해야만
+ * 보였다(2회차 리뷰 지적). 가장 자주 누르는 조작(검토 요청/발행/보관/복구)이라
+ * 맨 위로 올리고, 자주 보지 않는 이벤트 이력만 아래 접이식으로 남긴다.
+ */
+export function StateActionsBar({ state, saved, pendingCommand, onTransition }: StateActionsProps) {
   const actions = allowedTransitions(state);
 
   function handleClick(command: TransitionCommand) {
@@ -27,47 +28,44 @@ export default function StatePanel({
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <span className="code-label">{"// 상태"}</span>
-        <span
-          className="rounded-[var(--radius-pill)] px-3 py-1 text-code font-bold"
-          style={{ background: "var(--bg-subtle)", color: "var(--accent)", fontFamily: "var(--font-code)" }}
-        >
-          {STATE_LABELS[state]}
-        </span>
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <span
+        className="rounded-[var(--radius-pill)] px-3 py-1 text-code font-bold"
+        style={{ background: "var(--bg-subtle)", color: "var(--accent)", fontFamily: "var(--font-code)" }}
+      >
+        {STATE_LABELS[state]}
+      </span>
 
       {!saved ? (
-        <p className="text-meta" style={{ color: "var(--text-muted)" }}>
-          아직 저장되지 않았습니다. 먼저 저장해야 상태를 바꿀 수 있습니다.
-        </p>
+        <span className="text-meta" style={{ color: "var(--text-muted)" }}>
+          저장 후 상태를 바꿀 수 있습니다.
+        </span>
       ) : (
-        <div className="flex flex-wrap gap-2">
-          {actions.length === 0 && (
-            <p className="text-meta" style={{ color: "var(--text-muted)" }}>
-              이 상태에서는 더 바꿀 것이 없습니다.
-            </p>
-          )}
-          {actions.map((command) => (
-            <button
-              key={command}
-              type="button"
-              disabled={pendingCommand !== null}
-              onClick={() => handleClick(command)}
-              className="rounded-[var(--radius-sm)] border px-3 py-1.5 text-code disabled:opacity-50"
-              style={{ borderColor: "var(--border)", color: "var(--text-primary)", fontFamily: "var(--font-code)" }}
-            >
-              {pendingCommand === command ? "처리 중…" : COMMAND_LABELS[command]}
-            </button>
-          ))}
-        </div>
+        actions.map((command) => (
+          <button
+            key={command}
+            type="button"
+            disabled={pendingCommand !== null}
+            onClick={() => handleClick(command)}
+            className="rounded-[var(--radius-sm)] border px-3 py-1.5 text-code disabled:opacity-50"
+            style={{ borderColor: "var(--border)", color: "var(--text-primary)", fontFamily: "var(--font-code)" }}
+          >
+            {pendingCommand === command ? "처리 중…" : COMMAND_LABELS[command]}
+          </button>
+        ))
       )}
+    </div>
+  );
+}
 
-      <div>
-        <p className="code-label mb-2">{"// 이벤트 이력"}</p>
+/** 이벤트 이력 — 자주 보지 않으므로 접은 채로 시작하는 <details> */
+export function EventHistorySection({ events }: { events: PostEvent[] }) {
+  return (
+    <details className="rounded-[var(--radius-md)] border p-4" style={{ borderColor: "var(--border)" }}>
+      <summary className="code-label cursor-pointer select-none">{"// 이벤트 이력"}</summary>
+      <div className="mt-3">
         <EventTimeline events={events} />
       </div>
-    </div>
+    </details>
   );
 }
