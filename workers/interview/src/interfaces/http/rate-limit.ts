@@ -37,6 +37,13 @@ export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) =>
   // 리뷰어에게 엉뚱한 오류를 보여주는 쪽보다 낫다.
   if (c.error) {
     await usage.release(allowance.receipt).catch(() => undefined);
+    // TODO(SessionLifecycle): 여기서 세션에 "failed" 이벤트를 남기지 않는다.
+    // 이 미들웨어는 세션을 읽거나 쓰지 않는다 - sessionId도 모르고 SessionStore도
+    // 주입받지 않는다. 지금 AnswerTurn.ts는 성공한 턴만 session.save()를 부른다
+    // (onComplete 안에서 한 번). 실패 시 세션을 불러와 failed를 append하고 다시
+    // save하려면 이 미들웨어에 SessionStore 의존성을 새로 넣어야 하는데, 그건
+    // "턴 환불"이라는 작은 책임에 세션 IO를 얹는 구조 변경이고, 최근 저장 경합
+    // 수정(7c0d671)이 있던 자리라 작게 끝나지 않는다. 그래서 지금은 손대지 않는다.
     return;
   }
   c.header("x-turns-remaining", String(allowance.turnsRemaining));
