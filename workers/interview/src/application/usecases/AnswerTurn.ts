@@ -86,7 +86,7 @@ export async function answerTurn(
     : buildSystemPrompt(await deps.corpus.persona(), await deps.corpus.publishedPosts());
   const previous = loaded.messages.at(-1);
 
-  const asked = withUserMessage(loaded, input.content);
+  const asked = withUserMessage(loaded, input.content, input.now.toISOString());
   const stream = await deps.model.stream({
     system,
     messages: toModelMessages(asked.messages),
@@ -97,7 +97,7 @@ export async function answerTurn(
     turn: loaded.turnCount + 1,
     question: previous?.role === "assistant" ? previous.content : null,
     onComplete: async (full) => {
-      await deps.sessions.save(withAssistantMessage(asked, full));
+      await deps.sessions.save(withAssistantMessage(asked, full, input.now.toISOString()));
       await deps.budget.accrue(input.now); // 계층4 사후 누적
     },
   };

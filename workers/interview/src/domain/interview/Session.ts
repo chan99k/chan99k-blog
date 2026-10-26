@@ -1,3 +1,5 @@
+import { appendEvent, replay, type SessionEvent, type SessionSnapshot } from "./SessionLifecycle";
+
 export interface Message {
   role: "user" | "assistant";
   content: string;
@@ -10,6 +12,12 @@ export interface Session {
   turnCount: number;
   messages: Message[];
   startedAt: string;
+  /**
+   * 생애주기 이벤트 로그(append-only). 옵셔널인 이유는 KV 호환 규칙이다 - 이
+   * 필드를 도입하기 전에 저장된 세션은 `events`가 아예 없다. 그런 세션은
+   * replaySession()이 open 상태 + 기존 turnCount로 재구성한다(아래 참고).
+   */
+  events?: SessionEvent[];
 }
 
 /**
@@ -30,6 +38,7 @@ export function newSession(
     turnCount: 0,
     messages: seedQuestion ? [{ role: "assistant", content: seedQuestion }] : [],
     startedAt,
+    events: [{ type: "started", at: startedAt }],
   };
 }
 
@@ -38,15 +47,42 @@ export function isOwnedBy(session: Session, key: string): boolean {
   return session.key === key;
 }
 
-export function withUserMessage(session: Session, content: string): Session {
-  return { ...session, messages: [...session.messages, { role: "user", content }] };
+/**
+ * `at`은 호출부가 넘긴다(AnswerTurn의 `input.now`) - 도메인 함수가 직접
+ * `Date.now()`를 읽지 않는다. PostLifecycle의 커맨드가 `at`을 명시적으로
+ * 받는 것과 같은 이유다: 시각을 함수 밖에서 정해야 테스트가 결정적이다.
+ */
+export function withUserMessage(session: Session, content: string, at: string): Session {
+  return {
+    ...session,
+    messages: [...session.messages, { role: "user", content }],
+    events: appendEvent(session.events ?? [], { type: "answered", at }),
+  };
 }
 
 /** 답변 한 턴이 끝난 상태. 턴 수는 면접관 응답이 완성된 시점에만 오른다. */
-export function withAssistantMessage(session: Session, content: string): Session {
+export function withAssistantMessage(session: Session, content: string, at: string): Session {
   return {
     ...session,
     messages: [...session.messages, { role: "assistant", content }],
     turnCount: session.turnCount + 1,
+    events: appendEvent(session.events ?? [], { type: "replied", at }),
   };
+}
+
+/**
+ * KV 호환 규칙: `events` 필드가 없는(이 기능 도입 전에 저장된) 세션은 open
+ * 상태, 기존 turnCount 그대로 재구성한다 - 없는 이력을 started 하나로
+ * 지어내지 않는다. `events`가 있으면 SessionLifecycle.replay()로 접는다.
+ */
+export function replaySession(session: Session): SessionSnapshot {
+  if (session.events === undefined || session.events.length === 0) {
+    return {
+      state: "open",
+      turns: session.turnCount,
+      startedAt: session.startedAt,
+      lastAt: session.startedAt,
+    };
+  }
+  return replay(session.events);
 }
