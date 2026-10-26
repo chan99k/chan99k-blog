@@ -1,0 +1,190 @@
+/**
+ * 저작 어드민(로컬 전용)이 쓰는 포스트 상태 기계.
+ *
+ * velite의 `status`는 published|draft 둘뿐이지만, 글을 쓰는 동안의 실제 진행은
+ * draft -> review -> published -> archived 네 단계다. 이 간극을 좁히려고
+ * "지금 몇 단계인지"를 frontmatter가 아니라 **이벤트 로그**로 따로 들고 간다.
+ *
+ * 이벤트는 append-only다 - 이미 적힌 이벤트를 고치거나 지우는 함수를 이 파일에
+ * 두지 않는다. "무엇을 했는지"의 역사를 지우면, 나중에 "왜 이 글이 지금 이
+ * 상태인지"를 설명할 길이 사라진다. 상태는 항상 이벤트를 처음부터 다시 접어서
+ * (replay) 구한다 - 상태 필드를 따로 저장해 두 값이 어긋나는 사고를 구조적으로
+ * 없앤다.
+ */
+
+export const POST_STATES = ["draft", "review", "published", "archived"] as const;
+export type PostState = (typeof POST_STATES)[number];
+
+export const POST_EVENTS = [
+  "created",
+  "edited",
+  "submitted",
+  "returned",
+  "published",
+  "unpublished",
+  "archived",
+  "restored",
+] as const;
+export type PostEventType = (typeof POST_EVENTS)[number];
+
+interface PostEventBase {
+  at: string; // ISO 8601
+  /** 지금은 owner 하나뿐이다(로컬 어드민은 owner 전용). 그래도 "누가"를 이벤트에 못박아 둔다 */
+  actor: "owner";
+}
+
+/** edited만 본문을 싣지 않는다 - 리뷰어 입력을 영구 로그에 남기지 않는다는 ADR-038 취지를 여기도 따른다 */
+export type PostEvent =
+  | (PostEventBase & { type: "created" })
+  | (PostEventBase & { type: "edited"; fields: string[] })
+  | (PostEventBase & { type: "submitted" })
+  | (PostEventBase & { type: "returned" })
+  | (PostEventBase & { type: "published" })
+  | (PostEventBase & { type: "unpublished" })
+  | (PostEventBase & { type: "archived" })
+  | (PostEventBase & { type: "restored" });
+
+/**
+ * 상태 x 이벤트 -> 다음 상태. 허용되지 않는 칸은 키 자체를 비워 둔다(undefined).
+ *
+ *            created   edited   submitted   returned   published   unpublished   archived   restored
+ *   draft       -       draft     review        -           -            -        archived      -
+ *   review      -       review      -         draft       published      -        archived      -
+ *   published   -      published    -            -           -          draft      archived      -
+ *   archived    -         -         -            -           -            -           -        draft
+ *
+ * "created"는 표에 없다 - 상태가 아직 없을 때(replay가 빈 상태에서 접기 시작할 때)만
+ * 유효한 특수 이벤트라서, 기존 상태를 입력으로 받는 이 표에는 둘 자리가 없다.
+ */
+const TRANSITIONS: Record<PostState, Partial<Record<PostEventType, PostState>>> = {
+  draft: { edited: "draft", submitted: "review", archived: "archived" },
+  review: { edited: "review", returned: "draft", published: "published", archived: "archived" },
+  published: { edited: "published", unpublished: "draft", archived: "archived" },
+  archived: { restored: "draft" },
+};
+
+/** 허용되면 다음 상태, 아니면 null. 표를 직접 들여다보지 않도록 창구를 하나로 둔다 */
+export function nextState(state: PostState, event: PostEventType): PostState | null {
+  return TRANSITIONS[state][event] ?? null;
+}
+
+/** replay가 불가능한 이벤트 열을 만났을 때 던진다. 도메인 전용 타입 - AppError를 모른다(ADR-035) */
+export class PostReplayError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PostReplayError";
+  }
+}
+
+export interface PostSnapshot {
+  state: PostState;
+  /** 이벤트 개수. 낙관적 동시수정 검사에 쓸 수 있도록 남겨 둔다(지금은 소비하지 않음) */
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt?: string;
+}
+
+/**
+ * 이벤트 목록을 처음부터 접어 지금 상태를 구한다. 빈 목록이거나 이벤트 순서가
+ * 상태 기계와 맞지 않으면 PostReplayError를 던진다 - 저장소가 깨진 데이터를
+ * 들고 있다는 뜻이라 조용히 넘기지 않는다.
+ */
+export function replay(events: readonly PostEvent[]): PostSnapshot {
+  if (events.length === 0) {
+    throw new PostReplayError("이벤트가 없는 포스트는 재구성할 수 없습니다");
+  }
+
+  const [first, ...rest] = events;
+  if (first.type !== "created") {
+    throw new PostReplayError("첫 이벤트는 created여야 합니다");
+  }
+
+  let state: PostState = "draft";
+  let updatedAt = first.at;
+  let publishedAt: string | undefined;
+
+  for (const event of rest) {
+    if (event.type === "created") {
+      throw new PostReplayError("created는 한 번만 허용됩니다");
+    }
+    const next = nextState(state, event.type);
+    if (next === null) {
+      throw new PostReplayError(`${state} 상태에서 ${event.type}는 허용되지 않습니다`);
+    }
+    state = next;
+    updatedAt = event.at;
+    if (event.type === "published") publishedAt = event.at;
+  }
+
+  return { state, version: events.length, createdAt: first.at, updatedAt, publishedAt };
+}
+
+/** edit 명령에 실릴 필드 - 본문을 싣지 않으므로 "무엇이 바뀌었는지"만 전달한다 */
+export type PostCommand =
+  | { type: "create"; at: string }
+  | { type: "edit"; at: string; fields: string[] }
+  | { type: "submit"; at: string }
+  | { type: "return"; at: string }
+  | { type: "publish"; at: string }
+  | { type: "unpublish"; at: string }
+  | { type: "archive"; at: string }
+  | { type: "restore"; at: string };
+
+export type DecideResult =
+  | { ok: true; events: PostEvent[] }
+  | { ok: false; error: string };
+
+const EVENT_OF: Record<PostCommand["type"], PostEventType> = {
+  create: "created",
+  edit: "edited",
+  submit: "submitted",
+  return: "returned",
+  publish: "published",
+  unpublish: "unpublished",
+  archive: "archived",
+  restore: "restored",
+};
+
+/**
+ * 명령을 이벤트로 바꾼다. 아무것도 바꾸지 않는다(mutate하지 않는다) - 호출부가 받은
+ * 이벤트를 로그에 append할지 말지는 이 함수의 책임이 아니다.
+ * `current`는 replay() 결과의 state이거나, 아직 생성되지 않았으면 null이다.
+ */
+export function decide(current: PostState | null, command: PostCommand): DecideResult {
+  if (command.type === "create") {
+    if (current !== null) {
+      return { ok: false, error: "이미 생성된 포스트입니다" };
+    }
+    return { ok: true, events: [{ type: "created", at: command.at, actor: "owner" }] };
+  }
+
+  if (current === null) {
+    return { ok: false, error: "생성되지 않은 포스트에는 사용할 수 없습니다" };
+  }
+
+  const eventType = EVENT_OF[command.type];
+  if (nextState(current, eventType) === null) {
+    return { ok: false, error: `${current} 상태에서 ${command.type}는 허용되지 않습니다` };
+  }
+
+  if (command.type === "edit") {
+    return {
+      ok: true,
+      events: [{ type: "edited", at: command.at, actor: "owner", fields: command.fields }],
+    };
+  }
+  // command.type이 "edit"이 아님을 위에서 걸러냈으므로 eventType도 "edited"가 아니다.
+  // 나머지 여섯 이벤트는 모두 { type, at, actor }만 싣는 같은 모양이라 단언으로 충분하다.
+  return { ok: true, events: [{ type: eventType, at: command.at, actor: "owner" } as PostEvent] };
+}
+
+/**
+ * velite frontmatter의 `status`는 published|draft 둘뿐이다(스키마 SSOT: velite.config.ts).
+ * review, archived는 velite가 모르는 상태이므로, published가 아닌 모든 상태를
+ * draft로 내려 적는다 - 네 상태를 두 상태로 뭉개는 손실 매핑이며, 실제 단계는
+ * 이벤트 로그(PostEventLog)가 SSOT로 남아 있어 언제든 다시 구할 수 있다.
+ */
+export function frontmatterStatus(state: PostState): "draft" | "published" {
+  return state === "published" ? "published" : "draft";
+}
