@@ -76,6 +76,13 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       : null,
   );
   const dirty = baseline !== null && snapshot !== baseline;
+  const readOnly = state === "archived";
+
+  // 저장은 한 번에 하나만 보낸다. 자동 저장과 Cmd+S 가 겹치면 두 PUT 의 디스크 쓰기 순서가
+  // 뒤바뀌어 최신 편집이 지워질 수 있다. 진행 중에 들어온 요청은 끝난 뒤 최신 값으로 한 번 더 보낸다
+  const savingRef = useRef(false);
+  const queuedRef = useRef(false);
+  const [saveTick, setSaveTick] = useState(0);
 
   useEffect(() => {
     if (isNew || !initialSlug) return;
@@ -124,6 +131,11 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   }
 
   const doSave = useCallback(async () => {
+    if (readOnly) return;
+    if (savingRef.current) {
+      queuedRef.current = true;
+      return;
+    }
     const errors = validate({ slug, title, summary, tags });
     if (errors.length > 0) {
       setSaveStatus("error");
@@ -131,6 +143,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       return;
     }
 
+    savingRef.current = true;
     setSaveStatus("saving");
     // 저장 요청을 보낸 시점의 값이 새 기준선이다. 저장 중에 더 친 글자는 다시 dirty 로 남는다
     const sentSnapshot = snapshot;
@@ -162,19 +175,25 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
     } catch (e) {
       setSaveStatus("error");
       setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
+    } finally {
+      savingRef.current = false;
+      if (queuedRef.current) {
+        queuedRef.current = false;
+        setSaveTick((n) => n + 1);
+      }
     }
-  }, [slug, category, title, summary, tags, body, project, saved, router, snapshot]);
+  }, [slug, category, title, summary, tags, body, project, saved, router, snapshot, readOnly]);
 
   // 자동 저장 — 입력이 멈춘 뒤 한 번만. 저장 직후 반영되는 state 변화(saved, dirty)는
   // 이 effect를 다시 돌리지 않도록 의존성에서 뺀다(그러면 저장 완료가 또 저장을 부른다)
   useEffect(() => {
-    if (!dirty || loading) return;
+    if (!dirty || loading || readOnly) return;
     const timer = window.setTimeout(() => {
       doSave();
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, loading, snapshot]);
+  }, [dirty, loading, snapshot, readOnly, saveTick]);
 
   // Cmd+S / Ctrl+S — 디바운스를 기다리지 않고 바로 저장
   useEffect(() => {
@@ -240,6 +259,8 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         <SaveStatusLabel status={saveStatus} message={saveMessage} lastSavedAt={lastSavedAt} />
       </div>
 
+      {/* 보관된 글은 복구하기 전까지 고칠 수 없다(전이표에 archived 의 edited 칸이 없다) */}
+      <fieldset disabled={readOnly} className="contents">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="flex flex-col gap-1">
           <label className="code-label">{"// 제목"}</label>
@@ -329,6 +350,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
           </select>
         </div>
       </div>
+      </fieldset>
 
       <div className="flex items-center justify-end gap-1.5">
         {(["editor", "split", "preview"] as Layout[]).map((l) => (
@@ -348,6 +370,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         ))}
       </div>
 
+      <fieldset disabled={readOnly} className="contents">
       <div
         className="flex flex-1 flex-col gap-4"
         style={layout === "split" ? { display: "grid", gridTemplateColumns: "1fr 1fr" } : undefined}
@@ -386,6 +409,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
           </div>
         )}
       </div>
+      </fieldset>
 
       <div className="rounded-[var(--radius-md)] border p-4" style={{ borderColor: "var(--border)" }}>
         <StatePanel

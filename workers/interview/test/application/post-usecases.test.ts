@@ -319,4 +319,50 @@ describe("listPosts", () => {
     expect(bySlug.p1.state).toBe("review");
     expect(bySlug.legacy.state).toBe("draft");
   });
+
+  it("이벤트 로그가 깨진 글 하나 때문에 목록 전체가 실패하지 않는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await savePostDraft(depsFor(posts, postEvents), {
+      slug: "ok",
+      category: "infra",
+      title: "정상",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    });
+    await posts.save({
+      slug: "broken",
+      category: "infra",
+      frontmatter: { title: "깨짐", summary: "요약", publishedAt: "2026-01-01", category: "infra", tags: ["a"], status: "draft" },
+      body: "본문",
+    });
+    // created 없이 published 부터 시작하는 로그는 replay 가 거부한다
+    await postEvents.append("broken", { type: "published", at: NOW.toISOString(), actor: "owner" });
+
+    const items = await listPosts(depsFor(posts, postEvents));
+    const bySlug = Object.fromEntries(items.map((i) => [i.slug, i]));
+    expect(bySlug.ok.state).toBe("draft");
+    expect(bySlug.ok.eventsBroken).toBeUndefined();
+    expect(bySlug.broken.eventsBroken).toBe(true);
+    expect(bySlug.broken.state).toBe("draft");
+  });
+});
+
+describe("savePostDraft edited 이벤트 잡음", () => {
+  it("featured 키가 없던 글을 그대로 다시 저장해도 edited 를 쌓지 않는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const input = { slug: "f", category: "infra", title: "제목", summary: "요약", tags: ["a"], body: "본문", now: NOW };
+    await savePostDraft(depsFor(posts, postEvents), input);
+    // 이관 글처럼 featured 키가 없는 frontmatter 로 되돌린다
+    const record = (await posts.find("f"))!;
+    const { featured: _drop, ...rest } = record.frontmatter;
+    void _drop;
+    await posts.save({ ...record, frontmatter: rest as typeof record.frontmatter });
+
+    await savePostDraft(depsFor(posts, postEvents), input);
+    expect(postEvents.all("f").map((e) => e.type)).toEqual(["created"]);
+  });
 });

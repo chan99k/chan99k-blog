@@ -86,6 +86,8 @@ function changedFields(
 ): string[] {
   return EDITABLE_KEYS.filter((key) => {
     if (key === "body") return before.body !== after.body;
+    // featured 는 키가 없으면 false 와 같다. 이관 글처럼 키가 없던 글을 다시 저장해도 잡음 이벤트가 쌓이지 않게 한다
+    if (key === "featured") return Boolean(before.frontmatter.featured) !== Boolean(after.frontmatter.featured);
     return JSON.stringify(before.frontmatter[key]) !== JSON.stringify(after.frontmatter[key]);
   });
 }

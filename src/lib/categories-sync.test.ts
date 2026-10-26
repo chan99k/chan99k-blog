@@ -18,6 +18,7 @@ const FILES = {
   'velite.config.ts': `${ROOT}velite.config.ts`,
   'src/lib/content.ts': `${ROOT}src/lib/content.ts`,
   'workers/interview/src/application/usecases/SavePostDraft.ts': `${ROOT}workers/interview/src/application/usecases/SavePostDraft.ts`,
+  'src/components/editor/categories.ts': `${ROOT}src/components/editor/categories.ts`,
 } as const
 
 /** `const CATEGORIES = [ ... ] as const` 블록에서 따옴표로 감싼 항목만 뽑는다 */
