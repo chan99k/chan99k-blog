@@ -54,6 +54,11 @@
 - **IBM Plex Sans KR** — Korean fallback (JetBrains Mono has no Korean glyphs; IBM Plex shares the same developer-brand philosophy and geometric structure)
 - **Pretendard** — Korean body text (optimised for readability)
 
+> **예외 (2026-10-27, 데모 브랜치 feat/demo-1027 기본안, 사용자 확인 대기)**: 한글이 들어가는 제목,
+> 글 카드 제목, 목차, 사이드바 항목, 편집기 글 목록은 `--font-body`(Pretendard)로 쓴다.
+> JetBrains Mono 는 한글 글리프가 없어 폴백 글꼴과 섞이면 자간이 넓어져 긴 한글 제목을 읽기 어렵다.
+> 모노는 짧은 라틴 UI 라벨, 날짜, 분류 표식, 코드, slug 에만 남긴다.
+
 ### 2-2. Type Scale
 
 | Context         | Size     | Weight | Font             | Notes                   |
