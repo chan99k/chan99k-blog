@@ -11,14 +11,18 @@
   --font-body:    var(--font-pretendard), var(--font-ibm-plex-kr), sans-serif;
   --font-code:    var(--font-jetbrains-mono), monospace;
 
-  /* --- 타이포그래피 스케일 (DESIGN.md 2-2) --- */
-  --font-size-hero:    3.5rem;    /* 56px → text-hero */
-  --font-size-section: 2.25rem;   /* 36px → text-section */
-  --font-size-post:    1.5rem;    /* 24px → text-post */
-  --font-size-nav:     0.8125rem; /* 13px → text-nav */
-  --font-size-body:    1rem;      /* 16px → text-body */
-  --font-size-meta:    0.6875rem; /* 11px → text-meta */
-  --font-size-code:    0.875rem;  /* 14px → text-code */
+  /* --- 타이포그래피 스케일 (DESIGN.md 2-2) ---
+     Tailwind 4는 폰트 크기 유틸을 --text-* 네임스페이스에서만 자동 생성한다.
+     예전 --font-size-* 키는 그 네임스페이스가 아니라서 text-section 등 어디서도
+     유틸리티가 안 만들어졌다 — h1이 text-section을 써도 폰트 크기가 전혀 안 먹혀
+     h1이 h2보다 작아 보이는 계층 역전의 원인이었다. */
+  --text-hero:    3.5rem;    /* 56px → text-hero */
+  --text-section: 2.25rem;   /* 36px → text-section */
+  --text-post:    1.5rem;    /* 24px → text-post */
+  --text-nav:     0.8125rem; /* 13px → text-nav */
+  --text-body:    1rem;      /* 16px → text-body */
+  --text-meta:    0.6875rem; /* 11px → text-meta */
+  --text-code:    0.875rem;  /* 14px → text-code */
 
   /* --- 자간 (Tailwind 내장 충돌 회피) --- */
   --letter-spacing-heading: -0.03em; /* tracking-heading (Hero) */
@@ -155,6 +159,13 @@
   * {
     transition: var(--theme-transition, none);
   }
+
+  /* 키보드 포커스 표시 — UIUX.md 6.2. 지금까지 전역 규칙이 없어 Tab 이동 시
+     어디에 포커스가 있는지 전혀 보이지 않았다. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 /* --- 페이지 로드 staggered fade-in --- */
@@ -202,7 +213,7 @@
 
 .prose {
   max-width: 860px;
-  font-size: var(--font-size-body);
+  font-size: var(--text-body);
 }
 
 /* ============================================================
@@ -221,7 +232,7 @@ figure[data-rehype-pretty-code-figure] [data-rehype-pretty-code-title] {
   background: var(--bg-subtle);
   color: var(--text-secondary);
   font-family: var(--font-code);
-  font-size: var(--font-size-code);
+  font-size: var(--text-code);
   font-weight: 600;
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
@@ -236,7 +247,7 @@ figure[data-rehype-pretty-code-figure] pre {
   border-radius: 8px;
   border: 1px solid var(--border);
   padding: 1rem;
-  font-size: var(--font-size-code);
+  font-size: var(--text-code);
   line-height: var(--line-height-relaxed);
 }
 
@@ -288,7 +299,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
    CSS rhythm + rehype-pretty-code + minimal component behavior
    ============================================================ */
 .prose {
-  font-size: var(--font-size-body);
+  font-size: var(--text-body);
   line-height: var(--line-height-relaxed);
   color: var(--text-primary);
 }
@@ -298,42 +309,92 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   margin-top: 1.25em;
 }
 
-/* --- Headings --- */
+/* --- Headings ---
+   본문 안 소제목은 한글이 대부분이라 Pretendard(본문 산세리프)를 쓴다 — JetBrains
+   Mono는 한글 글리프가 없어 IBM Plex Sans KR로 폴백하는데, 고정폭 성격이 남아
+   한글이 넓고 읽기 불편해진다(DESIGN.md 2-1 결정에서 한 걸음 벗어난 선택,
+   2026-10-27 디자인 폴리싱 패스에서 가독성 우선으로 변경). 영문 라틴 라벨·코드·
+   날짜는 계속 font-heading(모노)을 쓴다. */
 .prose h2 {
   font-size: 2rem;
   margin-top: 2.5em;
   margin-bottom: 0.75em;
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-weight: 700;
   line-height: var(--line-height-tight);
   letter-spacing: var(--letter-spacing-title);
   color: var(--text-primary);
+  word-break: keep-all;
 }
 
 .prose h3 {
   font-size: 1.5rem;
   margin-top: 2em;
   margin-bottom: 0.5em;
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-weight: 700;
   line-height: var(--line-height-tight);
   color: var(--text-primary);
+  word-break: keep-all;
 }
 
 .prose h4 {
   font-size: 1.25rem;
   margin-top: 1.75em;
   margin-bottom: 0.5em;
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-weight: 600;
   line-height: var(--line-height-tight);
   color: var(--text-primary);
+  word-break: keep-all;
+}
+
+/* rehype-autolink-headings(behavior: wrap)가 h2~h4 전체를 <a>로 감싼다.
+   .prose a 규칙(파란 밑줄)을 그대로 물려받아 본문 제목이 전부 링크처럼
+   보이던 문제 — 제목 자리에서는 링크 색을 지우고, 대신 하버 시 # 앵커를
+   은은하게 보여준다(링크라는 사실은 숨기지 않되 평소엔 본문 색으로 조용하다). */
+.prose h2 > a,
+.prose h3 > a,
+.prose h4 > a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.4em;
+  color: inherit;
+  text-decoration: none;
+}
+
+.prose h2 > a::after,
+.prose h3 > a::after,
+.prose h4 > a::after {
+  content: "#";
+  font-family: var(--font-heading);
+  font-weight: 400;
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.prose h2 > a:hover::after,
+.prose h3 > a:hover::after,
+.prose h4 > a:hover::after,
+.prose h2 > a:focus-visible::after,
+.prose h3 > a:focus-visible::after,
+.prose h4 > a:focus-visible::after {
+  opacity: 0.6;
 }
 
 /* --- Paragraphs --- */
 .prose p {
   margin-top: 1.25em;
   margin-bottom: 1.25em;
+}
+
+/* 긴 한글 전문 용어가 줄 끝에서 음절 단위로 끊기지 않게 — 단어(어절) 단위로만 줄바꿈 */
+.prose p,
+.prose li,
+.prose blockquote {
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 /* --- Links --- */
@@ -354,7 +415,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   background: var(--bg-subtle);
   color: var(--accent);
   font-family: var(--font-code);
-  font-size: var(--font-size-code);
+  font-size: var(--text-code);
   padding: 0.125rem 0.375rem;
   border-radius: var(--radius-sm);
   font-weight: 500;
@@ -552,7 +613,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   transform: translateY(-50%) translateX(-4px);
   background: var(--text-primary);
   color: var(--bg-base);
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-size: 11px;
   letter-spacing: 0.02em;
   padding: 4px 8px;
@@ -570,6 +631,19 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   transform: translateY(-50%) translateX(0);
 }
 
+/* 우측 사이드바처럼 화면 오른쪽 끝에 붙는 레일 아이콘은 툴팁을 반대쪽(왼쪽)으로 띄운다 —
+   기본 방향 그대로면 뷰포트 밖으로 잘려 나간다 */
+.shell-rail-icon.tooltip-left .shell-tooltip {
+  left: auto;
+  right: calc(100% + 10px);
+  transform: translateY(-50%) translateX(4px);
+}
+
+.shell-rail-icon.tooltip-left:hover .shell-tooltip,
+.shell-rail-icon.tooltip-left:focus-visible .shell-tooltip {
+  transform: translateY(-50%) translateX(0);
+}
+
 .shell-sidebar-link {
   display: flex;
   align-items: center;
@@ -578,13 +652,14 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   width: 100%;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
-  font-family: var(--font-code);
-  font-size: var(--font-size-body);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
   color: var(--text-secondary);
   background: transparent;
   border: none;
   cursor: pointer;
   text-align: left;
+  word-break: keep-all;
   transition: background 100ms ease, color 150ms ease;
 }
 

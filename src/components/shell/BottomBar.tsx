@@ -79,10 +79,19 @@ export default function BottomBar({ info }: { info: RouteInfo }) {
     }
   })();
 
+  // 문서 전체가 window 스크롤을 쓰는 레이아웃이라, 하단 상태줄이 그냥 본문 뒤에
+  // 이어 붙으면 글이 길 때 스크롤을 끝까지 내려야만 보인다(초기 스크린샷에서
+  // 아예 안 보였던 원인). position: fixed로 뷰포트 바닥에 항상 고정한다 —
+  // 그만큼의 여백은 AppShell이 본문 쪽에 padding-bottom으로 되돌려준다.
   return (
     <div
       className="hidden md:flex"
       style={{
+        position: "fixed",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        zIndex: 40,
         height: "var(--height-bottombar)",
         alignItems: "center",
         justifyContent: "space-between",

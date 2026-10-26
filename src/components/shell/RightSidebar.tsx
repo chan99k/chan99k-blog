@@ -109,14 +109,14 @@ function BlogListContent() {
           <Link
             href="/about-me"
             className="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-2 text-center text-meta text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-            style={{ fontFamily: "var(--font-code)" }}
+            style={{ fontFamily: "var(--font-body)" }}
           >
             프로필 보기
           </Link>
           <Link
             href="/projects"
             className="rounded-[var(--radius-sm)] border border-[var(--border)] px-3 py-2 text-center text-meta text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-            style={{ fontFamily: "var(--font-code)" }}
+            style={{ fontFamily: "var(--font-body)" }}
           >
             프로젝트 보기
           </Link>
@@ -132,7 +132,7 @@ function BlogListContent() {
                 key={tag}
                 href={`/blog/tag/${encodeURIComponent(tag)}`}
                 className="rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-2 py-1 text-meta text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
-                style={{ fontFamily: "var(--font-code)" }}
+                style={{ fontFamily: "var(--font-body)" }}
               >
                 #{tag} <span className="text-[var(--text-muted)]">{count}</span>
               </Link>
@@ -157,10 +157,13 @@ export default function RightSidebar({ info }: { info: RouteInfo }) {
         <button
           type="button"
           onClick={toggle}
-          className="shell-rail-icon"
+          className="shell-rail-icon tooltip-left"
           aria-label="우측 사이드바 펼치기"
         >
           <ChevronLeftIcon />
+          <span className="shell-tooltip" role="tooltip">
+            펼치기
+          </span>
         </button>
       </div>
     );
@@ -174,6 +177,7 @@ export default function RightSidebar({ info }: { info: RouteInfo }) {
         width: "var(--width-sidebar-right)",
         flexShrink: 0,
         borderLeft: "1px solid var(--border-subtle)",
+        background: "var(--bg-surface)",
         overflowY: "auto",
         padding: "16px 12px",
       }}
@@ -181,12 +185,13 @@ export default function RightSidebar({ info }: { info: RouteInfo }) {
       <button
         type="button"
         onClick={toggle}
-        className="mb-2 flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-meta text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-        style={{ fontFamily: "var(--font-code)" }}
+        className="shell-rail-icon tooltip-left mb-2 ml-auto"
         aria-label="우측 사이드바 접기"
       >
-        접기
         <ChevronRightIcon />
+        <span className="shell-tooltip" role="tooltip">
+          접기
+        </span>
       </button>
 
       {info.kind === "blogPost" ? <PostPageContent slug={info.slug} /> : <BlogListContent />}

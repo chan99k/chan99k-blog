@@ -39,7 +39,7 @@ export default function PostListItem({ post }: PostListItemProps) {
           dateTime={post.publishedAt}
           style={{
             fontFamily: "var(--font-code)",
-            fontSize: "var(--font-size-meta)",
+            fontSize: "var(--text-meta)",
             letterSpacing: "var(--letter-spacing-label)",
             color: "var(--text-muted)",
             flexShrink: 0,
@@ -59,7 +59,7 @@ export default function PostListItem({ post }: PostListItemProps) {
           <h3
             style={{
               fontFamily: "var(--font-body)",
-              fontSize: "var(--font-size-body)",
+              fontSize: "var(--text-body)",
               fontWeight: 700,
               color: "var(--text-primary)",
               overflow: "hidden",
@@ -73,7 +73,7 @@ export default function PostListItem({ post }: PostListItemProps) {
             className="summary-desktop"
             style={{
               fontFamily: "var(--font-body)",
-              fontSize: "var(--font-size-body)",
+              fontSize: "var(--text-body)",
               color: "var(--text-muted)",
               marginTop: "2px",
               overflow: "hidden",
@@ -90,7 +90,7 @@ export default function PostListItem({ post }: PostListItemProps) {
           <span
             style={{
               fontFamily: "var(--font-code)",
-              fontSize: "var(--font-size-meta)",
+              fontSize: "var(--text-meta)",
               color: "var(--text-muted)",
             }}
           >
@@ -99,7 +99,7 @@ export default function PostListItem({ post }: PostListItemProps) {
           <span
             style={{
               fontFamily: "var(--font-code)",
-              fontSize: "var(--font-size-meta)",
+              fontSize: "var(--text-meta)",
               letterSpacing: "var(--letter-spacing-label)",
               color: "var(--text-secondary)",
               background: "var(--bg-subtle)",
@@ -113,7 +113,7 @@ export default function PostListItem({ post }: PostListItemProps) {
             <span
               style={{
                 fontFamily: "var(--font-code)",
-                fontSize: "var(--font-size-meta)",
+                fontSize: "var(--text-meta)",
                 letterSpacing: "var(--letter-spacing-label)",
                 color: "var(--accent)",
                 border: "1px solid var(--accent)",

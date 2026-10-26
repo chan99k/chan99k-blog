@@ -96,6 +96,15 @@ export default function InterviewEntry() {
           </>
         ) : (
           <>
+            {/* 포트폴리오 방문자가 첫 화면만 보고도 "면접 연습 + 블로그/프로젝트" 두 가지를
+                한눈에 알도록 — 별도 랜딩 페이지 없이 진입 화면 안에 한 줄로 둔다 */}
+            <p
+              className="mb-6 text-center text-meta text-[var(--text-muted)]"
+              style={{ fontFamily: "var(--font-body)" }}
+            >
+              chan99k의 블로그와 프로젝트를 학습한 AI 면접관입니다. 직접 질문해 보거나,
+              왼쪽 레일에서 글과 프로젝트도 둘러보세요.
+            </p>
             <QuestionSpotlight question={question} onRefresh={refresh} />
             {turnsLine}
             <Composer

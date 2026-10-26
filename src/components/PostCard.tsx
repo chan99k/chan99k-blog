@@ -14,30 +14,20 @@ export default function PostCard({ post }: PostCardProps) {
   return (
     <Link
       href={post.permalink}
-      className="group block rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-6 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg"
+      className="group flex h-full flex-col rounded-md border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-lg"
     >
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <time
-          className="text-meta text-[var(--text-muted)]"
-          style={{ fontFamily: "var(--font-code)" }}
-          dateTime={post.publishedAt}
-        >
-          {formatDate(post.publishedAt)}
-        </time>
-        <span className="text-meta text-[var(--text-muted)]">·</span>
-        <span className="text-meta text-[var(--text-muted)]" style={{ fontFamily: "var(--font-code)" }}>
-          {post.readingTime}분 읽기
-        </span>
+      {/* 상단: 카테고리 + 초안 배지만 — 날짜·읽기시간은 하단 푸터로 내려 한 줄에 몰린 혼잡을 줄인다 */}
+      <div className="mb-3 flex flex-wrap items-center gap-1.5">
         <span
           className="rounded-sm border border-[var(--accent)] px-2 py-0.5 text-meta uppercase tracking-[0.08em] text-[var(--accent)]"
-          style={{ fontFamily: "var(--font-code)" }}
+          style={{ fontFamily: "var(--font-heading)" }}
         >
           {post.category}
         </span>
         {post.project && (
           <span
             className="rounded-sm bg-[var(--bg-subtle)] px-2 py-0.5 text-meta text-[var(--text-secondary)]"
-            style={{ fontFamily: "var(--font-code)" }}
+            style={{ fontFamily: "var(--font-body)" }}
           >
             {post.project}
           </span>
@@ -45,7 +35,7 @@ export default function PostCard({ post }: PostCardProps) {
         {post.status !== "published" && (
           <span
             className="rounded-sm border border-[var(--text-muted)] px-2 py-0.5 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-code)" }}
+            style={{ fontFamily: "var(--font-heading)" }}
           >
             초안
           </span>
@@ -53,32 +43,49 @@ export default function PostCard({ post }: PostCardProps) {
       </div>
 
       <h2
-        className="mb-2 text-post font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        className="mb-2 line-clamp-2 text-post font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent)]"
+        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
       >
         {post.title}
       </h2>
 
       <p
-        className="mb-4 line-clamp-2 text-body leading-normal text-[var(--text-secondary)]"
-        style={{ fontFamily: "var(--font-body)" }}
+        className="mb-4 line-clamp-3 text-body leading-normal text-[var(--text-secondary)]"
+        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
       >
         {post.summary}
       </p>
 
-      {post.tags.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {post.tags.map((tag) => (
-            <span
-              key={tag}
-              className="text-meta text-[var(--text-muted)]"
-              style={{ fontFamily: "var(--font-code)" }}
-            >
-              #{tag}
-            </span>
-          ))}
+      {/* 카드 바닥에 눌러 붙이는 푸터 — 요약 길이가 들쭉날쭉해도 날짜·읽기시간·태그 줄은
+          항상 카드 맨 아래에 정렬된다(margin-top: auto) */}
+      <div className="mt-auto flex flex-col gap-2 pt-1">
+        {post.tags.length > 0 && (
+          <div className="flex flex-wrap gap-x-2 gap-y-1">
+            {post.tags.slice(0, 4).map((tag) => (
+              <span
+                key={tag}
+                className="text-meta text-[var(--text-muted)]"
+                style={{ fontFamily: "var(--font-body)" }}
+              >
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
+          <time
+            className="text-meta text-[var(--text-muted)]"
+            style={{ fontFamily: "var(--font-heading)" }}
+            dateTime={post.publishedAt}
+          >
+            {formatDate(post.publishedAt)}
+          </time>
+          <span className="text-meta text-[var(--text-muted)]">·</span>
+          <span className="text-meta text-[var(--text-muted)]" style={{ fontFamily: "var(--font-heading)" }}>
+            {post.readingTime}분 읽기
+          </span>
         </div>
-      )}
+      </div>
     </Link>
   );
 }

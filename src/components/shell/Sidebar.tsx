@@ -37,19 +37,16 @@ export default function Sidebar({ variant }: { variant: "blog" | "projects" }) {
         width: "var(--width-sidebar)",
         flexShrink: 0,
         borderRight: "1px solid var(--border-subtle)",
+        background: "var(--bg-surface)",
         overflowY: "auto",
         padding: "16px 12px",
       }}
     >
-      <button
-        type="button"
-        onClick={toggle}
-        className="mb-2 flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-meta text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
-        style={{ fontFamily: "var(--font-code)" }}
-        aria-label="사이드바 접기"
-      >
+      <button type="button" onClick={toggle} className="shell-rail-icon mb-2" aria-label="사이드바 접기">
         <ChevronLeftIcon />
-        접기
+        <span className="shell-tooltip" role="tooltip">
+          접기
+        </span>
       </button>
       <SidebarContent variant={variant} />
     </aside>

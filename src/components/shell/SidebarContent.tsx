@@ -177,7 +177,7 @@ export default function SidebarContent({
                   onClick={onNavigate}
                   className="rounded-[var(--radius-sm)] px-2 py-1 text-meta transition-colors"
                   style={{
-                    fontFamily: "var(--font-code)",
+                    fontFamily: "var(--font-body)",
                     background: active ? "var(--accent)" : "var(--bg-subtle)",
                     color: active ? "var(--bg-surface)" : "var(--text-secondary)",
                   }}

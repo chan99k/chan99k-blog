@@ -128,7 +128,7 @@ export default function Composer({
           }}
           onKeyDown={handleKeyDown}
           className="max-h-[200px] flex-1 resize-none bg-transparent py-1.5 leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
-          style={{ fontFamily: "var(--font-body)", fontSize: "var(--font-size-body)" }}
+          style={{ fontFamily: "var(--font-body)", fontSize: "var(--text-body)" }}
         />
 
         {dictation ? (

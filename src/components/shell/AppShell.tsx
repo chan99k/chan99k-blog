@@ -31,7 +31,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
       <MobileTopBar info={info} />
 
-      <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+      <div className="md:pb-[var(--height-bottombar)]" style={{ display: "flex", flex: 1, minHeight: 0 }}>
         <LeftRail />
 
         {showsLeftSidebar(info) && <Sidebar variant={leftSidebarVariant} />}

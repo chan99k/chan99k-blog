@@ -54,7 +54,7 @@ export default function ProjectCard({ project }: ProjectCardProps) {
         <Link href={project.permalink} className="flex-1">
           <h2
             className="text-[1.5rem] font-bold leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
           >
             {project.title}
           </h2>

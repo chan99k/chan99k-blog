@@ -23,7 +23,7 @@ export default function ProjectsPage() {
         <div className="flex items-baseline gap-3">
           <h1
             className="text-section font-bold leading-tight tracking-heading text-[var(--text-primary)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-body)" }}
           >
             프로젝트
           </h1>
