@@ -9,7 +9,7 @@
  * - getAll*Slugs는 draft를 포함한다 — 빈 배열이면 generateStaticParams 빌드 실패
  * - get*BySlug는 draft도 반환한다 — 호출부 이중 가드 전제
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 
 vi.mock('../../.velite', () => ({
   posts: [
@@ -72,6 +72,7 @@ const {
   getAllProjectSlugs,
   getProjectBySlug,
   getFeaturedProjects,
+  isVisible,
 } = await import('./content')
 
 describe('Post 헬퍼 — published 필터링', () => {
@@ -101,6 +102,48 @@ describe('Post 헬퍼 — generateStaticParams/상세 조회 계약', () => {
   it('getPostBySlug는 draft도 반환한다 — 호출부에서 이중 가드 필수', () => {
     expect(getPostBySlug('draft-post')?.status).toBe('draft')
     expect(getPostBySlug('none')).toBeUndefined()
+  })
+})
+
+describe('isVisible — dev draft 미리보기 / build draft 차단', () => {
+  const originalEnv = process.env.NODE_ENV
+
+  afterEach(() => {
+    process.env.NODE_ENV = originalEnv
+  })
+
+  it('published 포스트는 환경과 무관하게 항상 보인다', () => {
+    process.env.NODE_ENV = 'production'
+    expect(isVisible({ status: 'published' })).toBe(true)
+    process.env.NODE_ENV = 'development'
+    expect(isVisible({ status: 'published' })).toBe(true)
+  })
+
+  it('development에서는 draft도 보인다 (미리보기)', () => {
+    process.env.NODE_ENV = 'development'
+    expect(isVisible({ status: 'draft' })).toBe(true)
+  })
+
+  it('production(next build)에서는 draft가 보이지 않는다', () => {
+    process.env.NODE_ENV = 'production'
+    expect(isVisible({ status: 'draft' })).toBe(false)
+  })
+
+  it('getAllPosts는 development에서 draft를 포함해 반환한다', () => {
+    process.env.NODE_ENV = 'development'
+    const result = getAllPosts()
+    expect(result.map((p) => p.slug)).toEqual([
+      'draft-post',
+      'published-new',
+      'published-kotlin',
+      'published-old',
+    ])
+  })
+
+  it('getAllPosts는 production에서 draft를 제외한다 (기존 계약)', () => {
+    process.env.NODE_ENV = 'production'
+    const result = getAllPosts()
+    expect(result.map((p) => p.slug)).toEqual(['published-new', 'published-kotlin', 'published-old'])
   })
 })
 
