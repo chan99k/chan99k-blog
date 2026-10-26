@@ -1,0 +1,424 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  ApiError,
+  readPost,
+  saveDraft,
+  transitionPost,
+  type PostEvent,
+  type PostState,
+  type TransitionCommand,
+} from "@/lib/adminApi";
+import { useShellIndex } from "@/components/shell/useShellIndex";
+import { CATEGORIES, CATEGORY_LABELS, type Category } from "./categories";
+import { isValidSlug, slugify } from "./slug";
+import TagInput from "./TagInput";
+import MarkdownToolbar, { handleTabIndent } from "./MarkdownToolbar";
+import StatePanel from "./StatePanel";
+import ErrorNotice from "./ErrorNotice";
+
+const AUTOSAVE_DELAY_MS = 1500;
+/** velite dev가 파일 변화를 집어 재빌드하고 Next dev가 핫리로드하기까지 여유를 둔다 */
+const PREVIEW_RELOAD_DELAY_MS = 1400;
+
+type Layout = "editor" | "split" | "preview";
+type SaveStatus = "idle" | "saving" | "saved" | "error";
+
+function validate(input: { slug: string; title: string; summary: string; tags: string[] }): string[] {
+  const errors: string[] = [];
+  if (!isValidSlug(input.slug)) errors.push("slug는 소문자, 숫자, 하이픈만 허용합니다");
+  if (input.title.length < 1 || input.title.length > 100) errors.push("제목은 1~100자여야 합니다");
+  if (input.summary.length < 1 || input.summary.length > 300) errors.push("요약은 1~300자여야 합니다");
+  if (input.tags.length < 1 || input.tags.length > 10) errors.push("태그는 1개 이상 10개 이하여야 합니다");
+  return errors;
+}
+
+export default function PostEditorView({ slug: initialSlug, isNew }: { slug: string | null; isNew: boolean }) {
+  const router = useRouter();
+  const shellIndex = useShellIndex();
+
+  const [loading, setLoading] = useState(!isNew);
+  const [loadError, setLoadError] = useState<unknown>(null);
+
+  const [slug, setSlug] = useState(initialSlug ?? "");
+  const [slugLocked, setSlugLocked] = useState(!isNew);
+  const [slugTouched, setSlugTouched] = useState(!isNew);
+  const [category, setCategory] = useState<Category>("spring");
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+  const [project, setProject] = useState("");
+  const [body, setBody] = useState("");
+
+  const [saved, setSaved] = useState(!isNew);
+  const [state, setState] = useState<PostState>("draft");
+  const [events, setEvents] = useState<PostEvent[]>([]);
+
+  const [dirty, setDirty] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const [pendingCommand, setPendingCommand] = useState<TransitionCommand | null>(null);
+
+  const [layout, setLayout] = useState<Layout>("split");
+  const [previewNonce, setPreviewNonce] = useState(0);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // true가 되기 전까지는 초기 데이터 주입을 "편집"으로 치지 않는다
+  const loadedRef = useRef(isNew);
+
+  const markLoaded = useCallback(() => {
+    window.setTimeout(() => {
+      loadedRef.current = true;
+    }, 0);
+  }, []);
+
+  useEffect(() => {
+    if (isNew) {
+      markLoaded();
+      return;
+    }
+    if (!initialSlug) return;
+    let cancelled = false;
+    readPost(initialSlug)
+      .then((result) => {
+        if (cancelled) return;
+        setSlug(result.record.slug);
+        setCategory((result.record.frontmatter.category as Category) ?? "spring");
+        setTitle(result.record.frontmatter.title);
+        setSummary(result.record.frontmatter.summary);
+        setTags(result.record.frontmatter.tags);
+        setProject(result.record.frontmatter.project ?? "");
+        setBody(result.record.body);
+        setState(result.state);
+        setEvents(result.events);
+        setSaved(true);
+        setLoading(false);
+        markLoaded();
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setLoadError(e);
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialSlug, isNew, markLoaded]);
+
+  // 제목 입력 — 새 글이고 사용자가 slug를 직접 만지기 전까지는 제목에서 slug 초안을 만든다.
+  // effect로 title을 watch하는 대신 핸들러에서 바로 계산한다(setState-in-effect 금지).
+  function handleTitleChange(next: string) {
+    setTitle(next);
+    if (isNew && !slugTouched) setSlug(slugify(next));
+  }
+
+  // 필드 변경 감시 — dirty 플래그. 초기 로드 주입은 loadedRef로 걸러낸다
+  useEffect(() => {
+    if (!loadedRef.current) return;
+    setDirty(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, category, title, summary, project, body, JSON.stringify(tags)]);
+
+  const doSave = useCallback(async () => {
+    const errors = validate({ slug, title, summary, tags });
+    if (errors.length > 0) {
+      setSaveStatus("error");
+      setSaveMessage(errors.join(" / "));
+      return;
+    }
+
+    setSaveStatus("saving");
+    try {
+      await saveDraft(slug, {
+        category,
+        title,
+        summary,
+        tags,
+        body,
+        project: project || undefined,
+      });
+      setSaveStatus("saved");
+      setSaveMessage(null);
+      setLastSavedAt(new Date());
+      setDirty(false);
+
+      const fresh = await readPost(slug);
+      setState(fresh.state);
+      setEvents(fresh.events);
+
+      if (!saved) {
+        setSaved(true);
+        setSlugLocked(true);
+        router.replace(`/write?slug=${encodeURIComponent(slug)}`);
+      }
+
+      window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
+    } catch (e) {
+      setSaveStatus("error");
+      setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
+    }
+  }, [slug, category, title, summary, tags, body, project, saved, router]);
+
+  // 자동 저장 — 입력이 멈춘 뒤 한 번만. 저장 직후 반영되는 state 변화(saved, dirty)는
+  // 이 effect를 다시 돌리지 않도록 의존성에서 뺀다(그러면 저장 완료가 또 저장을 부른다)
+  useEffect(() => {
+    if (!dirty || loading) return;
+    const timer = window.setTimeout(() => {
+      doSave();
+    }, AUTOSAVE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dirty, loading, slug, category, title, summary, project, body, JSON.stringify(tags)]);
+
+  // Cmd+S / Ctrl+S — 디바운스를 기다리지 않고 바로 저장
+  useEffect(() => {
+    function handler(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        doSave();
+      }
+    }
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [doSave]);
+
+  // 저장하지 않은 변경사항이 있는 채로 탭을 닫거나 새로고침하는 것을 막는다
+  useEffect(() => {
+    function handler(e: BeforeUnloadEvent) {
+      if (!dirty) return;
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [dirty]);
+
+  async function handleTransition(command: TransitionCommand) {
+    setPendingCommand(command);
+    try {
+      const result = await transitionPost(slug, command);
+      setState(result.state);
+      const fresh = await readPost(slug);
+      setEvents(fresh.events);
+      window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
+    } catch (e) {
+      window.alert(e instanceof ApiError ? e.message : "전이 중 오류가 발생했습니다.");
+    } finally {
+      setPendingCommand(null);
+    }
+  }
+
+  function goToList() {
+    if (dirty && !window.confirm("저장하지 않은 변경사항이 있습니다. 목록으로 돌아갈까요?")) return;
+    router.push("/write");
+  }
+
+  if (loadError) return <ErrorNotice error={loadError} />;
+  if (loading) {
+    return <p className="px-[var(--spacing-page)] py-10" style={{ color: "var(--text-secondary)" }}>불러오는 중…</p>;
+  }
+
+  const previewSrc = saved && isValidSlug(slug) ? `/blog/${slug}?preview=${previewNonce}` : null;
+
+  return (
+    <div className="flex w-full flex-1 flex-col gap-4 px-[var(--spacing-page-mobile)] py-6 md:px-[var(--spacing-page)]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={goToList}
+          className="text-code"
+          style={{ color: "var(--text-secondary)", fontFamily: "var(--font-code)" }}
+        >
+          ← 목록
+        </button>
+        <SaveStatusLabel status={saveStatus} message={saveMessage} lastSavedAt={lastSavedAt} />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="flex flex-col gap-1">
+          <label className="code-label">{"// 제목"}</label>
+          <input
+            value={title}
+            onChange={(e) => handleTitleChange(e.target.value)}
+            maxLength={100}
+            className="rounded-[var(--radius-sm)] border px-3 py-2 text-body"
+            style={{ borderColor: "var(--border)", background: "var(--bg-surface)", color: "var(--text-primary)" }}
+          />
+          <span className="self-end text-meta" style={{ color: "var(--text-muted)" }}>
+            {title.length}/100
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="code-label">{"// slug"}</label>
+          <input
+            value={slug}
+            disabled={slugLocked}
+            onChange={(e) => {
+              setSlugTouched(true);
+              setSlug(e.target.value);
+            }}
+            className="rounded-[var(--radius-sm)] border px-3 py-2 text-code disabled:opacity-60"
+            style={{ borderColor: "var(--border)", background: "var(--bg-surface)", color: "var(--text-primary)", fontFamily: "var(--font-code)" }}
+          />
+          <span className="text-meta" style={{ color: "var(--text-muted)" }}>
+            {slugLocked
+              ? "이미 저장된 글은 slug를 바꿀 수 없습니다."
+              : slug && !isValidSlug(slug)
+                ? "소문자, 숫자, 하이픈만 허용합니다."
+                : "소문자/숫자/하이픈만"}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="code-label">{"// 요약"}</label>
+          <textarea
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            maxLength={300}
+            rows={2}
+            className="rounded-[var(--radius-sm)] border px-3 py-2 text-body"
+            style={{ borderColor: "var(--border)", background: "var(--bg-surface)", color: "var(--text-primary)" }}
+          />
+          <span className="self-end text-meta" style={{ color: "var(--text-muted)" }}>
+            {summary.length}/300
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="code-label">{"// 분야"}</label>
+          <select
+            value={category}
+            onChange={(e) => setCategory(e.target.value as Category)}
+            className="rounded-[var(--radius-sm)] border px-3 py-2 text-body"
+            style={{ borderColor: "var(--border)", background: "var(--bg-surface)", color: "var(--text-primary)" }}
+          >
+            {CATEGORIES.map((c) => (
+              <option key={c} value={c}>
+                {CATEGORY_LABELS[c]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1 md:col-span-2">
+          <label className="code-label">{"// 태그"}</label>
+          <TagInput value={tags} onChange={setTags} />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <label className="code-label">{"// 프로젝트 (선택)"}</label>
+          <select
+            value={project}
+            onChange={(e) => setProject(e.target.value)}
+            className="rounded-[var(--radius-sm)] border px-3 py-2 text-body"
+            style={{ borderColor: "var(--border)", background: "var(--bg-surface)", color: "var(--text-primary)" }}
+          >
+            <option value="">(없음)</option>
+            {(shellIndex?.projects ?? []).map((p) => (
+              <option key={p.slug} value={p.slug}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-1.5">
+        {(["editor", "split", "preview"] as Layout[]).map((l) => (
+          <button
+            key={l}
+            type="button"
+            onClick={() => setLayout(l)}
+            className="rounded-[var(--radius-sm)] px-2.5 py-1 text-meta"
+            style={
+              layout === l
+                ? { background: "var(--accent)", color: "var(--bg-surface)" }
+                : { background: "var(--bg-subtle)", color: "var(--text-secondary)" }
+            }
+          >
+            {l === "editor" ? "편집만" : l === "split" ? "분할" : "미리보기만"}
+          </button>
+        ))}
+      </div>
+
+      <div
+        className="flex flex-1 flex-col gap-4"
+        style={layout === "split" ? { display: "grid", gridTemplateColumns: "1fr 1fr" } : undefined}
+      >
+        {layout !== "preview" && (
+          <div
+            className="flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[var(--radius-md)] border"
+            style={{ borderColor: "var(--border)" }}
+          >
+            <MarkdownToolbar textareaRef={textareaRef} onChange={setBody} />
+            <textarea
+              ref={textareaRef}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={(e) => handleTabIndent(e, setBody)}
+              spellCheck={false}
+              className="flex-1 resize-none p-4 text-code outline-none"
+              style={{ fontFamily: "var(--font-code)", background: "var(--bg-surface)", color: "var(--text-primary)" }}
+              placeholder="마크다운으로 작성하세요"
+            />
+          </div>
+        )}
+
+        {layout !== "editor" && (
+          <div
+            className="flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[var(--radius-md)] border"
+            style={{ borderColor: "var(--border)" }}
+          >
+            {previewSrc ? (
+              <iframe key={previewNonce} src={previewSrc} title="미리보기" className="h-full w-full flex-1" />
+            ) : (
+              <div className="flex flex-1 items-center justify-center p-6 text-center text-body" style={{ color: "var(--text-muted)" }}>
+                저장 후 이 자리에 미리보기가 나타납니다. (velite dev가 반영하는 데 잠깐 걸립니다)
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-[var(--radius-md)] border p-4" style={{ borderColor: "var(--border)" }}>
+        <StatePanel
+          state={state}
+          events={events}
+          saved={saved}
+          pendingCommand={pendingCommand}
+          onTransition={handleTransition}
+        />
+      </div>
+    </div>
+  );
+}
+
+function SaveStatusLabel({
+  status,
+  message,
+  lastSavedAt,
+}: {
+  status: SaveStatus;
+  message: string | null;
+  lastSavedAt: Date | null;
+}) {
+  if (status === "saving") {
+    return <span className="text-meta" style={{ color: "var(--text-secondary)" }}>저장 중…</span>;
+  }
+  if (status === "error") {
+    return <span className="text-meta" style={{ color: "var(--accent)" }}>저장 실패 — {message}</span>;
+  }
+  if (lastSavedAt) {
+    return (
+      <span className="text-meta" style={{ color: "var(--text-muted)" }}>
+        저장됨 {lastSavedAt.toLocaleTimeString("ko-KR")}
+      </span>
+    );
+  }
+  return <span className="text-meta" style={{ color: "var(--text-muted)" }}>아직 저장되지 않음</span>;
+}

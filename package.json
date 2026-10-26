@@ -10,7 +10,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "demo": "node scripts/dev-all.mjs"
   },
   "dependencies": {
     "@fontsource/pretendard": "^5.2.5",
