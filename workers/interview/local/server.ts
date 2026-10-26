@@ -13,6 +13,8 @@ import {
   denyingAccessVerifier,
   denyingInviteReader,
   fileCorpusReader,
+  filePostStore,
+  jsonlPostEventLog,
   localKeyStore,
   memorySessionStore,
   memoryUsageCounter,
@@ -51,6 +53,10 @@ const container: Container = {
   drills: unsupportedDrillStore,
   selector: unsupportedDrillSelector,
   notifier: unsupportedNotifier,
+  // 저작 어드민(owner 전용). 워커 컨테이너(containerFor)는 이 둘을 두지 않는다 -
+  // 그래서 routes/posts.ts가 프로덕션에서는 항상 404다.
+  posts: filePostStore(path.join(HERE, "..", "..", "..")),
+  postEvents: jsonlPostEventLog(path.join(HERE, "..", "..", "..")),
 };
 
 const env = {

@@ -1,0 +1,309 @@
+import { describe, it, expect } from "vitest";
+import type { PostEventLog, PostRecord, PostStore } from "../../src/application/ports";
+import { listPosts } from "../../src/application/usecases/ListPosts";
+import { readPost } from "../../src/application/usecases/ReadPost";
+import { savePostDraft } from "../../src/application/usecases/SavePostDraft";
+import { transitionPost } from "../../src/application/usecases/TransitionPost";
+import type { PostEvent } from "../../src/domain/post/PostLifecycle";
+import { AppError } from "../../src/errors";
+
+/** 순수 메모리 구현 - KV도 파일도 아니다. ADR-035가 이걸 가능하게 만든 이유다 */
+function memoryPostStore(): PostStore & { all: () => PostRecord[] } {
+  const byslug = new Map<string, PostRecord>();
+  return {
+    all: () => [...byslug.values()],
+    list: async () => [...byslug.values()],
+    find: async (slug) => byslug.get(slug) ?? null,
+    save: async (record) => void byslug.set(record.slug, record),
+  };
+}
+
+function memoryPostEventLog(): PostEventLog & { all: (slug: string) => PostEvent[] } {
+  const bySlug = new Map<string, PostEvent[]>();
+  return {
+    all: (slug) => bySlug.get(slug) ?? [],
+    append: async (slug, event) => {
+      const list = bySlug.get(slug) ?? [];
+      list.push(event);
+      bySlug.set(slug, list);
+    },
+    read: async (slug) => bySlug.get(slug) ?? [],
+  };
+}
+
+const NOW = new Date("2026-10-27T03:00:00.000Z");
+
+function depsFor(posts: PostStore, postEvents: PostEventLog) {
+  return { posts, postEvents };
+}
+
+describe("savePostDraft", () => {
+  it("이벤트가 없는 slug는 created를 남기고 draft로 저장한다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+
+    const record = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "new-post",
+      category: "infra",
+      title: "새 글",
+      summary: "요약",
+      tags: ["kubernetes"],
+      body: "본문",
+      now: NOW,
+    });
+
+    expect(record.frontmatter.status).toBe("draft");
+    expect(postEvents.all("new-post")).toEqual([
+      { type: "created", at: NOW.toISOString(), actor: "owner" },
+    ]);
+  });
+
+  it("두 번째 저장은 바뀐 필드 이름만 담아 edited를 남긴다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const input = {
+      slug: "p",
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    };
+    await savePostDraft(depsFor(posts, postEvents), input);
+
+    const later = new Date(NOW.getTime() + 1000);
+    await savePostDraft(depsFor(posts, postEvents), { ...input, title: "바뀐 제목", now: later });
+
+    const events = postEvents.all("p");
+    expect(events).toHaveLength(2);
+    expect(events[1]).toEqual({
+      type: "edited",
+      at: later.toISOString(),
+      actor: "owner",
+      fields: ["title"],
+    });
+  });
+
+  it("아무것도 안 바뀌었으면 edited를 남기지 않는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const input = {
+      slug: "p",
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    };
+    await savePostDraft(depsFor(posts, postEvents), input);
+    await savePostDraft(depsFor(posts, postEvents), { ...input, now: new Date(NOW.getTime() + 1000) });
+
+    expect(postEvents.all("p")).toHaveLength(1);
+  });
+
+  it("title이 101자면 VALIDATION_ERROR", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const err = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "p",
+      category: "infra",
+      title: "a".repeat(101),
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: "VALIDATION_ERROR" });
+  });
+
+  it("category가 enum 밖이면 VALIDATION_ERROR", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const err = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "p",
+      category: "not-a-category",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+  });
+
+  it("tags가 0개면 VALIDATION_ERROR", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const err = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "p",
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: [],
+      body: "본문",
+      now: NOW,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+  });
+
+  it("slug에 대문자가 섞이면 VALIDATION_ERROR", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const err = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "Not-Ok",
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+  });
+});
+
+describe("transitionPost", () => {
+  async function createdPost(posts: PostStore, postEvents: PostEventLog, slug = "p") {
+    await savePostDraft(depsFor(posts, postEvents), {
+      slug,
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    });
+  }
+
+  it("submit -> publish 경로를 따라가며 frontmatter.status를 맞춘다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await createdPost(posts, postEvents);
+
+    const submitted = await transitionPost(depsFor(posts, postEvents), {
+      slug: "p",
+      event: "submit",
+      now: NOW,
+    });
+    expect(submitted.state).toBe("review");
+    expect((await posts.find("p"))?.frontmatter.status).toBe("draft"); // review는 velite엔 draft로 적힌다
+
+    const published = await transitionPost(depsFor(posts, postEvents), {
+      slug: "p",
+      event: "publish",
+      now: new Date(NOW.getTime() + 1000),
+    });
+    expect(published.state).toBe("published");
+    expect((await posts.find("p"))?.frontmatter.status).toBe("published");
+  });
+
+  it("draft에서 publish를 바로 호출하면 POST_TRANSITION_INVALID, 이벤트도 쓰지 않는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await createdPost(posts, postEvents);
+
+    const err = await transitionPost(depsFor(posts, postEvents), {
+      slug: "p",
+      event: "publish",
+      now: NOW,
+    }).catch((e) => e);
+
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: "POST_TRANSITION_INVALID", status: 409 });
+    expect(postEvents.all("p")).toHaveLength(1); // created만, publish는 안 붙었다
+  });
+
+  it("존재하지 않는 slug는 POST_NOT_FOUND", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const err = await transitionPost(depsFor(posts, postEvents), {
+      slug: "nope",
+      event: "submit",
+      now: NOW,
+    }).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: "POST_NOT_FOUND" });
+  });
+
+  it("archive -> restore는 draft로 되돌린다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await createdPost(posts, postEvents);
+    await transitionPost(depsFor(posts, postEvents), { slug: "p", event: "archive", now: NOW });
+    const restored = await transitionPost(depsFor(posts, postEvents), {
+      slug: "p",
+      event: "restore",
+      now: new Date(NOW.getTime() + 1000),
+    });
+    expect(restored.state).toBe("draft");
+  });
+});
+
+describe("readPost", () => {
+  it("record, 실제 state, 이벤트 이력을 함께 돌려준다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await savePostDraft(depsFor(posts, postEvents), {
+      slug: "p",
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    });
+    await transitionPost(depsFor(posts, postEvents), { slug: "p", event: "submit", now: NOW });
+
+    const result = await readPost(depsFor(posts, postEvents), { slug: "p" });
+    expect(result.state).toBe("review");
+    expect(result.events).toHaveLength(2);
+    expect(result.record.frontmatter.title).toBe("제목");
+  });
+
+  it("없는 slug는 POST_NOT_FOUND", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const err = await readPost(depsFor(posts, postEvents), { slug: "nope" }).catch((e) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: "POST_NOT_FOUND" });
+  });
+});
+
+describe("listPosts", () => {
+  it("이벤트 로그가 있는 글은 실제 state를, 없는 글(이관 글 등)은 draft를 보여준다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await savePostDraft(depsFor(posts, postEvents), {
+      slug: "p1",
+      category: "infra",
+      title: "제목1",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    });
+    await transitionPost(depsFor(posts, postEvents), { slug: "p1", event: "submit", now: NOW });
+    // 이관 글: frontmatter만 있고 이벤트 로그가 없다
+    await posts.save({
+      slug: "legacy",
+      category: "infra",
+      frontmatter: {
+        title: "이관 글",
+        summary: "요약",
+        publishedAt: "2026-01-01",
+        category: "infra",
+        tags: ["a"],
+        status: "draft",
+      },
+      body: "본문",
+    });
+
+    const items = await listPosts(depsFor(posts, postEvents));
+    const bySlug = Object.fromEntries(items.map((i) => [i.slug, i]));
+    expect(bySlug.p1.state).toBe("review");
+    expect(bySlug.legacy.state).toBe("draft");
+  });
+});

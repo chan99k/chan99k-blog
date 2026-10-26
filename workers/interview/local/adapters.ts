@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type {
   AccessVerifier,
@@ -9,11 +9,16 @@ import type {
   InviteTokenReader,
   KeyStore,
   Notifier,
+  PostEventLog,
+  PostRecord,
+  PostStore,
   SessionStore,
   UsageCounter,
 } from "../src/application/ports";
 import type { KeyRecord } from "../src/domain/access/KeyRecord";
 import type { Session } from "../src/domain/interview/Session";
+import type { PostEvent } from "../src/domain/post/PostLifecycle";
+import { parseFrontmatter, serializeFrontmatter } from "./frontmatter";
 
 /**
  * 로컬 연습용 어댑터들. KV 대신 프로세스 메모리를 쓴다 — 서버를 끄면 이력이 사라진다.
@@ -127,3 +132,106 @@ export const unsupportedDrillStore: DrillStore = {
 };
 export const unsupportedDrillSelector: DrillSelector = { pick: unsupported };
 export const unsupportedNotifier: Notifier = { notify: unsupported };
+
+const POST_EXTENSIONS = [".mdx", ".md"];
+
+/** category 디렉터리 하나에서 slug.md(x)를 찾는다. 없으면 null */
+async function findPostFile(postsRoot: string, category: string, slug: string): Promise<string | null> {
+  for (const ext of POST_EXTENSIONS) {
+    const p = path.join(postsRoot, category, `${slug}${ext}`);
+    try {
+      await readFile(p, "utf8");
+      return p;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+async function readPostFile(filePath: string, category: string): Promise<PostRecord> {
+  const raw = await readFile(filePath, "utf8");
+  const { frontmatter, body } = parseFrontmatter(raw);
+  const slug = path.basename(filePath).replace(/\.(mdx?|md)$/, "");
+  return { slug, category, frontmatter: frontmatter as PostRecord["frontmatter"], body };
+}
+
+/**
+ * `content/posts/{category}/{slug}.md(x)` 파일 저장소. frontmatter만 다시 쓰고
+ * 본문 바이트는 읽은 그대로 돌려 쓴다 - PostStore.save는 record.body를 그대로 받아
+ * serializeFrontmatter에 넘기므로, 호출부가 body를 바꾸지 않는 한 바이트가 보존된다.
+ */
+export function filePostStore(repoRoot: string): PostStore {
+  const postsRoot = path.join(repoRoot, "content", "posts");
+
+  async function listCategories(): Promise<string[]> {
+    const entries = await readdir(postsRoot, { withFileTypes: true }).catch(() => []);
+    return entries.filter((e) => e.isDirectory()).map((e) => e.name);
+  }
+
+  return {
+    list: async () => {
+      const records: PostRecord[] = [];
+      for (const category of await listCategories()) {
+        const dir = path.join(postsRoot, category);
+        const files = await readdir(dir).catch(() => []);
+        for (const file of files) {
+          if (!POST_EXTENSIONS.some((ext) => file.endsWith(ext))) continue;
+          records.push(await readPostFile(path.join(dir, file), category));
+        }
+      }
+      return records;
+    },
+
+    find: async (slug) => {
+      for (const category of await listCategories()) {
+        const found = await findPostFile(postsRoot, category, slug);
+        if (found) return readPostFile(found, category);
+      }
+      return null;
+    },
+
+    save: async (record) => {
+      let existingPath: string | null = null;
+      for (const category of await listCategories()) {
+        existingPath = await findPostFile(postsRoot, category, record.slug);
+        if (existingPath) break;
+      }
+      const ext = existingPath ? path.extname(existingPath) : ".md";
+      const targetDir = path.join(postsRoot, record.category);
+      const targetPath = path.join(targetDir, `${record.slug}${ext}`);
+
+      await mkdir(targetDir, { recursive: true });
+      await writeFile(targetPath, serializeFrontmatter(record.frontmatter, record.body), "utf8");
+      // category가 바뀌어 경로가 옮겨진 경우에만 옛 파일을 지운다(이동).
+      if (existingPath && existingPath !== targetPath) await unlink(existingPath);
+    },
+  };
+}
+
+/**
+ * 포스트 생애주기 이벤트 로그. `content/.events/{slug}.jsonl`에 한 줄 = 한 이벤트로
+ * 쌓는다. **append만 한다** - 기존 줄을 다시 쓰는 메서드를 이 어댑터에 두지 않는다
+ * (사용자 결정: append-only). velite 패턴(`posts/**\/*.{md,mdx}`, root: content)은
+ * 이 숨김 폴더를 보지 않는다 - glob이 다른 디렉터리를 매칭하지 않을 뿐 별도 ignore
+ * 설정이 필요하지 않다.
+ */
+export function jsonlPostEventLog(repoRoot: string): PostEventLog {
+  const eventsRoot = path.join(repoRoot, "content", ".events");
+  const fileFor = (slug: string) => path.join(eventsRoot, `${slug}.jsonl`);
+
+  return {
+    append: async (slug, event: PostEvent) => {
+      await mkdir(eventsRoot, { recursive: true });
+      await appendFile(fileFor(slug), `${JSON.stringify(event)}\n`, "utf8");
+    },
+    read: async (slug) => {
+      const raw = await readFile(fileFor(slug), "utf8").catch(() => null);
+      if (!raw) return [];
+      return raw
+        .split("\n")
+        .filter((line) => line.trim() !== "")
+        .map((line) => JSON.parse(line) as PostEvent);
+    },
+  };
+}

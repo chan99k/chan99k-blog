@@ -5,6 +5,7 @@ import admin from "./routes/admin";
 import drill from "./routes/drill";
 import interview from "./routes/interview";
 import invite from "./routes/invite";
+import posts from "./routes/posts";
 import type { Env } from "../../types";
 
 /**
@@ -40,6 +41,8 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   app.route("/", drill);
   app.route("/", invite);
   app.route("/", interview);
+  // 로컬 전용(저작 어드민) - container.posts/postEvents가 없으면 404로 끝난다(routes/posts.ts)
+  app.route("/", posts);
 
   // 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — HTML 대신 404 JSON을 준다.
   app.all("/api/*", (c) => c.notFound());

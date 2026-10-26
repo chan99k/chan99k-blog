@@ -4,6 +4,7 @@ import type { Drill } from "../domain/drill/Drill";
 import type { DrillCursor } from "../domain/drill/DrillCursor";
 import type { StuckRecord } from "../domain/drill/StuckRecord";
 import type { Message, Session } from "../domain/interview/Session";
+import type { PostEvent } from "../domain/post/PostLifecycle";
 
 /**
  * 유스케이스가 바깥 세계에 요구하는 것들. 구현은 infrastructure/에 있고,
@@ -99,4 +100,55 @@ export interface AccessVerifier {
 /** 초대 토큰의 서명·만료를 검증해 키 문자열을 돌려준다. 실패는 null. */
 export interface InviteTokenReader {
   read(token: string): Promise<string | null>;
+}
+
+/**
+ * 저작 어드민(로컬 전용)이 다루는 포스트 frontmatter.
+ * 필드는 velite.config.ts posts 컬렉션과 1:1이다(스키마 SSOT는 그쪽). `status`는
+ * published|draft 둘뿐이고, 실제 진행 단계(review 포함)는 PostEventLog가 안다 -
+ * 이 frontmatter는 velite가 읽는 공개 표면일 뿐 SSOT가 아니다.
+ * 알려지지 않은 키(예: 이관 스크립트가 미래에 추가하는 필드)는 인덱스 시그니처로 보존한다.
+ */
+export interface PostFrontmatter {
+  title: string;
+  summary: string;
+  publishedAt: string;
+  category: string;
+  tags: string[];
+  status: "draft" | "published";
+  updatedAt?: string;
+  featured?: boolean;
+  coverImage?: string;
+  project?: string;
+  source?: string;
+  [unknownKey: string]: unknown;
+}
+
+export interface PostRecord {
+  slug: string;
+  /** content/posts/{category}/{slug}.md(x) 경로의 category. frontmatter.category와 같은 값이지만
+   * 파일 위치 자체도 의미가 있어 어댑터가 따로 들고 있도록 둔다 */
+  category: string;
+  frontmatter: PostFrontmatter;
+  /** frontmatter 구분선(`---`) 다음 본문. 바이트 그대로 - SavePostDraft가 아니면 건드리지 않는다 */
+  body: string;
+}
+
+/**
+ * 포스트 소스 파일 저장소. 읽고 쓰는 대상은 `content/posts/**` 파일이고,
+ * 쓰기는 frontmatter만 다시 쓴다(본문 바이트 보존은 어댑터 책임).
+ */
+export interface PostStore {
+  list(): Promise<PostRecord[]>;
+  find(slug: string): Promise<PostRecord | null>;
+  save(record: PostRecord): Promise<void>;
+}
+
+/**
+ * 포스트 생애주기 이벤트 로그. append-only - 이 인터페이스에 삭제나 수정을 위한
+ * 메서드를 추가하지 않는다. 그것이 애초에 이 로그를 두는 이유다(사용자 결정).
+ */
+export interface PostEventLog {
+  append(slug: string, event: PostEvent): Promise<void>;
+  read(slug: string): Promise<PostEvent[]>;
 }

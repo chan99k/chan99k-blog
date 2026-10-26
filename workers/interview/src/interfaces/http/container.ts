@@ -8,6 +8,8 @@ import type {
   InviteTokenReader,
   KeyStore,
   Notifier,
+  PostEventLog,
+  PostStore,
   SessionStore,
   UsageCounter,
 } from "../../application/ports";
@@ -41,6 +43,14 @@ export interface Container {
   drills: DrillStore;
   selector: DrillSelector;
   notifier: Notifier;
+  /**
+   * 저작 어드민(로컬 전용, ADR-039와 같은 성격)이 쓰는 두 포트. **일부러 optional이다** -
+   * 워커 컨테이너(containerFor)는 이 둘을 채우지 않는다. routes/posts.ts가 undefined를
+   * 보면 404로 끝내므로, 프로덕션에 어드민 쓰기 경로가 아예 없다는 사실이 라우팅이 아니라
+   * 타입으로 드러난다(이 필드를 채우지 않는 한 그 경로는 열리지 않는다).
+   */
+  posts?: PostStore;
+  postEvents?: PostEventLog;
 }
 
 export function containerFor(env: Env): Container {
