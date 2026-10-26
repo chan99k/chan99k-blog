@@ -106,31 +106,29 @@ describe('Post 헬퍼 — generateStaticParams/상세 조회 계약', () => {
 })
 
 describe('isVisible — dev draft 미리보기 / build draft 차단', () => {
-  const originalEnv = process.env.NODE_ENV
-
   afterEach(() => {
-    process.env.NODE_ENV = originalEnv
+    vi.unstubAllEnvs()
   })
 
   it('published 포스트는 환경과 무관하게 항상 보인다', () => {
-    process.env.NODE_ENV = 'production'
+    vi.stubEnv('NODE_ENV', 'production')
     expect(isVisible({ status: 'published' })).toBe(true)
-    process.env.NODE_ENV = 'development'
+    vi.stubEnv('NODE_ENV', 'development')
     expect(isVisible({ status: 'published' })).toBe(true)
   })
 
   it('development에서는 draft도 보인다 (미리보기)', () => {
-    process.env.NODE_ENV = 'development'
+    vi.stubEnv('NODE_ENV', 'development')
     expect(isVisible({ status: 'draft' })).toBe(true)
   })
 
   it('production(next build)에서는 draft가 보이지 않는다', () => {
-    process.env.NODE_ENV = 'production'
+    vi.stubEnv('NODE_ENV', 'production')
     expect(isVisible({ status: 'draft' })).toBe(false)
   })
 
   it('getAllPosts는 development에서 draft를 포함해 반환한다', () => {
-    process.env.NODE_ENV = 'development'
+    vi.stubEnv('NODE_ENV', 'development')
     const result = getAllPosts()
     expect(result.map((p) => p.slug)).toEqual([
       'draft-post',
@@ -141,7 +139,7 @@ describe('isVisible — dev draft 미리보기 / build draft 차단', () => {
   })
 
   it('getAllPosts는 production에서 draft를 제외한다 (기존 계약)', () => {
-    process.env.NODE_ENV = 'production'
+    vi.stubEnv('NODE_ENV', 'production')
     const result = getAllPosts()
     expect(result.map((p) => p.slug)).toEqual(['published-new', 'published-kotlin', 'published-old'])
   })

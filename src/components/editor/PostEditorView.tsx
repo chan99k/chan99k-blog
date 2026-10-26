@@ -56,7 +56,6 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   const [state, setState] = useState<PostState>("draft");
   const [events, setEvents] = useState<PostEvent[]>([]);
 
-  const [dirty, setDirty] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
@@ -66,37 +65,45 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   const [previewNonce, setPreviewNonce] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // true가 되기 전까지는 초기 데이터 주입을 "편집"으로 치지 않는다
-  const loadedRef = useRef(isNew);
 
-  const markLoaded = useCallback(() => {
-    window.setTimeout(() => {
-      loadedRef.current = true;
-    }, 0);
-  }, []);
+  // 변경 여부는 "마지막으로 불러오거나 저장한 값"과 지금 값을 비교해 계산한다.
+  // 예전에는 로드 직후 타이머로 감시를 켰는데, 렌더보다 타이머가 먼저 돌면 불러온 값이
+  // 편집으로 잡혀 글을 열기만 해도 자동 저장이 frontmatter 를 다시 썼다.
+  const snapshot = JSON.stringify({ slug, category, title, summary, project, body, tags });
+  const [baseline, setBaseline] = useState<string | null>(() =>
+    isNew
+      ? JSON.stringify({ slug: initialSlug ?? "", category: "spring", title: "", summary: "", project: "", body: "", tags: [] })
+      : null,
+  );
+  const dirty = baseline !== null && snapshot !== baseline;
 
   useEffect(() => {
-    if (isNew) {
-      markLoaded();
-      return;
-    }
-    if (!initialSlug) return;
+    if (isNew || !initialSlug) return;
     let cancelled = false;
     readPost(initialSlug)
       .then((result) => {
         if (cancelled) return;
-        setSlug(result.record.slug);
-        setCategory((result.record.frontmatter.category as Category) ?? "spring");
-        setTitle(result.record.frontmatter.title);
-        setSummary(result.record.frontmatter.summary);
-        setTags(result.record.frontmatter.tags);
-        setProject(result.record.frontmatter.project ?? "");
-        setBody(result.record.body);
+        const loaded = {
+          slug: result.record.slug,
+          category: (result.record.frontmatter.category as Category) ?? "spring",
+          title: result.record.frontmatter.title,
+          summary: result.record.frontmatter.summary,
+          project: result.record.frontmatter.project ?? "",
+          body: result.record.body,
+          tags: result.record.frontmatter.tags,
+        };
+        setSlug(loaded.slug);
+        setCategory(loaded.category);
+        setTitle(loaded.title);
+        setSummary(loaded.summary);
+        setTags(loaded.tags);
+        setProject(loaded.project);
+        setBody(loaded.body);
+        setBaseline(JSON.stringify(loaded));
         setState(result.state);
         setEvents(result.events);
         setSaved(true);
         setLoading(false);
-        markLoaded();
       })
       .catch((e) => {
         if (!cancelled) {
@@ -107,7 +114,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
     return () => {
       cancelled = true;
     };
-  }, [initialSlug, isNew, markLoaded]);
+  }, [initialSlug, isNew]);
 
   // 제목 입력 — 새 글이고 사용자가 slug를 직접 만지기 전까지는 제목에서 slug 초안을 만든다.
   // effect로 title을 watch하는 대신 핸들러에서 바로 계산한다(setState-in-effect 금지).
@@ -115,13 +122,6 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
     setTitle(next);
     if (isNew && !slugTouched) setSlug(slugify(next));
   }
-
-  // 필드 변경 감시 — dirty 플래그. 초기 로드 주입은 loadedRef로 걸러낸다
-  useEffect(() => {
-    if (!loadedRef.current) return;
-    setDirty(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slug, category, title, summary, project, body, JSON.stringify(tags)]);
 
   const doSave = useCallback(async () => {
     const errors = validate({ slug, title, summary, tags });
@@ -132,6 +132,8 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
     }
 
     setSaveStatus("saving");
+    // 저장 요청을 보낸 시점의 값이 새 기준선이다. 저장 중에 더 친 글자는 다시 dirty 로 남는다
+    const sentSnapshot = snapshot;
     try {
       await saveDraft(slug, {
         category,
@@ -144,7 +146,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       setSaveStatus("saved");
       setSaveMessage(null);
       setLastSavedAt(new Date());
-      setDirty(false);
+      setBaseline(sentSnapshot);
 
       const fresh = await readPost(slug);
       setState(fresh.state);
@@ -161,7 +163,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       setSaveStatus("error");
       setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
     }
-  }, [slug, category, title, summary, tags, body, project, saved, router]);
+  }, [slug, category, title, summary, tags, body, project, saved, router, snapshot]);
 
   // 자동 저장 — 입력이 멈춘 뒤 한 번만. 저장 직후 반영되는 state 변화(saved, dirty)는
   // 이 effect를 다시 돌리지 않도록 의존성에서 뺀다(그러면 저장 완료가 또 저장을 부른다)
@@ -172,7 +174,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, loading, slug, category, title, summary, project, body, JSON.stringify(tags)]);
+  }, [dirty, loading, snapshot]);
 
   // Cmd+S / Ctrl+S — 디바운스를 기다리지 않고 바로 저장
   useEffect(() => {
