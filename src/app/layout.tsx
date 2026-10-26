@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { JetBrains_Mono, IBM_Plex_Sans_KR } from "next/font/google";
 import localFont from "next/font/local";
 import "./globals.css";
-import Nav from "@/components/Nav";
-import Footer from "@/components/Footer";
+import AppShell from "@/components/shell/AppShell";
 
 /* --- JetBrains Mono: 헤딩, UI, 코드, 로고 --- */
 const jetbrainsMono = JetBrains_Mono({
@@ -77,12 +76,9 @@ export default function RootLayout({
         />
       </head>
       <body>
-        <Nav />
-        {/* flex column인 이유: 면접 진입 화면이 flex-1로 "Nav와 Footer를 뺀 나머지"를
-            차지해야 하는데, main에 명시적 높이가 없어 퍼센트 높이가 해석되지 않는다.
-            자식이 flex를 쓰지 않으면 기존과 동일하게 렌더된다. */}
-        <main style={{ flex: 1, display: "flex", flexDirection: "column" }}>{children}</main>
-        <Footer />
+        {/* AppShell이 레일·사이드바·탭·바텀바를 조립한다. 면접 진입 화면(/)이
+            flex-1로 풀 높이를 차지해야 하는 계약은 AppShell 내부 main에서 잇는다. */}
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );

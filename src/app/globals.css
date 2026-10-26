@@ -53,6 +53,13 @@
   --width-wide:         1200px;  /* 목록, 그리드, 페이지 셸 */
   --spacing-page:        3rem;   /* 48px → p-page */
   --spacing-page-mobile: 1.5rem; /* 24px → p-page-mobile */
+
+  /* --- 앱 셸 (워크벤치형 레이아웃) --- */
+  --width-rail:           56px;  /* 좌측 아이콘 레일 */
+  --width-sidebar:       248px;  /* 좌측 컨텍스트 사이드바 */
+  --width-sidebar-right: 272px;  /* 우측 사이드바 (TOC, 관련 글) */
+  --height-topbar:        52px;  /* 모바일 상단바 */
+  --height-bottombar:     28px;  /* 하단 상태줄 */
 }
 
 /* --- 라이트 모드 --- */
@@ -490,4 +497,110 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
 
 [data-theme="dark"] .prose [data-highlighted-line] {
   background: rgba(123, 159, 212, 0.1);
+}
+
+/* ============================================================
+   읽기 가독성 보강 — 긴 한글 기술 글 전용
+   ============================================================ */
+
+/* 본문 행간을 표준(1.75)보다 살짝 넉넉하게 — 긴 한글 문단 가독성 */
+.prose {
+  line-height: 1.8;
+}
+
+/* 넓은 표는 모바일에서 가로 스크롤 (표 자체를 깨지 않는다) */
+.prose table {
+  display: block;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ============================================================
+   앱 셸 (워크벤치형 레이아웃) — src/components/shell/*
+   ============================================================ */
+
+/* 레일 아이콘 공용 버튼 */
+.shell-rail-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background 100ms ease, color 150ms ease;
+  position: relative;
+}
+
+.shell-rail-icon:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.shell-rail-icon[aria-current="page"] {
+  color: var(--accent);
+  background: var(--bg-subtle);
+}
+
+.shell-rail-icon .shell-tooltip {
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  background: var(--text-primary);
+  color: var(--bg-base);
+  font-family: var(--font-heading);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease;
+  z-index: 60;
+}
+
+.shell-rail-icon:hover .shell-tooltip,
+.shell-rail-icon:focus-visible .shell-tooltip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+.shell-sidebar-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-code);
+  font-size: var(--font-size-body);
+  color: var(--text-secondary);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background 100ms ease, color 150ms ease;
+}
+
+.shell-sidebar-link:hover {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.shell-sidebar-link[aria-current="page"],
+.shell-sidebar-link.is-active {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-rail-icon .shell-tooltip {
+    transition: none;
+  }
 }
