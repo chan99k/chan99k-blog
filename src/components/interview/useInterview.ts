@@ -8,6 +8,7 @@ import {
   createSession,
   isUnauthorized,
   messageFor,
+  parseTurnsRemaining,
   sendMessage,
   type ChatMessage,
 } from "@/lib/interviewApi";
@@ -16,7 +17,9 @@ import {
   clearSavedInterview,
   parseSavedInterview,
   readSavedRaw,
+  readSavedTurns,
   saveInterview,
+  saveTurns,
   type SavedInterview,
 } from "@/lib/savedInterview";
 
@@ -29,6 +32,7 @@ const getSavedSnapshot = () => readSavedRaw(browserSessionStorage());
 // 정적 HTML(output:'export')에는 저장분이 없다. 하이드레이션은 null(진입 화면)로 맞추고
 // 직후 클라이언트 스냅샷으로 다시 렌더된다.
 const getServerSavedSnapshot = () => null;
+const getTurnsSnapshot = () => readSavedTurns(browserSessionStorage());
 
 export interface UseInterview {
   phase: InterviewPhase;
@@ -41,11 +45,17 @@ export interface UseInterview {
   start: (questionId: string | undefined, answer: string) => Promise<void>;
   /** 채팅에서 이어지는 답변 */
   send: (answer: string) => Promise<void>;
+  /** 남은 답변 횟수. null 이면 모름(owner, 또는 초대 검증과 답변 응답이 아직 없음)이라 숨긴다. */
+  turnsRemaining: number | null;
+  /** 초대 검증 응답의 남은 횟수를 저장하고 바로 화면에 반영한다. */
+  rememberTurns: (turns: number) => void;
 }
 
 export function useInterview(): UseInterview {
   const raw = useSyncExternalStore(subscribeNothing, getSavedSnapshot, getServerSavedSnapshot);
   const restored = useMemo(() => parseSavedInterview(raw), [raw]);
+  // 새로고침 뒤에도 마지막으로 받은 횟수를 보여 준다. 대화 저장분과 같은 방식으로 읽는다.
+  const savedTurns = useSyncExternalStore(subscribeNothing, getTurnsSnapshot, getServerSavedSnapshot);
   // 이 마운트에서 start/send 가 한 번이라도 돌았는가. 돌기 전에는 저장분이 화면의 주인이다.
   const [touched, setTouched] = useState(false);
 
@@ -54,6 +64,7 @@ export function useInterview(): UseInterview {
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [turnsRemaining, setTurnsRemaining] = useState<number | null>(null);
 
   // 서버에 확정된 대화(세션 id + 끝난 턴들). 스트리밍 중 부분 텍스트는 담지 않는다.
   const conversation = useRef<SavedInterview | null>(null);
@@ -64,6 +75,12 @@ export function useInterview(): UseInterview {
   useEffect(() => {
     const storage = browserSessionStorage();
     if (parseSavedInterview(readSavedRaw(storage)) === null) clearSavedInterview(storage);
+  }, []);
+
+  // 저장만 하면 다시 렌더되지 않는다(구독 없음, subscribeNothing). state 도 같이 바꾼다.
+  const rememberTurns = useCallback((turns: number) => {
+    saveTurns(browserSessionStorage(), turns);
+    setTurnsRemaining(turns);
   }, []);
 
   const stream = useCallback(async (id: string, answer: string) => {
@@ -88,6 +105,13 @@ export function useInterview(): UseInterview {
       // 남기면 화면이 고장 난 것처럼 보인다. 낙관적으로 넣은 것을 되돌린다.
       setMessages((prev) => prev.slice(0, -1));
       throw e;
+    }
+    // 서버가 이번 답변의 턴을 차감했을 때만 실린다(workers rate-limit 미들웨어). 없으면
+    // owner 이거나 환불된 턴이라 마지막 값을 그대로 둔다. 스트림이 뒤에서 깨져도 차감은 끝났다.
+    const turns = parseTurnsRemaining(res.headers.get("x-turns-remaining"));
+    if (turns !== null) {
+      saveTurns(browserSessionStorage(), turns);
+      setTurnsRemaining(turns);
     }
     if (!res.body) throw new Error("응답 본문이 없습니다");
     let reply = "";
@@ -205,5 +229,7 @@ export function useInterview(): UseInterview {
     error,
     start,
     send,
+    turnsRemaining: turnsRemaining ?? savedTurns,
+    rememberTurns,
   };
 }

@@ -1,4 +1,4 @@
-import type { ChatMessage } from "@/lib/interviewApi";
+import { parseTurnsRemaining, type ChatMessage } from "@/lib/interviewApi";
 
 /**
  * 탭 단위로 면접 진행 상태를 보존하는 순수 모듈. React 를 모른다 — 훅 쪽(useInterview.ts)에서
@@ -14,6 +14,12 @@ export interface SavedInterview {
 }
 
 export const SAVED_INTERVIEW_KEY = "interview:session";
+
+/**
+ * 남은 답변 횟수. 대화 기록과 따로 둔다. 횟수는 초대 키에 딸린 값이고 서버 세션(1시간)에
+ * 딸린 값이 아니라서, 세션 만료로 대화를 지울 때 같이 지우지 않는다.
+ */
+export const SAVED_TURNS_KEY = "interview:turns-remaining";
 
 /**
  * window.sessionStorage 접근. 저장소가 차단된 환경(일부 프라이빗 모드)에서 접근 자체가
@@ -78,5 +84,22 @@ export function clearSavedInterview(storage: StorageLike | null): void {
     storage?.removeItem(SAVED_INTERVIEW_KEY);
   } catch {
     // 위와 같은 이유로 삼킨다
+  }
+}
+
+/** getSnapshot 에서 불린다. 부수효과 없이 읽고, 숫자(원시값)나 null 을 돌려준다. */
+export function readSavedTurns(storage: StorageLike | null): number | null {
+  try {
+    return parseTurnsRemaining(storage?.getItem(SAVED_TURNS_KEY) ?? null);
+  } catch {
+    return null;
+  }
+}
+
+export function saveTurns(storage: StorageLike | null, turns: number): void {
+  try {
+    storage?.setItem(SAVED_TURNS_KEY, String(turns));
+  } catch {
+    // 저장 실패는 화면 동작을 막지 않는다
   }
 }

@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { INTERVIEW_ERROR_CODES } from "@interview-domain/ErrorCode";
-import { ApiError, isUnauthorized, messageFor, sendMessage } from "./interviewApi";
+import {
+  ApiError,
+  isUnauthorized,
+  messageFor,
+  parseTurnsRemaining,
+  sendMessage,
+  verifyInvite,
+} from "./interviewApi";
 
 describe("messageFor", () => {
   it("워커가 던지는 모든 에러 코드에 문구가 있다", () => {
@@ -24,6 +31,10 @@ describe("messageFor", () => {
     const revoked = messageFor(new ApiError("INVITE_REVOKED", 403, ""));
     expect(expired).not.toBe(revoked);
   });
+
+  it("한도 소진 문구는 턴이 아니라 답변을 쓴다", () => {
+    expect(messageFor(new ApiError("RATE_LIMITED", 429, ""))).toContain("답변");
+  });
 });
 
 describe("isUnauthorized", () => {
@@ -39,6 +50,55 @@ describe("isUnauthorized", () => {
 
   it("ApiError가 아니면 거짓", () => {
     expect(isUnauthorized(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("parseTurnsRemaining", () => {
+  it("0 이상 정수 문자열을 숫자로 읽는다", () => {
+    expect(parseTurnsRemaining("0")).toBe(0);
+    expect(parseTurnsRemaining("15")).toBe(15);
+  });
+
+  it("없으면 null", () => {
+    expect(parseTurnsRemaining(null)).toBeNull();
+  });
+
+  it("정수가 아니면 null", () => {
+    for (const raw of ["", "-1", "1.5", " 3", "abc", "1e3"]) {
+      expect(parseTurnsRemaining(raw), `${JSON.stringify(raw)}가 null이 아니다`).toBeNull();
+    }
+  });
+
+  it("안전한 정수 범위를 넘으면 null", () => {
+    expect(parseTurnsRemaining("9007199254740992")).toBeNull();
+  });
+});
+
+describe("verifyInvite 남은 횟수", () => {
+  const verified = (body: unknown) =>
+    new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("검증 응답의 남은 횟수를 숫자로 돌려준다", async () => {
+    for (const turns of [15, 0]) {
+      vi.stubGlobal("fetch", vi.fn(async () => verified({ company: "acme", turnsRemaining: turns })));
+      await expect(verifyInvite("t")).resolves.toEqual({ company: "acme", turnsRemaining: turns });
+    }
+  });
+
+  it("남은 횟수가 0 이상 정수가 아니거나 없으면 null", async () => {
+    const bodies = [
+      { company: "acme", turnsRemaining: -1 },
+      { company: "acme", turnsRemaining: 1.5 },
+      { company: "acme", turnsRemaining: "3" },
+      { company: "acme", turnsRemaining: null },
+      { company: "acme" },
+    ];
+    for (const body of bodies) {
+      vi.stubGlobal("fetch", vi.fn(async () => verified(body)));
+      expect((await verifyInvite("t")).turnsRemaining, JSON.stringify(body)).toBeNull();
+    }
   });
 });
 

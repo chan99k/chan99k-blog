@@ -18,7 +18,8 @@ export default function InterviewEntry() {
   // 클라이언트 스냅샷으로 채워진다. 새로고침마다 새 질문이 나오는 근거다.
   const question = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [answer, setAnswer] = useState("");
-  const { phase, messages, streaming, notice, error, start, send } = useInterview();
+  const { phase, messages, streaming, notice, error, start, send, turnsRemaining, rememberTurns } =
+    useInterview();
 
   // 초대 링크는 첫 전송 전에 쿠키로 바뀌어 있어야 한다. 실패해도 화면은 그대로 두고
   // 전송 시점에 서버가 판정하게 둔다 — 여기서 막으면 안내 문구가 두 곳이 된다.
@@ -26,12 +27,16 @@ export default function InterviewEntry() {
     const invite = new URLSearchParams(window.location.search).get("invite");
     if (!invite) return;
     verifyInvite(invite)
+      .then(({ turnsRemaining }) => {
+        // 새 초대 링크면 이 탭에 남은 이전 링크의 횟수를 덮는다. 첫 답변 전에도 보인다.
+        if (turnsRemaining !== null) rememberTurns(turnsRemaining);
+      })
       .catch(() => undefined)
       .finally(() => {
         // 링크에 토큰을 남겨 두면 스크린샷·공유로 새어 나간다.
         window.history.replaceState({}, "", window.location.pathname);
       });
-  }, []);
+  }, [rememberTurns]);
 
   const refresh = useCallback(() => refreshQuestion(), []);
 
@@ -44,6 +49,17 @@ export default function InterviewEntry() {
   }, [answer, phase, question?.id, start, send]);
 
   const isChat = phase === "chat";
+
+  // 남은 답변 횟수. 진입 화면에서도 보여야 첫 답변 전에 한도를 안다.
+  // 레이아웃 흔들림을 막기 위해 h-4 로 높이를 고정하고, 값이 없을 때는 내용만 비운다.
+  const turnsLine = (
+    <p
+      className="mb-2 h-4 text-center text-meta text-[var(--text-muted)]"
+      style={{ fontFamily: "var(--font-heading)" }}
+    >
+      {turnsRemaining !== null ? `남은 답변 ${turnsRemaining}회` : null}
+    </p>
+  );
 
   return (
     <section
@@ -68,6 +84,7 @@ export default function InterviewEntry() {
             </div>
             {/* 컴포저는 하단 고정 — 대화가 길어져도 입력 자리가 움직이지 않는다 */}
             <div className="sticky bottom-4">
+              {turnsLine}
               <Composer
                 value={answer}
                 onChange={setAnswer}
@@ -80,6 +97,7 @@ export default function InterviewEntry() {
         ) : (
           <>
             <QuestionSpotlight question={question} onRefresh={refresh} />
+            {turnsLine}
             <Composer
               value={answer}
               onChange={setAnswer}

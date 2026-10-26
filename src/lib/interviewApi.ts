@@ -39,8 +39,13 @@ export async function throwFromResponse(res: Response): Promise<never> {
   throw new ApiError(code, res.status, message);
 }
 
-/** 초대 링크 검증. 성공하면 서버가 세션 쿠키를 심는다(HttpOnly라 여기선 못 읽는다). */
-export async function verifyInvite(invite: string): Promise<{ company: string }> {
+/**
+ * 초대 링크 검증. 성공하면 서버가 세션 쿠키를 심는다(HttpOnly라 여기선 못 읽는다).
+ * turnsRemaining 은 이번 방문의 첫 답변 전 남은 횟수다. 모양이 다르면 null(모름).
+ */
+export async function verifyInvite(
+  invite: string,
+): Promise<{ company: string; turnsRemaining: number | null }> {
   const res = await fetch("/api/invite/verify", {
     method: "POST",
     credentials: "include",
@@ -48,7 +53,13 @@ export async function verifyInvite(invite: string): Promise<{ company: string }>
     body: JSON.stringify({ invite }),
   });
   if (!res.ok) return throwFromResponse(res);
-  return res.json();
+  const body = (await res.json()) as { company: string; turnsRemaining?: unknown };
+  // JSON 숫자를 헤더와 같은 규칙으로 거른다. String(-1), String(1.5) 는 정수 모양이 아니라 null 이 된다.
+  const raw = body.turnsRemaining;
+  return {
+    company: body.company,
+    turnsRemaining: parseTurnsRemaining(typeof raw === "number" ? String(raw) : null),
+  };
 }
 
 /** 질문 텍스트가 아니라 id만 보낸다 — 서버가 자기 도메인에서 다시 확정한다. */
@@ -126,6 +137,16 @@ export async function sendMessage(
 }
 
 /**
+ * 남은 답변 횟수 문자열을 숫자로 읽는다. 0 이상 정수만 받고, 없거나 모양이 다르면 null(모름).
+ * 답변 응답 헤더 x-turns-remaining, 탭 저장분, 초대 검증 응답이 같은 규칙을 쓴다.
+ */
+export function parseTurnsRemaining(raw: string | null): number | null {
+  if (raw === null || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+/**
  * 실패 사유 → 화면 문구.
  *
  * Record<InterviewErrorCode, string>이라 워커 도메인에 코드가 하나 추가되면
@@ -145,7 +166,7 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   INVALID_INVITE: "초대 링크가 올바르지 않습니다. 이력서의 링크를 다시 확인해 주세요.",
   INVITE_EXPIRED: "초대 링크가 만료되었습니다. 필요하시면 다시 요청해 주세요.",
   INVITE_REVOKED: "회수된 초대 링크입니다.",
-  RATE_LIMITED: "체험 가능한 턴을 모두 사용했습니다.",
+  RATE_LIMITED: "체험 가능한 답변을 모두 사용했습니다.",
   TOKEN_LIMIT: "입력이 너무 깁니다. 더 짧게 작성해 주세요.",
   BUDGET_EXCEEDED: "이번 달 이용량이 모두 소진되었습니다. 다음 달에 다시 시도해 주세요.",
   SESSION_NOT_FOUND: "면접 세션이 만료되었습니다. 새로 시작해 주세요.",
