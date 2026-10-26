@@ -94,7 +94,7 @@ export default async function BlogPostPage({ params }: PageProps) {
 
         <h1
           className="mb-6 text-section font-bold leading-tight tracking-title text-[var(--text-primary)]"
-          style={{ fontFamily: 'var(--font-body)', wordBreak: 'keep-all' }}
+          style={{ fontFamily: 'var(--font-heading)', wordBreak: 'keep-all' }}
         >
           {post.title}
         </h1>

@@ -22,7 +22,7 @@ export default function MdxImage({ src, alt, width, height, caption }: MdxImageP
       {resolvedCaption && (
         <figcaption
           className="mt-3 text-center text-[11px] tracking-[0.08em] text-[var(--text-muted)]"
-          style={{ fontFamily: "var(--font-heading)" }}
+          style={{ fontFamily: "var(--font-label)" }}
         >
           {resolvedCaption}
         </figcaption>

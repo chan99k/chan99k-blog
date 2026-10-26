@@ -87,7 +87,7 @@ export default function AboutPage() {
             <section key={group.title}>
               <h3
                 className="mb-3 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-                style={{ fontFamily: "var(--font-heading)" }}
+                style={{ fontFamily: "var(--font-label)" }}
               >
                 {group.title}
               </h3>
@@ -96,7 +96,7 @@ export default function AboutPage() {
                   <span
                     key={item}
                     className="rounded-sm border border-[var(--border)] px-2.5 py-1 text-[12px] text-[var(--text-secondary)]"
-                    style={{ fontFamily: "var(--font-heading)" }}
+                    style={{ fontFamily: "var(--font-label)" }}
                   >
                     {item}
                   </span>
@@ -120,14 +120,14 @@ export default function AboutPage() {
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-sm border border-[var(--border)] px-4 py-2 text-nav text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-label)" }}
           >
             GitHub
           </a>
           <a
             href="mailto:kjkj5868@gmail.com"
             className="rounded-sm border border-[var(--border)] px-4 py-2 text-nav text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-label)" }}
           >
             Email
           </a>

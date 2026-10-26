@@ -7,7 +7,8 @@
 
 @theme {
   /* --- 폰트 (next/font CSS 변수 → Tailwind 유틸리티 연결) --- */
-  --font-heading: var(--font-jetbrains-mono), var(--font-ibm-plex-kr), monospace;
+  --font-heading: 'Pretendard Variable', var(--font-ibm-plex-kr), sans-serif;
+  --font-label:   var(--font-jetbrains-mono), var(--font-ibm-plex-kr), monospace;
   --font-body:    var(--font-pretendard), var(--font-ibm-plex-kr), sans-serif;
   --font-code:    var(--font-jetbrains-mono), monospace;
 
@@ -202,7 +203,7 @@
 
 /* --- // comment 라벨 (코드 에디터 감성 아이덴티티) --- */
 .code-label {
-  font-family: var(--font-heading);
+  font-family: var(--font-label);
   font-size: 12px;
   font-weight: 400;
   text-transform: uppercase;
@@ -321,16 +322,13 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
 }
 
 /* --- Headings ---
-   본문 안 소제목은 한글이 대부분이라 Pretendard(본문 산세리프)를 쓴다 — JetBrains
-   Mono는 한글 글리프가 없어 IBM Plex Sans KR로 폴백하는데, 고정폭 성격이 남아
-   한글이 넓고 읽기 불편해진다(DESIGN.md 2-1 결정에서 한 걸음 벗어난 선택,
-   2026-10-27 디자인 폴리싱 패스에서 가독성 우선으로 변경). 영문 라틴 라벨·코드·
-   날짜는 계속 font-heading(모노)을 쓴다. */
+   제목 글꼴은 Pretendard Variable(한글 포함, DESIGN.md 2-1)이다. 영문 라틴 라벨,
+   코드, 날짜는 font-label(모노)을 쓴다. */
 .prose h2 {
   font-size: 2rem;
   margin-top: 2.5em;
   margin-bottom: 0.75em;
-  font-family: var(--font-body);
+  font-family: var(--font-heading);
   font-weight: 700;
   line-height: var(--line-height-tight);
   letter-spacing: var(--letter-spacing-title);
@@ -342,7 +340,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   font-size: 1.5rem;
   margin-top: 2em;
   margin-bottom: 0.5em;
-  font-family: var(--font-body);
+  font-family: var(--font-heading);
   font-weight: 700;
   line-height: var(--line-height-tight);
   color: var(--text-primary);
@@ -353,7 +351,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   font-size: 1.25rem;
   margin-top: 1.75em;
   margin-bottom: 0.5em;
-  font-family: var(--font-body);
+  font-family: var(--font-heading);
   font-weight: 600;
   line-height: var(--line-height-tight);
   color: var(--text-primary);
@@ -378,7 +376,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
 .prose h3 > a::after,
 .prose h4 > a::after {
   content: "#";
-  font-family: var(--font-heading);
+  font-family: var(--font-label);
   font-weight: 400;
   color: var(--accent);
   opacity: 0;
@@ -499,7 +497,7 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
 }
 
 .prose th {
-  font-family: var(--font-heading);
+  font-family: var(--font-label);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;

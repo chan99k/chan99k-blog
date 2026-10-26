@@ -50,7 +50,7 @@ export default function TabsRow() {
             aria-selected={isActive}
             onClick={() => setTab(tab.key)}
             style={{
-              fontFamily: "var(--font-heading)",
+              fontFamily: "var(--font-label)",
               fontSize: "13px",
               padding: "10px 14px",
               color: isActive ? "var(--accent)" : "var(--text-secondary)",

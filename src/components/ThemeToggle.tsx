@@ -89,7 +89,7 @@ export default function ThemeToggle() {
       <button
         aria-label="테마 전환"
         style={{
-          fontFamily: "var(--font-heading)",
+          fontFamily: "var(--font-label)",
           fontSize: "16px",
           background: "transparent",
           border: "1px solid var(--border)",
@@ -113,7 +113,7 @@ export default function ThemeToggle() {
       aria-label={`현재: ${label} (클릭하여 전환)`}
       title={`현재: ${label}`}
       style={{
-        fontFamily: "var(--font-heading)",
+        fontFamily: "var(--font-label)",
         fontSize: "16px",
         background: "transparent",
         border: "1px solid var(--border)",

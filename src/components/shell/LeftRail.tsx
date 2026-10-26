@@ -78,7 +78,7 @@ export default function LeftRail() {
           aria-label="chan99k's 홈"
           className="shell-rail-icon mb-2"
           style={{
-            fontFamily: "var(--font-heading)",
+            fontFamily: "var(--font-label)",
             fontWeight: 700,
             fontSize: "14px",
             background: "var(--bg-subtle)",

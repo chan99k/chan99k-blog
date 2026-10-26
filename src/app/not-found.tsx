@@ -34,7 +34,7 @@ export default function NotFound() {
       <Link
         href="/"
         className="mb-6 inline-block rounded-sm border border-[var(--border)] px-8 py-3 text-nav text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        style={{ fontFamily: "var(--font-label)" }}
       >
         back to home
       </Link>
@@ -43,7 +43,7 @@ export default function NotFound() {
         <Link
           href="/blog"
           className="transition-colors hover:text-[var(--accent)]"
-          style={{ fontFamily: "var(--font-heading)" }}
+          style={{ fontFamily: "var(--font-label)" }}
         >
           blog
         </Link>
@@ -51,7 +51,7 @@ export default function NotFound() {
         <Link
           href="/projects"
           className="transition-colors hover:text-[var(--accent)]"
-          style={{ fontFamily: "var(--font-heading)" }}
+          style={{ fontFamily: "var(--font-label)" }}
         >
           projects
         </Link>

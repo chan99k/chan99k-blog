@@ -42,7 +42,7 @@ export default function Logo({ size = "nav", tagline, className }: LogoProps) {
     >
       <span
         style={{
-          fontFamily: "var(--font-heading)",
+          fontFamily: "var(--font-label)",
           fontWeight: 700,
           fontSize,
           letterSpacing: "-0.02em",
@@ -64,7 +64,7 @@ export default function Logo({ size = "nav", tagline, className }: LogoProps) {
       {tagline && (
         <span
           style={{
-            fontFamily: "var(--font-heading)",
+            fontFamily: "var(--font-label)",
             fontSize: taglineSize,
             fontWeight: 400,
             letterSpacing: "0.08em",

@@ -20,7 +20,7 @@ export default function PostCard({ post }: PostCardProps) {
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
         <span
           className="rounded-sm border border-[var(--accent)] px-2 py-0.5 text-meta uppercase tracking-[0.08em] text-[var(--accent)]"
-          style={{ fontFamily: "var(--font-heading)" }}
+          style={{ fontFamily: "var(--font-label)" }}
         >
           {post.category}
         </span>
@@ -35,7 +35,7 @@ export default function PostCard({ post }: PostCardProps) {
         {post.status !== "published" && (
           <span
             className="rounded-sm border border-[var(--text-muted)] px-2 py-0.5 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-label)" }}
           >
             초안
           </span>
@@ -44,7 +44,7 @@ export default function PostCard({ post }: PostCardProps) {
 
       <h2
         className="mb-2 line-clamp-2 min-h-0 min-w-0 text-post font-bold leading-tight text-[var(--text-primary)] group-hover:text-[var(--accent)]"
-        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all", maxHeight: "2.4em" }}
+        style={{ fontFamily: "var(--font-heading)", wordBreak: "keep-all", overflowWrap: "anywhere", maxHeight: "2.4em" }}
       >
         {post.title}
       </h2>
@@ -56,7 +56,7 @@ export default function PostCard({ post }: PostCardProps) {
           카드가 늘어나거나 요약이 사라지지 않게 한다. */}
       <p
         className="mb-4 line-clamp-3 min-h-0 min-w-0 text-body leading-normal text-[var(--text-secondary)]"
-        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all", maxHeight: "4.5em" }}
+        style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all", overflowWrap: "anywhere", maxHeight: "4.5em" }}
       >
         {post.summary}
       </p>
@@ -80,13 +80,13 @@ export default function PostCard({ post }: PostCardProps) {
         <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] pt-2">
           <time
             className="text-meta text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-label)" }}
             dateTime={post.publishedAt}
           >
             {formatDate(post.publishedAt)}
           </time>
           <span className="text-meta text-[var(--text-muted)]">·</span>
-          <span className="text-meta text-[var(--text-muted)]" style={{ fontFamily: "var(--font-heading)" }}>
+          <span className="text-meta text-[var(--text-muted)]" style={{ fontFamily: "var(--font-label)" }}>
             {post.readingTime}분 읽기
           </span>
         </div>

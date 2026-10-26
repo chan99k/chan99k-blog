@@ -45,9 +45,9 @@ export default function TodayQuestion() {
   return (
     <section className="flex flex-1 flex-col px-[var(--spacing-page-mobile)] py-8 md:px-[var(--spacing-page)]">
       <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col">
-        <header className="mb-8" style={{ fontFamily: "var(--font-heading)" }}>
-          <h1 className="text-post font-bold text-[var(--text-primary)]">오늘의 질문</h1>
-          <p className="mt-1 text-meta text-[var(--text-muted)]">
+        <header className="mb-8">
+          <h1 className="text-post font-bold text-[var(--text-primary)]" style={{ fontFamily: "var(--font-heading)" }}>오늘의 질문</h1>
+          <p className="mt-1 text-meta text-[var(--text-muted)]" style={{ fontFamily: "var(--font-label)" }}>
             {date}
             {drill ? (
               <>

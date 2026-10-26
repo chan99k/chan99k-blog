@@ -23,7 +23,7 @@ export default function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               className="text-[11px] tracking-[0.08em] text-[var(--text-secondary)] transition-colors duration-100 hover:text-[var(--accent)]"
-              style={{ fontFamily: "var(--font-heading)" }}
+              style={{ fontFamily: "var(--font-label)" }}
             >
               GitHub
             </a>
@@ -31,7 +31,7 @@ export default function Footer() {
 
           <p
             className="mt-2 text-[10px] tracking-[0.08em] text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-heading)" }}
+            style={{ fontFamily: "var(--font-label)" }}
           >
             © {new Date().getFullYear()} chan99k
           </p>

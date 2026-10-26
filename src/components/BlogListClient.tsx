@@ -45,7 +45,7 @@ export default function BlogListClient({ posts, projects }: BlogListClientProps)
                 <Link
                   href={project.permalink}
                   className="text-post font-bold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
-                  style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
+                  style={{ fontFamily: "var(--font-heading)", wordBreak: "keep-all" }}
                 >
                   {project.title}
                 </Link>
@@ -66,7 +66,7 @@ export default function BlogListClient({ posts, projects }: BlogListClientProps)
         })}
         {noProject.length > 0 && (
           <section>
-            <div className="mb-4 border-b border-[var(--border-subtle)] pb-3 text-post font-bold text-[var(--text-primary)]" style={{ fontFamily: "var(--font-body)" }}>
+            <div className="mb-4 border-b border-[var(--border-subtle)] pb-3 text-post font-bold text-[var(--text-primary)]" style={{ fontFamily: "var(--font-heading)" }}>
               기타 ({noProject.length})
             </div>
             <div className="hidden gap-6 md:grid md:grid-cols-2 lg:grid-cols-3">

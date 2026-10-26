@@ -81,7 +81,7 @@ export default function TableOfContents({ toc }: TableOfContentsProps) {
     <nav className="sticky top-24 max-h-[calc(100vh-6rem)] overflow-y-auto">
       <div
         className="mb-4 text-meta font-bold uppercase tracking-label text-[var(--text-muted)]"
-        style={{ fontFamily: 'var(--font-heading)' }}
+        style={{ fontFamily: 'var(--font-label)' }}
       >
         목차
       </div>

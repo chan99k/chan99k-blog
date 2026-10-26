@@ -95,7 +95,7 @@ export default function MobileTopBar({ info }: { info: RouteInfo }) {
           <Link
             href="/"
             style={{
-              fontFamily: "var(--font-heading)",
+              fontFamily: "var(--font-label)",
               fontWeight: 700,
               fontSize: "16px",
               color: "var(--text-primary)",

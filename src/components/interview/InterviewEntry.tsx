@@ -55,7 +55,7 @@ export default function InterviewEntry() {
   const turnsLine = (
     <p
       className="mb-2 h-4 text-center text-meta text-[var(--text-muted)]"
-      style={{ fontFamily: "var(--font-heading)" }}
+      style={{ fontFamily: "var(--font-label)" }}
     >
       {turnsRemaining !== null ? `남은 답변 ${turnsRemaining}회` : null}
     </p>

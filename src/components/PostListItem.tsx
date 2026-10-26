@@ -60,7 +60,7 @@ export default function PostListItem({ post }: PostListItemProps) {
           <h3
             className="plt-title"
             style={{
-              fontFamily: "var(--font-body)",
+              fontFamily: "var(--font-heading)",
               fontSize: "var(--text-body)",
               fontWeight: 700,
               color: "var(--text-primary)",

@@ -187,7 +187,7 @@ export default function Composer({
       <p
         aria-live="polite"
         className="mt-2 h-4 text-center text-meta text-[var(--text-muted)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        style={{ fontFamily: "var(--font-label)" }}
       >
         {micNotice ? MIC_NOTICE : ""}
       </p>

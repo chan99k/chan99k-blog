@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, IBM_Plex_Sans_KR } from "next/font/google";
 import localFont from "next/font/local";
+import "../fonts/pretendard-variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import AppShell from "@/components/shell/AppShell";
 
-/* --- JetBrains Mono: 헤딩, UI, 코드, 로고 --- */
+/* --- JetBrains Mono: UI 라벨, 날짜, 분류 표식, 코드, 로고 --- */
+/* 제목 글꼴 Pretendard Variable 은 위 CSS(공식 동적 서브셋, 한글 포함)로 self-host 한다 */
 const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
   subsets: ["latin"],

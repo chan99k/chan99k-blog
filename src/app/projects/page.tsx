@@ -23,7 +23,7 @@ export default function ProjectsPage() {
         <div className="flex items-baseline gap-3">
           <h1
             className="text-section font-bold leading-tight tracking-heading text-[var(--text-primary)]"
-            style={{ fontFamily: "var(--font-body)" }}
+            style={{ fontFamily: "var(--font-heading)" }}
           >
             프로젝트
           </h1>
@@ -41,7 +41,7 @@ export default function ProjectsPage() {
           <div className="mx-auto max-w-md">
             <div
               className="mb-4 text-5xl text-[var(--text-muted)] opacity-40"
-              style={{ fontFamily: "var(--font-heading)" }}
+              style={{ fontFamily: "var(--font-label)" }}
             >
               ∅
             </div>

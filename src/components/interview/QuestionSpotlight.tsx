@@ -34,7 +34,7 @@ export default function QuestionSpotlight({ question, onRefresh }: Props) {
         aria-label="다른 질문 뽑기"
         title="다른 질문 뽑기"
         className="mt-4 flex items-center gap-1.5 rounded-sm border border-[var(--border)] px-2.5 py-1 text-meta text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        style={{ fontFamily: "var(--font-label)" }}
       >
         <svg
           width="11"

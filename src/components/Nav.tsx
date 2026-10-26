@@ -88,7 +88,7 @@ export default function Nav() {
               href={link.href}
               aria-current={isActive(link.href) ? "page" : undefined}
               style={{
-                fontFamily: "var(--font-heading)",
+                fontFamily: "var(--font-label)",
                 fontSize: "13px",
                 fontWeight: 400,
                 color: isActive(link.href)
@@ -215,7 +215,7 @@ export default function Nav() {
               onClick={() => setIsMenuOpen(false)}
               aria-current={isActive(link.href) ? "page" : undefined}
               style={{
-                fontFamily: "var(--font-heading)",
+                fontFamily: "var(--font-label)",
                 fontSize: "16px",
                 fontWeight: 400,
                 color: isActive(link.href)

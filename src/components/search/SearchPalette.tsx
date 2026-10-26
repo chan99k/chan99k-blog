@@ -354,7 +354,7 @@ function RecentSearches({ recent, onPick }: { recent: string[]; onPick: (q: stri
     <div className="px-3 py-2">
       <p
         className="mb-2 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        style={{ fontFamily: "var(--font-label)" }}
       >
         최근 검색
       </p>
@@ -394,7 +394,7 @@ function ResultGroup({
     <div className="mb-2">
       <p
         className="px-3 py-1 text-meta uppercase tracking-[0.08em] text-[var(--text-muted)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        style={{ fontFamily: "var(--font-label)" }}
       >
         {label}
       </p>
@@ -469,7 +469,7 @@ export function SearchButton({ className }: { className?: string }) {
         className ??
         "flex items-center gap-2 rounded-sm border border-[var(--border)] px-3 py-1.5 text-meta text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
       }
-      style={{ fontFamily: "var(--font-heading)" }}
+      style={{ fontFamily: "var(--font-label)" }}
     >
       <svg
         aria-hidden="true"

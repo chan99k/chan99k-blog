@@ -36,7 +36,7 @@ export default function Callout({
     >
       <p
         className="mb-2 text-[11px] uppercase tracking-[0.08em] text-[var(--text-muted)]"
-        style={{ fontFamily: "var(--font-heading)" }}
+        style={{ fontFamily: "var(--font-label)" }}
       >
         {title ?? style.label}
       </p>
