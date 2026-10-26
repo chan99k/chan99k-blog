@@ -1,6 +1,6 @@
 # DESIGN.md — chan99k's blog
 
-> Light/dark dual-mode. Navy-Charcoal palette. JetBrains Mono-led typography.
+> Light/dark dual-mode. Navy-Charcoal palette. Pretendard headings with JetBrains Mono labels.
 > Technical yet warm and humanistic. Atmospheric Minimalism aesthetic, fully re-specced.
 >
 > **AGENTS: Always read this file before making any visual or UI changes.**
@@ -45,19 +45,30 @@
 ### 2-1. Font Stack
 
 ```css
---font-heading: 'JetBrains Mono', 'IBM Plex Sans KR', monospace;
+--font-heading: 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif;
+--font-label:   'JetBrains Mono', 'IBM Plex Sans KR', monospace;
 --font-body:    'Pretendard', 'IBM Plex Sans KR', sans-serif;
 --font-code:    'JetBrains Mono', monospace;
 ```
 
-- **JetBrains Mono** — English headings, UI labels, code, logo (core developer identity)
-- **IBM Plex Sans KR** — Korean fallback (JetBrains Mono has no Korean glyphs; IBM Plex shares the same developer-brand philosophy and geometric structure)
-- **Pretendard** — Korean body text (optimised for readability)
+- **Pretendard Variable** - every heading: page titles, post and card titles, in-post h2 to h4,
+  section headings. It carries Korean glyphs natively, so Korean and Latin titles share one face
+  and one weight axis (45 to 920)
+- **JetBrains Mono** (`--font-label`) - short UI labels, nav and tab labels, dates, reading time,
+  category badges, `// comment` labels, logo, table headers (core developer identity)
+- **JetBrains Mono** (`--font-code`) - code blocks and inline code
+- **IBM Plex Sans KR** - Korean fallback for the label and body stacks, and the safety fallback for
+  headings if Pretendard Variable fails to load
+- **Pretendard** - body text (optimised for readability)
 
-> **예외 (2026-10-27, 데모 브랜치 feat/demo-1027 기본안, 사용자 확인 대기)**: 한글이 들어가는 제목,
-> 글 카드 제목, 목차, 사이드바 항목, 편집기 글 목록은 `--font-body`(Pretendard)로 쓴다.
-> JetBrains Mono 는 한글 글리프가 없어 폴백 글꼴과 섞이면 자간이 넓어져 긴 한글 제목을 읽기 어렵다.
-> 모노는 짧은 라틴 UI 라벨, 날짜, 분류 표식, 코드, slug 에만 남긴다.
+Serving: Pretendard Variable is self-hosted from the official dynamic subset
+(`src/fonts/pretendard-variable/`, 92 unicode-range slices, OFL, `pretendard@1.3.9`). The browser
+downloads only the slices a page uses. No external CDN.
+
+> **2026-10-27 (Q-C-126)**: headings moved from JetBrains Mono to Pretendard Variable. The earlier
+> exception (Korean titles fall back to `--font-body`) is gone, because the heading face now has
+> Korean glyphs. If the heading face is ever changed to one without Korean glyphs, bring the
+> exception back.
 
 ### 2-2. Type Scale
 
@@ -66,9 +77,9 @@
 | Hero heading    | 48–56px  | 700    | `--font-heading` | letter-spacing: -0.03em |
 | Section heading | 34–36px  | 700    | `--font-heading` | letter-spacing: -0.02em |
 | Post title      | 24px     | 700    | `--font-heading` |                         |
-| Nav link        | 12–13px  | 400    | `--font-heading` |                         |
+| Nav link        | 12–13px  | 400    | `--font-label`   |                         |
 | Body            | 16px     | 400    | `--font-body`    | line-height: 1.75       |
-| Meta / label    | 10–11px  | 400    | `--font-heading` | letter-spacing: 0.08em  |
+| Meta / label    | 10–11px  | 400    | `--font-label`   | letter-spacing: 0.08em  |
 | Code block      | 14px     | 400    | `--font-code`    |                         |
 
 ---
@@ -185,7 +196,7 @@
 
 - Background: `--bg-surface` + `backdrop-filter: blur(8px)` (sticky)
 - Logo: 18px, `.logo-light` / `.logo-dark` depending on mode
-- Links: `--font-heading` 12px, `--text-secondary`
+- Links: `--font-label` 12px, `--text-secondary`
 - Mobile: hamburger → slide drawer
 
 ### 5-2. Post Card
@@ -193,7 +204,7 @@
 ```
 +-------------------------------------------+
 |  Category tag                             |
-|  Title  (JetBrains Mono 700, 18px)        |
+|  Title  (Pretendard Variable 700, 18px)   |
 |  Summary 1–2 lines  (Pretendard 400, 14px)|
 |  Date · Read time · View count            |
 +-------------------------------------------+
@@ -271,3 +282,4 @@
 | Date       | Changes                                                                                                     |
 |------------|-------------------------------------------------------------------------------------------------------------|
 | 2026-06-08 | Full redesign. Navy-Charcoal palette, JetBrains Mono-led typography, dual-mode logo, bg `#FCFDFF` confirmed. |
+| 2026-10-27 | Headings to Pretendard Variable (self-hosted dynamic subset); JetBrains Mono kept for labels, dates, logo, code (`--font-label`, `--font-code`). |

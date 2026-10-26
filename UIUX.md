@@ -44,7 +44,8 @@
 
 #### 폰트 패밀리
 ```css
---font-heading: 'JetBrains Mono', 'IBM Plex Sans KR', monospace;
+--font-heading: 'Pretendard Variable', 'IBM Plex Sans KR', sans-serif;
+--font-label: 'JetBrains Mono', 'IBM Plex Sans KR', monospace;
 --font-body: 'Pretendard', 'IBM Plex Sans KR', sans-serif;
 --font-code: 'JetBrains Mono', monospace;
 ```
