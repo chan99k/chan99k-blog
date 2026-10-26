@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import { connect } from "node:net";
+import type { Duplex } from "node:stream";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -101,7 +104,34 @@ app.route("/", inner);
 
 // env를 명시적으로 넘긴다. Workers는 런타임이 바인딩을 주지만 Node에는 그런 것이 없어,
 // 넘기지 않으면 c.env가 비고 TOKEN_SIGNING_SECRET이 빈 문자열이 된다(HMAC이 즉시 실패).
-serve({ fetch: (req) => app.fetch(req, env), port: PORT, hostname: "127.0.0.1" }, () => {
+const server = serve({ fetch: (req) => app.fetch(req, env), port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`로컬 면접 서버: http://127.0.0.1:${PORT}/admin  (여기로 먼저 들어가 쿠키를 받는다)`);
   console.log(`정적 화면은 ${NEXT_DEV} 로 프록시합니다 — 다른 탭에서 npm run dev 를 띄워두세요.`);
+});
+
+/**
+ * Next dev 의 HMR WebSocket(/_next/webpack-hmr)도 넘긴다. fetch 프록시는 Upgrade 를 못 넘기는데,
+ * Next 16 dev 는 이 소켓이 붙지 않으면 하이드레이션까지 멈춰 화면이 클릭에 반응하지 않는다.
+ * 요청 줄과 헤더를 그대로 Next dev 로 다시 써 보내고 이후 바이트는 양쪽으로 흘린다.
+ */
+server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+  if (!req.url?.startsWith("/_next/")) {
+    socket.destroy();
+    return;
+  }
+  const target = new URL(NEXT_DEV);
+  const upstream = connect(Number(target.port || 80), target.hostname, () => {
+    const lines = [`${req.method} ${req.url} HTTP/${req.httpVersion}`];
+    for (let i = 0; i < req.rawHeaders.length; i += 2) {
+      const name = req.rawHeaders[i];
+      const value = name.toLowerCase() === "host" ? target.host : req.rawHeaders[i + 1];
+      lines.push(`${name}: ${value}`);
+    }
+    upstream.write(lines.join("\r\n") + "\r\n\r\n");
+    if (head.length > 0) upstream.write(head);
+    upstream.pipe(socket);
+    socket.pipe(upstream);
+  });
+  upstream.on("error", () => socket.destroy());
+  socket.on("error", () => upstream.destroy());
 });
