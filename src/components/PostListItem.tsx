@@ -1,3 +1,5 @@
+"use client";
+
 import Link from "next/link";
 import type { Post } from "@/lib/content";
 
@@ -83,21 +85,46 @@ export default function PostListItem({ post }: PostListItemProps) {
           </p>
         </div>
 
-        {/* 카테고리 태그 (오른쪽) */}
-        <span
-          style={{
-            fontFamily: "var(--font-code)",
-            fontSize: "var(--font-size-meta)",
-            letterSpacing: "var(--letter-spacing-label)",
-            color: "var(--text-secondary)",
-            background: "var(--bg-subtle)",
-            padding: "4px 8px",
-            borderRadius: "var(--radius-sm)",
-            flexShrink: 0,
-          }}
-        >
-          {post.category}
-        </span>
+        {/* 메타 (오른쪽): 읽기시간 · 카테고리 · (프로젝트) · (초안) */}
+        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+          <span
+            style={{
+              fontFamily: "var(--font-code)",
+              fontSize: "var(--font-size-meta)",
+              color: "var(--text-muted)",
+            }}
+          >
+            {post.readingTime}분
+          </span>
+          <span
+            style={{
+              fontFamily: "var(--font-code)",
+              fontSize: "var(--font-size-meta)",
+              letterSpacing: "var(--letter-spacing-label)",
+              color: "var(--text-secondary)",
+              background: "var(--bg-subtle)",
+              padding: "4px 8px",
+              borderRadius: "var(--radius-sm)",
+            }}
+          >
+            {post.category}
+          </span>
+          {post.status !== "published" && (
+            <span
+              style={{
+                fontFamily: "var(--font-code)",
+                fontSize: "var(--font-size-meta)",
+                letterSpacing: "var(--letter-spacing-label)",
+                color: "var(--accent)",
+                border: "1px solid var(--accent)",
+                padding: "3px 7px",
+                borderRadius: "var(--radius-sm)",
+              }}
+            >
+              초안
+            </span>
+          )}
+        </div>
       </Link>
 
       <style jsx>{`

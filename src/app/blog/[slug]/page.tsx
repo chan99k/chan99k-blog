@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllPosts, getAllPostSlugs, getPostBySlug } from '@/lib/content'
+import { getAllPosts, getAllPostSlugs, getPostBySlug, isVisible } from '@/lib/content'
 import { generatePostMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import Giscus from '@/components/Giscus'
@@ -18,7 +18,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params
   const post = getPostBySlug(slug)
   // draft는 렌더링에서 404 처리되지만, 메타데이터도 제목·요약이 새지 않도록 기본값으로 폴백
-  if (!post || post.status !== 'published') {
+  // (dev에서는 draft 미리보기이므로 isVisible이 true를 돌려준다)
+  if (!post || !isVisible(post)) {
     return generatePostMetadata(undefined)
   }
   return generatePostMetadata(post)
@@ -37,16 +38,17 @@ function formatDate(dateString: string): string {
   }).format(date)
 }
 
-function getAdjacentPosts(slug: string) {
-  const publishedPosts = getAllPosts()
-  const currentIndex = publishedPosts.findIndex((post) => post.slug === slug)
+/** 같은 카테고리 안에서의 이전/다음 글 */
+function getAdjacentPosts(slug: string, category: string) {
+  const sameCategory = getAllPosts().filter((post) => post.category === category)
+  const currentIndex = sameCategory.findIndex((post) => post.slug === slug)
 
   if (currentIndex === -1) {
     return { prev: null, next: null }
   }
 
-  const prev = publishedPosts[currentIndex + 1] || null
-  const next = publishedPosts[currentIndex - 1] || null
+  const prev = sameCategory[currentIndex + 1] || null
+  const next = sameCategory[currentIndex - 1] || null
 
   return { prev, next }
 }
@@ -55,11 +57,11 @@ export default async function BlogPostPage({ params }: PageProps) {
   const { slug } = await params
   const post = getPostBySlug(slug)
 
-  if (!post || post.status !== 'published') {
+  if (!post || !isVisible(post)) {
     notFound()
   }
 
-  const { prev, next } = getAdjacentPosts(slug)
+  const { prev, next } = getAdjacentPosts(slug, post.category)
 
   return (
     <main className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
@@ -72,11 +74,22 @@ export default async function BlogPostPage({ params }: PageProps) {
       </Link>
 
       <header className="mb-12 border-b border-[var(--border)] pb-8">
-        <div
-          className="mb-4 text-meta uppercase tracking-label text-[var(--text-muted)]"
-          style={{ fontFamily: 'var(--font-code)' }}
-        >
-          {`// ${post.category}`}
+        <div className="mb-4 flex items-center gap-3">
+          <Link
+            href={`/blog/category/${post.category}`}
+            className="text-meta uppercase tracking-label text-[var(--text-muted)] transition-colors hover:text-[var(--accent)]"
+            style={{ fontFamily: 'var(--font-code)' }}
+          >
+            {`// ${post.category}`}
+          </Link>
+          {post.status !== 'published' && (
+            <span
+              className="rounded-[var(--radius-sm)] border border-[var(--accent)] px-2 py-0.5 text-meta uppercase tracking-label text-[var(--accent)]"
+              style={{ fontFamily: 'var(--font-code)' }}
+            >
+              초안
+            </span>
+          )}
         </div>
 
         <h1
@@ -86,6 +99,10 @@ export default async function BlogPostPage({ params }: PageProps) {
           {post.title}
         </h1>
 
+        <p className="mb-6 max-w-[var(--width-content)] text-body leading-relaxed text-[var(--text-secondary)]">
+          {post.summary}
+        </p>
+
         <div
           className="flex flex-wrap items-center gap-3 text-meta text-[var(--text-secondary)]"
           style={{ fontFamily: 'var(--font-code)' }}
@@ -93,17 +110,29 @@ export default async function BlogPostPage({ params }: PageProps) {
           <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
           <span className="text-[var(--text-muted)]">·</span>
           <span>{formatReadingTime(post.readingTime)}</span>
+          {post.project && (
+            <>
+              <span className="text-[var(--text-muted)]">·</span>
+              <Link
+                href={`/projects/${post.project}`}
+                className="transition-colors hover:text-[var(--accent)]"
+              >
+                프로젝트: {post.project}
+              </Link>
+            </>
+          )}
         </div>
 
         <div className="mt-6 flex flex-wrap gap-2">
           {post.tags.map((tag) => (
-            <span
+            <Link
               key={tag}
-              className="rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-1 text-meta text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-base)]"
+              href={`/blog/tag/${encodeURIComponent(tag)}`}
+              className="rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-1 text-meta text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-base)] hover:text-[var(--accent)]"
               style={{ fontFamily: 'var(--font-code)' }}
             >
               #{tag}
-            </span>
+            </Link>
           ))}
         </div>
       </header>

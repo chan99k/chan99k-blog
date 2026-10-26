@@ -63,7 +63,7 @@ export default function TableOfContents({ toc }: TableOfContentsProps) {
 
   return (
     <nav
-      className="hidden lg:block sticky top-24 max-h-[calc(100vh-6rem)] overflow-y-auto"
+      className="sticky top-24 max-h-[calc(100vh-6rem)] overflow-y-auto"
       style={{ fontFamily: 'var(--font-code)' }}
     >
       <div className="text-meta font-bold uppercase tracking-label text-[var(--text-muted)] mb-4">

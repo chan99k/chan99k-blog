@@ -1,10 +1,11 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllProjectSlugs, getProjectBySlug } from '@/lib/content'
+import { getAllProjectSlugs, getPostsByProject, getProjectBySlug } from '@/lib/content'
 import { generateProjectMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import TableOfContents from '@/components/TableOfContents'
+import PostListItem from '@/components/PostListItem'
 
 type PageProps = {
   params: Promise<{ slug: string }>
@@ -72,6 +73,7 @@ export default async function ProjectPage({ params }: PageProps) {
 
   const hasToc = project.toc && project.toc.length > 0
   const statusStyle = getStatusStyle(project.status)
+  const projectPosts = getPostsByProject(project.slug)
 
   return (
     <div className="mx-auto w-full max-w-[var(--width-wide)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
@@ -249,6 +251,22 @@ export default async function ProjectPage({ params }: PageProps) {
           <article className="prose">
             <MDXContent code={project.code} />
           </article>
+
+          {projectPosts.length > 0 && (
+            <section className="mt-16 border-t border-[var(--border)] pt-8">
+              <h2
+                className="mb-4 text-post font-bold leading-tight text-[var(--text-primary)]"
+                style={{ fontFamily: 'var(--font-heading)' }}
+              >
+                이 프로젝트의 글 <span className="text-[var(--text-muted)]">({projectPosts.length})</span>
+              </h2>
+              <div>
+                {projectPosts.map((post) => (
+                  <PostListItem key={post.slug} post={post} />
+                ))}
+              </div>
+            </section>
+          )}
         </main>
 
         {hasToc && (
