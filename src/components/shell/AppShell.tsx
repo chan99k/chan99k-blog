@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { Suspense, useMemo } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import SearchPalette from "@/components/search/SearchPalette";
 import { getRouteInfo, showsLeftSidebar, showsRightSidebar, showsTabs } from "@/lib/routeInfo";
 import LeftRail from "./LeftRail";
@@ -26,6 +26,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const leftSidebarVariant =
     info.kind === "projectsList" || info.kind === "projectDetail" ? "projects" : "blog";
+
+  // /write 미리보기 iframe 안에서는 글 페이지가 셸(레일·사이드바·상단바·하단바)까지
+  // 함께 그려져 "사이트 속 사이트"처럼 보였다 — SSR·최초 렌더에서는 항상 top이므로
+  // false로 시작해 하이드레이션 불일치가 없고, 마운트 후에만 iframe 여부를 확정한다.
+  const [isEmbedded, setIsEmbedded] = useState(false);
+  useEffect(() => {
+    // 마운트 후 iframe 여부를 1회 동기화하는 의도된 단발성 재렌더 (useCollapsed와 같은 패턴)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsEmbedded(window.self !== window.top);
+  }, []);
+
+  if (isEmbedded) {
+    return <>{children}</>;
+  }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>

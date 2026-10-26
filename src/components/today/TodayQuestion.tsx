@@ -73,6 +73,20 @@ export default function TodayQuestion() {
           </p>
         ) : null}
 
+        {phase === "failed" && process.env.NODE_ENV === "development" ? (
+          // 로컬 연습 서버(workers/interview/local/adapters.ts unsupportedDrillStore)는
+          // 오늘의 질문 저장소를 아예 갖고 있지 않다 — 그래서 여기서만 나는 실패를
+          // "오류"가 아니라 "이 환경의 한계"로 보여준다. 배포본의 일반 오류 문구는
+          // 그대로 둔다(개발 전용 분기).
+          <p className="text-body leading-relaxed text-[var(--text-secondary)]">
+            오늘의 질문은 배포된 사이트에서 매일 한 문제씩 열립니다. 로컬 연습 서버에는
+            질문 저장소가 없어 여기서는 볼 수 없습니다.{" "}
+            <Link href="/" className="underline underline-offset-4">
+              AI 면접으로 가기
+            </Link>
+          </p>
+        ) : null}
+
         {phase === "closedDay" ? (
           <div className="flex flex-col items-start gap-4">
             <p className="text-body leading-relaxed text-[var(--text-secondary)]">
@@ -118,7 +132,7 @@ export default function TodayQuestion() {
             {notice}
           </p>
         ) : null}
-        {error ? (
+        {error && !(phase === "failed" && process.env.NODE_ENV === "development") ? (
           <p role="alert" className="mt-4 text-center text-body text-[var(--text-muted)]">
             {error}
           </p>

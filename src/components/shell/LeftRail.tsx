@@ -61,7 +61,12 @@ export default function LeftRail() {
         justifyContent: "space-between",
         width: "var(--width-rail)",
         flexShrink: 0,
-        height: "100%",
+        // body가 min-height만 갖고 있어 height:100%는 퍼센트 기준이 없어 auto로
+        // 무너진다(아이콘 콘텐츠 높이만큼인 420px에서 멈추는 원인) — 뷰포트
+        // 기준 sticky로 바꿔 글이 길어도 레일 배경이 항상 뷰포트를 꽉 채운다.
+        position: "sticky",
+        top: 0,
+        height: "calc(100vh - var(--height-bottombar))",
         borderRight: "1px solid var(--border-subtle)",
         background: "var(--bg-surface)",
         padding: "12px 0",
@@ -71,15 +76,19 @@ export default function LeftRail() {
         <Link
           href="/"
           aria-label="chan99k's 홈"
-          className="mb-2 flex h-9 w-9 items-center justify-center rounded-md"
+          className="shell-rail-icon mb-2"
           style={{
             fontFamily: "var(--font-heading)",
             fontWeight: 700,
             fontSize: "14px",
+            background: "var(--bg-subtle)",
             color: "var(--accent)",
           }}
         >
-          c&apos;
+          c9
+          <span className="shell-tooltip" role="tooltip">
+            chan99k&apos;s
+          </span>
         </Link>
 
         <RailLink href="/" label="홈 — 면접 연습" active={isHome}>

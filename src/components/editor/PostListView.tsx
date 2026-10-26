@@ -143,9 +143,11 @@ export default function PostListView() {
                       {categoryLabel(post.category)}
                     </span>
                   </div>
+                  {/* 글 제목은 한글 문장이라 모노스페이스(font-heading)로 찍으면
+                      자간이 벌어져 읽기 불편하다 — 본문 폰트로 */}
                   <span
                     className="truncate text-body font-bold"
-                    style={{ fontFamily: "var(--font-heading)", color: "var(--text-primary)" }}
+                    style={{ fontFamily: "var(--font-body)", color: "var(--text-primary)" }}
                   >
                     {post.title || "(제목 없음)"}
                   </span>

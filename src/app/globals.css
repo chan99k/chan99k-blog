@@ -141,6 +141,17 @@
 
   body {
     min-height: 100%;
+    /* overflow-x만 hidden이면 CSS 스펙상 overflow-y가 자동으로 auto로
+       강제된다(둘 중 하나가 visible이고 하나가 아니면 visible 쪽이 auto로
+       바뀌는 스펙 규칙 — overflow-y를 visible로 명시해도 "지정값이 visible"
+       이라는 사실 자체가 트리거라 그대로 auto가 된다). body 자신은
+       min-height만 있고 height는 없어 실제로 넘치는 일이 없는데도 이 규칙
+       때문에 "스크롤 컨테이너"로 취급돼, position:sticky 자식(LeftRail 등)이
+       진짜 스크롤이 일어나는 html이 아니라 움직이지 않는 body를 기준으로
+       고정되면서 스크롤해도 안 붙어 있는 버그의 원인이었다. visible이 아닌
+       clip으로 양쪽을 맞춰 자동 승격 규칙 자체를 피한다 — clip은 hidden과
+       달리 스크롤 컨테이너를 만들지 않는다. */
+    overflow-y: clip;
     display: flex;
     flex-direction: column;
     background: var(--bg-base);
@@ -679,3 +690,4 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
     transition: none;
   }
 }
+

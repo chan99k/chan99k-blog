@@ -37,6 +37,7 @@ export default function PostListItem({ post }: PostListItemProps) {
         {/* 날짜 (고정폭, 왼쪽 정렬) */}
         <time
           dateTime={post.publishedAt}
+          className="plt-date"
           style={{
             fontFamily: "var(--font-code)",
             fontSize: "var(--text-meta)",
@@ -57,28 +58,23 @@ export default function PostListItem({ post }: PostListItemProps) {
           }}
         >
           <h3
+            className="plt-title"
             style={{
               fontFamily: "var(--font-body)",
               fontSize: "var(--text-body)",
               fontWeight: 700,
               color: "var(--text-primary)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
             }}
           >
             {post.title}
           </h3>
           <p
-            className="summary-desktop"
+            className="plt-summary"
             style={{
               fontFamily: "var(--font-body)",
               fontSize: "var(--text-body)",
               color: "var(--text-muted)",
               marginTop: "2px",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
             }}
           >
             {post.summary}
@@ -134,10 +130,36 @@ export default function PostListItem({ post }: PostListItemProps) {
           padding-left: 13px; /* 16px - 3px border */
         }
 
-        /* 모바일: 요약 숨김 */
+        /* 데스크탑 기본: 한 줄 말줄임 */
+        .plt-title,
+        .plt-summary {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        /* 모바일: 제목 한 줄 말줄임으로는 긴 제목끼리 구분이 안 됐다(같은 접두사만
+           보임) — 2줄까지 허용하고, 요약도 자리가 남으면 1줄 보여준다. */
         @media (max-width: 767px) {
-          .summary-desktop {
-            display: none;
+          .post-list-item {
+            align-items: flex-start;
+          }
+
+          .plt-title {
+            white-space: normal;
+            text-overflow: clip;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            line-height: 1.3;
+          }
+
+          .plt-summary {
+            white-space: normal;
+            text-overflow: clip;
+            display: -webkit-box;
+            -webkit-line-clamp: 1;
+            -webkit-box-orient: vertical;
           }
         }
       `}</style>

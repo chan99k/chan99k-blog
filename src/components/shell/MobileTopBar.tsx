@@ -101,7 +101,7 @@ export default function MobileTopBar({ info }: { info: RouteInfo }) {
               color: "var(--text-primary)",
             }}
           >
-            chan99k<span style={{ color: "var(--accent)", fontStyle: "italic", fontWeight: 400 }}>&apos;s</span>
+            chan99k<span style={{ marginLeft: "-0.2em", color: "var(--accent)", fontStyle: "italic", fontWeight: 400 }}>&apos;s</span>
           </Link>
         </div>
 

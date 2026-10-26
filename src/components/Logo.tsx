@@ -50,9 +50,9 @@ export default function Logo({ size = "nav", tagline, className }: LogoProps) {
           color: "var(--text-primary)",
         }}
       >
-        chan99k
-        <span
+        chan99k<span
           style={{
+            marginLeft: "-0.2em",
             fontWeight: 400,
             fontStyle: "italic",
             color: "var(--accent)",
