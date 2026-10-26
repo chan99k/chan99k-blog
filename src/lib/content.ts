@@ -25,7 +25,12 @@ export const CATEGORIES = [
   'spring',
   'kotlin',
   'java',
+  'architecture',
+  'payment',
+  'security',
   'infra',
+  'frontend',
+  'cs',
   'algorithm',
   'retro',
 ] as const

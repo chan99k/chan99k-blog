@@ -25,7 +25,12 @@ const CATEGORIES = [
   'spring',
   'kotlin',
   'java',
+  'architecture',
+  'payment',
+  'security',
   'infra',
+  'frontend',
+  'cs',
   'algorithm',
   'retro',
 ] as const
@@ -44,7 +49,8 @@ function calcReadingTime(raw: string): number {
 
 const posts = defineCollection({
   name: 'Post',
-  pattern: 'posts/**/*.mdx',
+  // .md 는 구볼트에서 옮긴 글이다. MDX 문법 없이 마크다운으로 컴파일한다(mdx.format: 'detect')
+  pattern: 'posts/**/*.{md,mdx}',
   schema: s
     .object({
       // ── 필수 frontmatter ──
@@ -59,6 +65,10 @@ const posts = defineCollection({
       updatedAt: s.isodate().optional(),
       featured: s.boolean().default(false),
       coverImage: s.string().optional(),
+      /** 이 글이 속한 프로젝트 slug (content/projects). 프로젝트 화면이 하위 글로 묶는다 */
+      project: s.string().optional(),
+      /** 이관 출처. 원문 추적용이며 화면에 쓰지 않는다 */
+      source: s.string().optional(),
 
       // ── Velite 자동 생성 ──
       slug: computedSlug,
@@ -124,6 +134,8 @@ export default defineConfig({
   },
   collections: { posts, projects },
   mdx: {
+    // 확장자로 고른다: .mdx 는 MDX, .md 는 순수 마크다운(<, { 가 JSX 로 해석되지 않는다)
+    format: 'detect',
     rehypePlugins: [
       rehypeSlug,
       [rehypeAutolinkHeadings, { behavior: 'wrap' }],
