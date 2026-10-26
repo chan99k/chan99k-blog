@@ -1,0 +1,7 @@
+# 글 본문의 예시값이다. 실제 비밀값이 아니다 (2026-10-27 확인)
+# - 멱등성 키 예시 "order-12345-pay..."
+content/posts/payment/payment-idempotency-key-strategy.md:generic-api-key:169
+content/posts/payment/payment-idempotency-key-strategy.md:generic-api-key:176
+# - curl 예시의 "Bearer YOUR_TOKEN" 자리표시자
+content/posts/payment/payment-system-comprehensive-wiki.md:curl-auth-header:423
+content/posts/payment/payment-system-comprehensive-wiki.md:curl-auth-header:432
