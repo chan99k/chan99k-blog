@@ -50,8 +50,11 @@ export default function ProjectCard({ project }: ProjectCardProps) {
       }}
     >
       {/* Header: Title + Links */}
+      {/* 카드 안에 외부 링크(GitHub, 데모)가 있어 카드 전체를 <a>로 감쌀 수 없다(a 안에 a 금지).
+          대신 제목 링크의 ::after를 article 전체로 펼쳐 어디를 눌러도 상세로 가게 하고,
+          외부 링크만 z-10으로 그 위에 올린다. */}
       <div className="mb-4 flex items-start justify-between gap-6">
-        <Link href={project.permalink} className="flex-1">
+        <Link href={project.permalink} className="flex-1 after:absolute after:inset-0 after:rounded-md">
           <h2
             className="text-[1.5rem] font-bold leading-tight text-[var(--text-primary)] transition-colors group-hover:text-[var(--accent)]"
             style={{ fontFamily: "var(--font-heading)", wordBreak: "keep-all" }}
@@ -61,7 +64,7 @@ export default function ProjectCard({ project }: ProjectCardProps) {
         </Link>
 
         {/* Action links */}
-        <div className="flex flex-shrink-0 gap-2">
+        <div className="relative z-10 flex flex-shrink-0 gap-2">
           {project.github && (
             <a
               href={project.github}
