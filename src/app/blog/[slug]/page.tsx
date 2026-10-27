@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllPosts, getAllPostSlugs, getPostBySlug } from '@/lib/content'
+import { getAllPosts, getAllPostSlugs, getPostBySlug, type Post } from '@/lib/content'
 import { generatePostMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import Giscus from '@/components/Giscus'
@@ -17,8 +17,9 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
   const post = getPostBySlug(slug)
-  // draft는 렌더링에서 404 처리되지만, 메타데이터도 제목·요약이 새지 않도록 기본값으로 폴백
-  if (!post || post.status !== 'published') {
+  // draft는 렌더링에서 404 처리되므로 메타데이터도 제목/요약이 새지 않도록 기본값으로 폴백.
+  // preview는 제목/요약 노출이 설계상 허용되므로 generatePostMetadata가 noindex를 붙여 반환한다.
+  if (!post || post.status === 'draft') {
     return generatePostMetadata(undefined)
   }
   return generatePostMetadata(post)
@@ -51,12 +52,63 @@ function getAdjacentPosts(slug: string) {
   return { prev, next }
 }
 
+/**
+ * preview 상태 글의 상세 페이지. 제목, 요약, "준비 중" 안내만 보여주고
+ * 본문(post.code)은 참조하지 않는다. MDXContent를 호출하지 않으므로
+ * 컴파일된 MDX가 이 트리로도, 산출물로도 흘러가지 않는다.
+ */
+function PreviewNotice({ post }: { post: Post }) {
+  return (
+    <main className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
+      <Link
+        href="/blog"
+        className="mb-8 inline-flex items-center gap-2 text-nav text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
+        style={{ fontFamily: 'var(--font-code)' }}
+      >
+        ← blog
+      </Link>
+
+      <header className="mb-8 border-b border-[var(--border)] pb-8">
+        <div
+          className="mb-4 text-meta uppercase tracking-label text-[var(--text-muted)]"
+          style={{ fontFamily: 'var(--font-code)' }}
+        >
+          {`// ${post.category}`}
+        </div>
+
+        <h1
+          className="mb-6 text-section font-bold leading-tight tracking-title text-[var(--text-primary)]"
+          style={{ fontFamily: 'var(--font-heading)' }}
+        >
+          {post.title}
+        </h1>
+
+        <p className="text-body text-[var(--text-secondary)]">{post.summary}</p>
+      </header>
+
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-subtle)] p-6">
+        <p className="text-body font-medium text-[var(--text-primary)]">준비 중입니다. 본문은 아직 공개되지 않았습니다.</p>
+        <Link
+          href="/blog"
+          className="mt-4 inline-flex items-center gap-2 text-nav text-[var(--accent)] transition-colors hover:underline"
+        >
+          블로그로 돌아가기 →
+        </Link>
+      </div>
+    </main>
+  )
+}
+
 export default async function BlogPostPage({ params }: PageProps) {
   const { slug } = await params
   const post = getPostBySlug(slug)
 
-  if (!post || post.status !== 'published') {
+  if (!post || post.status === 'draft') {
     notFound()
+  }
+
+  if (post.status === 'preview') {
+    return <PreviewNotice post={post} />
   }
 
   const { prev, next } = getAdjacentPosts(slug)

@@ -17,6 +17,7 @@ vi.mock('../../.velite', () => ({
     makePost({ slug: 'published-new', status: 'published', publishedAt: '2026-06-01', featured: true }),
     makePost({ slug: 'draft-post', status: 'draft', publishedAt: '2026-07-01', featured: true, category: 'kotlin' }),
     makePost({ slug: 'published-kotlin', status: 'published', publishedAt: '2026-03-01', category: 'kotlin' }),
+    makePost({ slug: 'preview-post', status: 'preview', publishedAt: '2026-08-01', featured: true, category: 'kotlin' }),
   ],
   projects: [
     makeProject({ slug: 'live-project', draft: false, startDate: '2026-01-01', featured: true }),
@@ -75,32 +76,37 @@ const {
 } = await import('./content')
 
 describe('Post 헬퍼 — published 필터링', () => {
-  it('getAllPosts는 draft를 제외하고 publishedAt 내림차순으로 반환한다', () => {
+  it('getAllPosts는 draft/preview를 제외하고 publishedAt 내림차순으로 반환한다', () => {
     const result = getAllPosts()
     expect(result.map((p) => p.slug)).toEqual(['published-new', 'published-kotlin', 'published-old'])
   })
 
-  it('getPostsByCategory는 해당 카테고리의 published만 반환한다', () => {
+  it('getPostsByCategory는 해당 카테고리의 published만 반환한다 (preview 제외)', () => {
     const result = getPostsByCategory('kotlin')
     expect(result.map((p) => p.slug)).toEqual(['published-kotlin'])
   })
 
-  it('getFeaturedPosts는 featured여도 draft면 제외한다', () => {
+  it('getFeaturedPosts는 featured여도 draft/preview면 제외한다', () => {
     const result = getFeaturedPosts()
     expect(result.map((p) => p.slug)).toEqual(['published-new'])
   })
 })
 
 describe('Post 헬퍼 — generateStaticParams/상세 조회 계약', () => {
-  it('getAllPostSlugs는 draft를 포함한다 (빈 배열이면 output:export 빌드 실패)', () => {
+  it('getAllPostSlugs는 preview/draft를 포함한다 (빈 배열이면 output:export 빌드 실패)', () => {
     const slugs = getAllPostSlugs()
     expect(slugs).toContain('draft-post')
-    expect(slugs).toHaveLength(4)
+    expect(slugs).toContain('preview-post')
+    expect(slugs).toHaveLength(5)
   })
 
   it('getPostBySlug는 draft도 반환한다 — 호출부에서 이중 가드 필수', () => {
     expect(getPostBySlug('draft-post')?.status).toBe('draft')
     expect(getPostBySlug('none')).toBeUndefined()
+  })
+
+  it('getPostBySlug는 preview도 반환한다 (호출부가 상태별로 분기 렌더링한다)', () => {
+    expect(getPostBySlug('preview-post')?.status).toBe('preview')
   })
 })
 

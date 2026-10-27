@@ -30,7 +30,7 @@ const CATEGORIES = [
   'retro',
 ] as const
 
-const POST_STATUS = ['published', 'draft'] as const
+const POST_STATUS = ['published', 'preview', 'draft'] as const
 
 /** 평균 읽기 속도: 200 단어/분 */
 function calcReadingTime(raw: string): number {

@@ -6,10 +6,18 @@
  * frontend-testing.md의 수동 grep 절차를 자동화한 것으로, postbuild에서
  * 자동 실행된다 (npm run build = 커밋 전 필수 → 커밋마다 이 검사를 통과).
  *
- * 검사 항목 (draft = posts.status !== 'published', projects.draft === true):
+ * 검사 항목 (draft = posts.status === 'draft', projects.draft === true):
  *   1. out/ 전체 텍스트 산출물에 draft의 title/summary가 등장하지 않는다
  *   2. draft 페이지의 <title>은 404 폴백이다
  *   3. sitemap.xml / feed.xml에 draft 슬러그가 없다
+ *
+ * preview 추가 (2026-10-27, career 리포 블로그-준비중-상태-설계.md B안):
+ * preview는 draft와 목적이 다르다. 제목/요약은 공개해도 되는 200 페이지이고,
+ * 본문만 새면 안 된다. 그래서 draft 검사(제목/요약/404 타이틀)를 그대로 재사용하지
+ * 않고 별도 검사를 둔다:
+ *   4. out/ 전체 텍스트 산출물에 preview의 본문(raw)이 등장하지 않는다
+ *   5. sitemap.xml / feed.xml에 preview 슬러그가 없다
+ *   6. preview 페이지에 noindex 메타가 있다
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -26,12 +34,16 @@ const posts = JSON.parse(readFileSync('.velite/posts.json', 'utf8'))
 const projects = JSON.parse(readFileSync('.velite/projects.json', 'utf8'))
 
 const drafts = [
-  ...posts.filter((p) => p.status !== 'published'),
+  ...posts.filter((p) => p.status === 'draft'),
   ...projects.filter((p) => p.draft === true),
 ].map((p) => ({ title: p.title, summary: p.summary ?? p.description ?? '', slug: p.slug, permalink: p.permalink }))
 
-if (drafts.length === 0) {
-  console.log('[draft-leak] draft 콘텐츠 없음 — 검사 스킵')
+const previews = posts
+  .filter((p) => p.status === 'preview')
+  .map((p) => ({ title: p.title, summary: p.summary ?? '', slug: p.slug, permalink: p.permalink, raw: p.raw ?? '' }))
+
+if (drafts.length === 0 && previews.length === 0) {
+  console.log('[draft-leak] draft/preview 콘텐츠 없음, 검사 스킵')
   process.exit(0)
 }
 
@@ -76,10 +88,39 @@ for (const d of drafts) {
   }
 }
 
+for (const p of previews) {
+  // 4. 본문(raw) 전문이 out/ 어디에도 없어야 한다. preview는 title/summary는 공개되지만 본문은 아니다
+  if (p.raw) {
+    for (const needle of needles(p.raw)) {
+      for (const f of files) {
+        if (f.body.includes(needle)) leaks.push(`[${p.slug}] preview 본문 노출: ${f.path}`)
+      }
+    }
+  }
+
+  // 5. sitemap/feed에 슬러그가 없어야 한다
+  for (const xml of ['sitemap.xml', 'feed.xml']) {
+    const xmlPath = join(OUT, xml)
+    if (existsSync(xmlPath) && readFileSync(xmlPath, 'utf8').includes(p.slug)) {
+      leaks.push(`[${p.slug}] preview 슬러그가 ${xml}에 노출: ${xmlPath}`)
+    }
+  }
+
+  // 6. preview 페이지는 실제 200 페이지여야 하며 noindex 메타가 있어야 한다
+  const page = [`${OUT}${p.permalink}.html`, `${OUT}${p.permalink}/index.html`].find(existsSync)
+  if (!page) {
+    leaks.push(`[${p.slug}] preview 페이지 산출물 없음 (${OUT}${p.permalink}.html), 라우트 생성 확인 필요`)
+  } else if (!/noindex/.test(readFileSync(page, 'utf8'))) {
+    leaks.push(`[${p.slug}] preview 페이지에 noindex 메타가 없음 (${page})`)
+  }
+}
+
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)
   for (const l of [...new Set(leaks)]) console.error(`  - ${l}`)
   process.exit(1)
 }
 
-console.log(`[draft-leak] OK — draft ${drafts.length}건, 산출물 ${files.length}개 파일 검사 통과`)
+console.log(
+  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, 산출물 ${files.length}개 파일 검사 통과`
+)

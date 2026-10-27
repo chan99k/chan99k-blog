@@ -19,6 +19,13 @@ type MetadataInput = {
   publishedTime?: string;
   modifiedTime?: string;
   tags?: string[];
+  /** preview 상태 글 등 검색엔진 색인을 막아야 하는 페이지에서 true */
+  noIndex?: boolean;
+  /**
+   * 링크 체커(career 리포 check-links.py)가 published/preview를 구분하도록
+   * `<meta name="chan99k:status" content="...">` 로 노출 (2026-10-27 설계)
+   */
+  postStatus?: "published" | "preview";
 };
 
 function absoluteUrl(path = "/") {
@@ -38,6 +45,8 @@ export function createMetadata({
   publishedTime,
   modifiedTime,
   tags,
+  noIndex = false,
+  postStatus,
 }: MetadataInput): Metadata {
   const url = absoluteUrl(path);
   const fullTitle = title === SITE_NAME ? title : `${title} | ${SITE_NAME}`;
@@ -50,6 +59,8 @@ export function createMetadata({
     alternates: {
       canonical: url,
     },
+    ...(noIndex ? { robots: { index: false, follow: true } } : {}),
+    ...(postStatus ? { other: { "chan99k:status": postStatus } } : {}),
     openGraph: {
       title: fullTitle,
       description,
@@ -80,6 +91,7 @@ export function createMetadata({
 
 export function generatePostMetadata(post: Post | undefined): Metadata {
   if (!post) return defaultMetadata;
+  const isPreview = post.status === "preview";
   return createMetadata({
     title: post.title,
     description: post.summary,
@@ -89,6 +101,8 @@ export function generatePostMetadata(post: Post | undefined): Metadata {
     publishedTime: post.publishedAt,
     modifiedTime: post.updatedAt,
     tags: post.tags,
+    noIndex: isPreview,
+    postStatus: isPreview ? "preview" : "published",
   });
 }
 
