@@ -17,7 +17,7 @@ tags: `IPC`, `RPC`, `파이프`, `소켓`, `공유메모리`, `메시지큐`, `�
 
 이 지점에서 "RPC가 원격 함수 호출을 추상화한 것이라면, 그 아래에서 실제로 데이터를 전달하는 메커니즘은 무엇일까?"라는 질문으로 이어졌고, 그 과정에서 `IPC(Inter-Process Communication)`라는 개념을 명확히 인지하게 되었습니다. 익숙하게 사용해왔던 개념이었지만, 이름을 붙이고 구조적으로 이해한 것은 이번이 처음이었습니다.
 
-이번 포스트에서는 `파이프`, `소켓`, `공유 메모리`, `메시지 큐`, `시그널` 이라는 다섯 가지 IPC 메커니즘 각각을 데이터 전달 방식, 메모리 복사 비용, 그리고 동기화 모델이라는 관점에서 비교합니다. 나아가 `cat | grep`과 같은 `Unix 파이프라인`부터 `Kafka`와 같은 `분산 메시징 시스템`까지, 서로 다른 레벨의 기술들이 동일한 문제 —`데이터를 어떻게 전달하고 소비할 것인가`— 를 각기 다른 제약 하에서 어떻게 해결하는지 하나의 흐름으로 연결해보려 합니다.
+이번 포스트에서는 `파이프`, `소켓`, `공유 메모리`, `메시지 큐`, `시그널` 이라는 다섯 가지 IPC 메커니즘 각각을 데이터 전달 방식, 메모리 복사 비용, 그리고 동기화 모델이라는 관점에서 비교합니다. 나아가 `cat | grep`과 같은 `Unix 파이프라인`부터 `Kafka`와 같은 `분산 메시징 시스템`까지, 서로 다른 레벨의 기술들이 동일한 문제(`데이터를 어떻게 전달하고 소비할 것인가`)를 각기 다른 제약 하에서 어떻게 해결하는지 하나의 흐름으로 연결해보려 합니다.
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -38,7 +38,7 @@ tags: `IPC`, `RPC`, `파이프`, `소켓`, `공유메모리`, `메시지큐`, `�
 
 `RPC`는 `IPC`의 대안이 아니라 **고레벨 추상화 계층**입니다. gRPC가 내부적으로 TCP 소켓(IPC)을 사용하는 것처럼, 모든 RPC는 어떤 형태의 IPC 위에서 동작합니다. RPC가 추가하는 것은 직렬화, 메서드 디스패치, 스텁 생성 같은 "함수 호출 시맨틱"입니다.
 
-이번 포스트에서는 `파이프`, `소켓`, `공유 메모리`, `메시지 큐`, `시그널` 이라는 다섯 가지 IPC 메커니즘 각각을 데이터 전달 방식, 메모리 복사 비용, 그리고 동기화 모델이라는 관점에서 비교합니다. 나아가 `cat | grep`과 같은 `Unix 파이프라인`부터 `Kafka`와 같은 `분산 메시징 시스템`까지, 서로 다른 레벨의 기술들이 동일한 문제 —`데이터를 어떻게 전달하고 소비할 것인가`— 를 각기 다른 제약 하에서 어떻게 해결하는지 하나의 흐름으로 연결해보려 합니다.
+이번 포스트에서는 `파이프`, `소켓`, `공유 메모리`, `메시지 큐`, `시그널` 이라는 다섯 가지 IPC 메커니즘 각각을 데이터 전달 방식, 메모리 복사 비용, 그리고 동기화 모델이라는 관점에서 비교합니다. 나아가 `cat | grep`과 같은 `Unix 파이프라인`부터 `Kafka`와 같은 `분산 메시징 시스템`까지, 서로 다른 레벨의 기술들이 동일한 문제(`데이터를 어떻게 전달하고 소비할 것인가`)를 각기 다른 제약 하에서 어떻게 해결하는지 하나의 흐름으로 연결해보려 합니다.
 
 ---
 
@@ -65,7 +65,7 @@ gRPC, REST API와 같은 서비스 간 통신을 다루다 보면, 결국 “데
 
 > 예를 들어 `Java Agent`는 JVM 위에서 실행 중인 애플리케이션의 바이트코드를 동적으로 조작할 수 있는 도구인데, JVM 내부에서 동작하며 동일한 프로세스와 메모리 공간을 공유합니다[^1]. 만약 별도의 프로세스로 동작했다면 IPC를 통해 데이터를 주고받아야 했고, 이로 인해 추가적인 복잡성과 비용이 발생했을 것입니다. 즉, 동일한 프로세스 내에서 동작하도록 설계함으로써 IPC 비용 자체를 회피한 사례라고 볼 수 있습니다.
 
-[^1]: Oracle Java SE Docs: [Instrumentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.instrument/java/lang/instrument/Instrumentation.html) — *"Provides services that allow Java programming language agents to instrument programs running on the JVM."*
+[^1]: Oracle Java SE Docs: [Instrumentation](https://docs.oracle.com/en/java/javase/21/docs/api/java.instrument/java/lang/instrument/Instrumentation.html): *"Provides services that allow Java programming language agents to instrument programs running on the JVM."*
 
 ---
 
@@ -196,7 +196,7 @@ curl --unix-socket /var/run/docker.sock http://localhost/containers/json # -> do
 
 `docker ps` = "`Unix Domain Socket`으로 Docker 데몬에 HTTP GET 요청을 보내서 컨테이너 목록을 받아온다." 이렇게 풀어쓸 수 있다는 것이 IPC를 이해한 뒤 달라지는 시각입니다. 같은 머신 내에서 통신하기 때문에 TCP를 사용할 필요가 없고, 더 낮은 오버헤드와 파일 권한 기반 접근 제어를 활용하기 위해 Unix Domain Socket을 사용합니다. 
 
-#### 소켓 API의 추상화 — 주소만 바꾸면 네트워크가 됩니다
+#### 소켓 API의 추상화: 주소만 바꾸면 네트워크가 됩니다
 
 같은 머신 안에서는 `Unix Domain Socket`, 네트워크를 넘으면 `TCP Socket`. **소켓 API는 동일하고, 주소 체계만 바뀝니다**. 이것이 소켓의 강력한 점입니다. 
 
@@ -207,7 +207,7 @@ curl --unix-socket /var/run/docker.sock http://localhost/containers/json # -> do
 > 그래서 [Windows 10 Build 17063(2017년)부터도 Winsock에 `AF_UNIX`를 추가하는 것만으로 UDS를 네이티브 지원](https://devblogs.microsoft.com/commandline/af_unix-comes-to-windows/)할 수 있었습니다. `sockaddr_un` 구조체의 이름과 시맨틱을 Linux와 동일하게 유지하여 크로스 플랫폼 개발이 용이하도록 설계되었습니다. 다만 `socketpair`, ancillary data 등 [일부 기능은 아직 미지원](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-socket) 한다고 합니다.
 >
 > 그렇다면 Windows는 왜 전통적으로 `UDS` 대신 `Named Pipe`(`\\.\pipe\`)를 로컬 IPC의 주력으로 사용해왔을까요? 이는 OS 설계 철학의 차이에서 비롯됩니다. 
-> Unix가 *"Everything is a file"* — 모든 자원을 파일 디스크립터로 추상화하는 철학을 따르는 반면, [Windows NT는 *"Everything is an object"* — 모든 자원을 Object Manager가 관리하는 커널 객체로 추상화](https://blogsystem5.substack.com/p/windows-nt-vs-unix-design)합니다. 
+> Unix가 *"Everything is a file"*, 모든 자원을 파일 디스크립터로 추상화하는 철학을 따르는 반면, [Windows NT는 *"Everything is an object"*, 모든 자원을 Object Manager가 관리하는 커널 객체로 추상화](https://blogsystem5.substack.com/p/windows-nt-vs-unix-design)합니다. 
 > 
 > Named Pipe는 이 객체 모델 위에 설계된 IPC입니다. 커널 객체이기 때문에 `Windows ACL`(접근 제어 목록)이 자연스럽게 적용되고, `\\ServerName\pipe\PipeName` 형태로 네트워크 너머의 파이프에도 접근할 수 있습니다. 파일 경로 기반인 UDS와는 출발점이 다른 셈입니다.
 
