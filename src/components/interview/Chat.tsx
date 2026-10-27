@@ -30,7 +30,7 @@ export default function Chat({ messages, streaming }: Props) {
                 ? "max-w-[85%] rounded-2xl bg-[var(--bg-subtle)] px-4 py-3 leading-relaxed text-[var(--text-primary)]"
                 : "max-w-[92%] leading-relaxed text-[var(--text-primary)]"
             }
-            style={{ fontFamily: "var(--font-body)" }}
+            style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all", overflowWrap: "anywhere" }}
           >
             {/* 면접관 답변만 서식을 그린다. 지원자 답변은 친 그대로 보여준다 */}
             {message.role === "assistant" ? (
