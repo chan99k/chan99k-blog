@@ -81,3 +81,41 @@ describe('generatePostMetadata / generateProjectMetadata — 정상 매핑', () 
     expect(meta.openGraph).toMatchObject({ tags: ['kotlin'] })
   })
 })
+
+describe('generatePostMetadata, preview 상태 (2026-10-27 설계)', () => {
+  const previewPost = {
+    title: '준비 중 글 제목',
+    summary: '준비 중 글 요약',
+    permalink: '/blog/preview-post',
+    publishedAt: '2026-10-01',
+    tags: ['spring'],
+    status: 'preview',
+  } as unknown as Post
+
+  const publishedPost = {
+    title: '발행 글 제목',
+    summary: '발행 글 요약',
+    permalink: '/blog/published-post',
+    publishedAt: '2026-10-01',
+    tags: ['spring'],
+    status: 'published',
+  } as unknown as Post
+
+  it('preview 글은 제목/요약을 노출하되 noindex를 붙인다', () => {
+    const meta = generatePostMetadata(previewPost)
+    expect(meta.title).toBe(`준비 중 글 제목 | ${SITE_NAME}`)
+    expect(meta.description).toBe('준비 중 글 요약')
+    expect(meta.robots).toMatchObject({ index: false, follow: true })
+  })
+
+  it('preview 글은 링크 체커가 구분할 수 있도록 chan99k:status=preview 메타를 붙인다', () => {
+    const meta = generatePostMetadata(previewPost)
+    expect(meta.other).toMatchObject({ 'chan99k:status': 'preview' })
+  })
+
+  it('published 글은 noindex가 없고 chan99k:status=published 메타를 붙인다', () => {
+    const meta = generatePostMetadata(publishedPost)
+    expect(meta.robots).toBeUndefined()
+    expect(meta.other).toMatchObject({ 'chan99k:status': 'published' })
+  })
+})

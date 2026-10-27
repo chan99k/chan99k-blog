@@ -44,7 +44,7 @@ summary: "한두 문장 요약"        # 필수, max 300자, 목록 페이지·S
 publishedAt: "2026-01-15"       # 필수, ISO 날짜 (YYYY-MM-DD)
 category: spring                # 필수, 아래 허용값 참조
 tags: [spring, redis]           # 필수, 1~10개, 소문자 kebab-case
-status: published               # 필수, published | draft (draft는 빌드에서 제외)
+status: published               # 필수, published | preview | draft (draft는 404, preview는 제목/요약만 공개)
 
 # 선택
 updatedAt: "2026-02-01"         # 내용 수정 시 갱신
@@ -191,8 +191,13 @@ export { posts } from '.velite'
 5. git commit → Cloudflare Pages 자동 빌드·배포
 ```
 
-`status: draft` 상태의 파일은 프로덕션 빌드에서 제외된다.
+`status: draft` 상태의 파일은 상세 주소가 404로 처리되고 목록, sitemap, feed에서도 제외된다.
 로컬에서 draft 미리보기가 필요한 경우 `npm run dev` — Velite watch 모드에서 draft도 포함.
+
+`status: preview`는 draft와 다르다. 상세 주소는 실제로 열리며 제목, 요약, "준비 중" 안내만
+보이고 본문은 렌더링되지 않는다(검색엔진에는 noindex). 목록, sitemap, feed, 이전/다음 글에는
+여전히 나오지 않고 링크로만 들어온다. 포트폴리오/이력서에 글 주소를 먼저 공개해야 할 때
+쓴다 (2026-10-27 설계, career 리포 블로그-준비중-상태-설계.md B안).
 
 ---
 

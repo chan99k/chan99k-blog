@@ -71,10 +71,16 @@ terms:
     definition: 포스트의 공개 여부
     values:
       - published  # 목록·sitemap·feed·메타데이터 노출
+      - preview    # 상세 주소는 200, 제목/요약/"준비 중" 안내만 노출, 본문 비노출, noindex
       - draft      # 전 노출 경로에서 제외, 상세 접근 시 404
     note: >
       draft 가드는 이중이다 — 렌더링(notFound)과 generateMetadata(기본값 폴백).
       새 노출 경로 추가 시 published-only 헬퍼 사용이 기본.
+      preview는 draft와 목적이 다르다. "아무것도 새면 안 되는 글"(draft)이 아니라
+      "제목/요약은 공개해도 되는 글"이라 작성자가 명시적으로 고른다. 목록, sitemap, feed,
+      prev/next에서는 published-only 필터로 그대로 제외되고, 상세 페이지는 본문 없이
+      렌더링되며 `<meta name="chan99k:status" content="preview">` + robots noindex를
+      붙인다 (2026-10-27 설계, career 리포 블로그-준비중-상태-설계.md B안).
 
   Featured:
     ko: 추천

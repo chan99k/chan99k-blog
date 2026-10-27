@@ -1,7 +1,7 @@
 /**
  * Velite 빌드 결과를 읽고 필터링/정렬하는 컨텐츠 헬퍼 함수
  *
- * - Post 함수는 status === 'published'인 항목만 반환
+ * - Post 함수는 status === 'published'인 항목만 반환 (preview/draft 둘 다 제외)
  * - Post는 publishedAt 기준 내림차순 정렬
  * - 타입은 .velite/index.d.ts에서 재수출
  */
@@ -74,7 +74,7 @@ export function getAllPosts() {
 }
 
 /**
- * slug로 포스트를 찾아 반환 (draft 포함)
+ * slug로 포스트를 찾아 반환 (preview/draft 포함)
  *
  * @param slug - 포스트 slug
  * @returns 포스트 또는 undefined
@@ -84,11 +84,11 @@ export function getPostBySlug(slug: string) {
 }
 
 /**
- * 모든 포스트를 반환 (draft 포함) — generateStaticParams 전용
+ * 모든 포스트를 반환 (preview/draft 포함). generateStaticParams 전용
  *
  * output: export 모드에서 generateStaticParams가 빈 배열을 반환하면
  * Next.js 16이 빌드 에러를 발생시키므로, slug 생성에는 draft도 포함한다.
- * 실제 렌더링 시점에 draft 여부를 다시 확인해 notFound()로 처리.
+ * 실제 렌더링 시점에 status를 다시 확인해 draft→notFound(), preview→준비 중 안내로 처리.
  */
 export function getAllPostSlugs() {
   return posts.map((post) => post.slug)
