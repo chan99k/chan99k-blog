@@ -22,6 +22,8 @@ export default function QuestionSpotlight({ question, onRefresh }: Props) {
         style={{
           fontFamily: "var(--font-body)",
           fontSize: "clamp(1.0625rem, 2.2vw, 1.375rem)",
+          wordBreak: "keep-all",
+          overflowWrap: "anywhere",
           opacity: question ? 1 : 0,
         }}
       >
