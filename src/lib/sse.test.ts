@@ -126,4 +126,41 @@ describe("parseSseStream", () => {
     });
     expect(onFinish).toHaveBeenCalledWith(finish);
   });
+
+  it("finish 프레임의 닫힘 여부와 종료 리포트를 onFinish에 넘긴다 (면접)", async () => {
+    const onFinish = vi.fn();
+    const finish = {
+      type: "finish",
+      finishReason: "stop",
+      ended: true,
+      report: {
+        summary: "요약",
+        strengths: "강점",
+        weaknesses: "약점",
+        next: "다음",
+      },
+    };
+    await parseSseStream(streamOf([`data: ${JSON.stringify(finish)}\n\n`]), {
+      onText: vi.fn(),
+      onFinish,
+      onError: vi.fn(),
+    });
+    expect(onFinish).toHaveBeenCalledWith(finish);
+  });
+
+  it("닫혔지만 리포트가 null 인 finish 프레임도 그대로 넘긴다", async () => {
+    const onFinish = vi.fn();
+    const finish = {
+      type: "finish",
+      finishReason: "stop",
+      ended: true,
+      report: null,
+    };
+    await parseSseStream(streamOf([`data: ${JSON.stringify(finish)}\n\n`]), {
+      onText: vi.fn(),
+      onFinish,
+      onError: vi.fn(),
+    });
+    expect(onFinish).toHaveBeenCalledWith(finish);
+  });
 });

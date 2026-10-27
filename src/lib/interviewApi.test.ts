@@ -35,6 +35,10 @@ describe("messageFor", () => {
   it("한도 소진 문구는 턴이 아니라 답변을 쓴다", () => {
     expect(messageFor(new ApiError("RATE_LIMITED", 429, ""))).toContain("답변");
   });
+
+  it("닫힌 세션 문구는 마무리를 알린다", () => {
+    expect(messageFor(new ApiError("SESSION_ENDED", 409, ""))).toContain("마무리");
+  });
 });
 
 describe("isUnauthorized", () => {

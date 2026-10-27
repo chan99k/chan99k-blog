@@ -1,4 +1,5 @@
 import { parseTurnsRemaining, type ChatMessage } from "@/lib/interviewApi";
+import type { ClosingReport } from "@interview-domain/interview/ClosingReport";
 
 /**
  * 탭 단위로 면접 진행 상태를 보존하는 순수 모듈. React 를 모른다 — 훅 쪽(useInterview.ts)에서
@@ -11,6 +12,10 @@ export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 export interface SavedInterview {
   sessionId: string;
   messages: ChatMessage[];
+  /** 면접이 닫혔으면 true. 닫히지 않은 저장분에는 키 자체가 없다 */
+  ended?: true;
+  /** ended 일 때만 있다. 리포트를 만들지 못했으면 null */
+  report?: ClosingReport | null;
 }
 
 export const SAVED_INTERVIEW_KEY = "interview:session";
@@ -51,6 +56,18 @@ function isChatMessage(value: unknown): value is ChatMessage {
   return (v.role === "user" || v.role === "assistant") && typeof v.content === "string";
 }
 
+/** isChatMessage 와 같은 모양. 저장분 검증과 finish 프레임 검증이 같이 쓴다 */
+export function isClosingReport(value: unknown): value is ClosingReport {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.summary === "string" &&
+    typeof v.strengths === "string" &&
+    typeof v.weaknesses === "string" &&
+    typeof v.next === "string"
+  );
+}
+
 /** 모양이 다르면 전부 null — 저장소가 깨져 있어도 화면은 지금처럼(진입 화면으로) 동작한다. */
 export function parseSavedInterview(raw: string | null): SavedInterview | null {
   if (raw === null) return null;
@@ -65,14 +82,25 @@ export function parseSavedInterview(raw: string | null): SavedInterview | null {
   if (typeof v.sessionId !== "string" || v.sessionId === "") return null;
   if (!Array.isArray(v.messages) || !v.messages.every(isChatMessage)) return null;
   const messages = (v.messages as ChatMessage[]).map((m) => ({ role: m.role, content: m.content }));
-  return { sessionId: v.sessionId, messages };
+  if (v.ended === undefined) return { sessionId: v.sessionId, messages };
+  if (v.ended !== true) return null;
+  if (v.report === null) return { sessionId: v.sessionId, messages, ended: true, report: null };
+  if (isClosingReport(v.report)) {
+    const { summary, strengths, weaknesses, next } = v.report;
+    return { sessionId: v.sessionId, messages, ended: true, report: { summary, strengths, weaknesses, next } };
+  }
+  return null;
 }
 
 export function saveInterview(storage: StorageLike | null, saved: SavedInterview): void {
   try {
     storage?.setItem(
       SAVED_INTERVIEW_KEY,
-      JSON.stringify({ sessionId: saved.sessionId, messages: saved.messages }),
+      JSON.stringify(
+        saved.ended === true
+          ? { sessionId: saved.sessionId, messages: saved.messages, ended: true, report: saved.report ?? null }
+          : { sessionId: saved.sessionId, messages: saved.messages },
+      ),
     );
   } catch {
     // QuotaExceeded, SecurityError 등 — 저장 실패는 화면 동작을 막지 않는다

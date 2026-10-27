@@ -71,6 +71,18 @@ export function withAssistantMessage(session: Session, content: string, at: stri
 }
 
 /**
+ * 마무리 턴을 닫는다. withAssistantMessage(replied) 다음에 부른다 - 세션은 open으로
+ * 돌아온 뒤에야 ended로 갈 수 있다(SessionLifecycle 전이표). 메시지와 턴 수는
+ * 건드리지 않는다. 언제 닫을지는 호출부가 정한다.
+ */
+export function withConclusion(session: Session, at: string): Session {
+  return {
+    ...session,
+    events: appendEvent(session.events ?? [], { type: "concluded", at }),
+  };
+}
+
+/**
  * KV 호환 규칙: `events` 필드가 없는(이 기능 도입 전에 저장된) 세션은 open
  * 상태, 기존 turnCount 그대로 재구성한다 - 없는 이력을 started 하나로
  * 지어내지 않는다. `events`가 있으면 SessionLifecycle.replay()로 접는다.
@@ -85,4 +97,9 @@ export function replaySession(session: Session): SessionSnapshot {
     };
   }
   return replay(session.events);
+}
+
+/** 닫힌 세션인지. 상태 판정을 replaySession 한곳에 둔다 */
+export function isEnded(session: Session): boolean {
+  return replaySession(session).state === "ended";
 }

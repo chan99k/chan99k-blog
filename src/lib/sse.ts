@@ -1,4 +1,6 @@
-/** finish 프레임. 오늘의 질문은 판정 필드를 싣고, 면접은 finishReason뿐이다 */
+import type { ClosingReport } from "@interview-domain/interview/ClosingReport";
+
+/** finish 프레임. 오늘의 질문은 판정 필드를, 면접은 닫힘 여부(ended)와 종료 리포트(report)를 싣는다 */
 export interface FinishFrame {
   type: "finish";
   finishReason?: string;
@@ -6,6 +8,10 @@ export interface FinishFrame {
   selfReport?: "stuck" | "answered" | null;
   modelVerdict?: "sufficient" | "insufficient" | "wrong" | null;
   done?: boolean;
+  /** 면접 세션이 이번 턴으로 닫혔는가 */
+  ended?: boolean;
+  /** 닫힌 면접의 종료 리포트. 서버가 만들지 못했으면 null */
+  report?: ClosingReport | null;
 }
 
 export interface SseCallbacks {

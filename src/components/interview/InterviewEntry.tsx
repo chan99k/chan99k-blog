@@ -11,6 +11,7 @@ import { verifyInvite } from "@/lib/interviewApi";
 import Chat from "./Chat";
 import Composer from "./Composer";
 import QuestionSpotlight from "./QuestionSpotlight";
+import ResultCard from "./ResultCard";
 import { useInterview } from "./useInterview";
 
 export default function InterviewEntry() {
@@ -18,8 +19,18 @@ export default function InterviewEntry() {
   // 클라이언트 스냅샷으로 채워진다. 새로고침마다 새 질문이 나오는 근거다.
   const question = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const [answer, setAnswer] = useState("");
-  const { phase, messages, streaming, notice, error, start, send, turnsRemaining, rememberTurns } =
-    useInterview();
+  const {
+    phase,
+    messages,
+    streaming,
+    notice,
+    error,
+    start,
+    send,
+    turnsRemaining,
+    rememberTurns,
+    report,
+  } = useInterview();
 
   // 초대 링크는 첫 전송 전에 쿠키로 바뀌어 있어야 한다. 실패해도 화면은 그대로 두고
   // 전송 시점에 서버가 판정하게 둔다 — 여기서 막으면 안내 문구가 두 곳이 된다.
@@ -48,7 +59,7 @@ export default function InterviewEntry() {
     else void send(content);
   }, [answer, phase, question?.id, start, send]);
 
-  const isChat = phase === "chat";
+  const isChat = phase !== "entry";
 
   // 남은 답변 횟수. 진입 화면에서도 보여야 첫 답변 전에 한도를 안다.
   // 레이아웃 흔들림을 막기 위해 h-4 로 높이를 고정하고, 값이 없을 때는 내용만 비운다.
@@ -82,17 +93,21 @@ export default function InterviewEntry() {
             <div className="flex-1 pb-6">
               <Chat messages={messages} streaming={streaming} />
             </div>
-            {/* 컴포저는 하단 고정 — 대화가 길어져도 입력 자리가 움직이지 않는다 */}
-            <div className="sticky bottom-4">
-              {turnsLine}
-              <Composer
-                value={answer}
-                onChange={setAnswer}
-                onSubmit={submit}
-                disabled={streaming}
-                placeholder={streaming ? "면접관이 답하는 중입니다…" : "답변을 입력하세요…"}
-              />
-            </div>
+            {phase === "ended" ? (
+              <ResultCard report={report} />
+            ) : (
+              // 컴포저는 하단 고정 — 대화가 길어져도 입력 자리가 움직이지 않는다
+              <div className="sticky bottom-4">
+                {turnsLine}
+                <Composer
+                  value={answer}
+                  onChange={setAnswer}
+                  onSubmit={submit}
+                  disabled={streaming}
+                  placeholder={streaming ? "면접관이 답하는 중입니다…" : "답변을 입력하세요…"}
+                />
+              </div>
+            )}
           </>
         ) : (
           <>

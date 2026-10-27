@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { parseSseStream } from "@/lib/sse";
 import type { InterviewErrorCode } from "@interview-domain/ErrorCode";
+import type { ClosingReport } from "@interview-domain/interview/ClosingReport";
 import {
   ApiError,
   createSession,
@@ -15,6 +16,7 @@ import {
 import {
   browserSessionStorage,
   clearSavedInterview,
+  isClosingReport,
   parseSavedInterview,
   readSavedRaw,
   readSavedTurns,
@@ -23,7 +25,7 @@ import {
   type SavedInterview,
 } from "@/lib/savedInterview";
 
-export type InterviewPhase = "entry" | "chat";
+export type InterviewPhase = "entry" | "chat" | "ended";
 
 // 저장소를 바꾸는 쪽은 이 훅뿐이고, 바꾼 직후 항상 setState 로 다시 렌더된다.
 // 렌더마다 getSnapshot 을 다시 읽으므로 따로 알릴 필요가 없다.
@@ -49,6 +51,8 @@ export interface UseInterview {
   turnsRemaining: number | null;
   /** 초대 검증 응답의 남은 횟수를 저장하고 바로 화면에 반영한다. */
   rememberTurns: (turns: number) => void;
+  /** 닫힌 면접의 종료 리포트. 닫히지 않았거나 리포트를 만들지 못했으면 null */
+  report: ClosingReport | null;
 }
 
 export function useInterview(): UseInterview {
@@ -65,6 +69,7 @@ export function useInterview(): UseInterview {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [turnsRemaining, setTurnsRemaining] = useState<number | null>(null);
+  const [report, setReport] = useState<ClosingReport | null>(null);
 
   // 서버에 확정된 대화(세션 id + 끝난 턴들). 스트리밍 중 부분 텍스트는 담지 않는다.
   const conversation = useRef<SavedInterview | null>(null);
@@ -125,22 +130,28 @@ export function useInterview(): UseInterview {
           return next;
         });
       },
-      onFinish: () => {
+      onFinish: (frame) => {
         inFlight.current = false;
         setStreaming(false);
         // 턴이 끝났으니 확정 대화에 이번 턴을 얹어 저장한다. setMessages 업데이터는
         // 순수해야 하므로(StrictMode 가 두 번 부른다) 저장은 여기서 한다.
+        const ended = frame.ended === true;
+        const closing = ended && isClosingReport(frame.report) ? frame.report : null;
         const c = conversation.current;
         if (c) {
-          conversation.current = {
-            sessionId: c.sessionId,
-            messages: [
-              ...c.messages,
-              { role: "user", content: answer },
-              { role: "assistant", content: reply },
-            ],
-          };
+          const nextMessages: ChatMessage[] = [
+            ...c.messages,
+            { role: "user", content: answer },
+            { role: "assistant", content: reply },
+          ];
+          conversation.current = ended
+            ? { sessionId: c.sessionId, messages: nextMessages, ended: true, report: closing }
+            : { sessionId: c.sessionId, messages: nextMessages };
           saveInterview(browserSessionStorage(), conversation.current);
+        }
+        if (ended) {
+          setReport(closing);
+          setPhase("ended");
         }
       },
       onError: (message) => {
@@ -186,8 +197,10 @@ export function useInterview(): UseInterview {
     async (answer: string) => {
       // 시작 판정: conversation 이 아직 비어 있고 저장분이 있으면 복원분을 채택한다.
       const adopt = conversation.current === null && restored !== null && !touched;
-      const id = conversation.current?.sessionId ?? (adopt ? restored.sessionId : null);
-      if (!id || inFlight.current || !answer.trim()) return;
+      const current = conversation.current ?? (adopt ? restored : null);
+      const id = current?.sessionId ?? null;
+      // 닫힌 면접에는 더 보내지 않는다. 서버도 SESSION_ENDED(409)로 거절한다
+      if (!id || current?.ended || inFlight.current || !answer.trim()) return;
       inFlight.current = true;
       if (adopt) {
         conversation.current = restored;
@@ -202,6 +215,19 @@ export function useInterview(): UseInterview {
       } catch (e) {
         inFlight.current = false;
         setStreaming(false);
+        if (e instanceof ApiError && e.code === ("SESSION_ENDED" satisfies InterviewErrorCode)) {
+          // 다른 탭에서 먼저 닫혔다. 이 탭에는 리포트가 없으니 null 로 닫는다
+          const c = conversation.current;
+          if (c) {
+            conversation.current = { sessionId: c.sessionId, messages: c.messages, ended: true, report: null };
+            saveInterview(browserSessionStorage(), conversation.current);
+            setMessages(c.messages); // 거절된 이번 답변 말풍선을 걷어낸다
+          }
+          setReport(null);
+          setPhase("ended");
+          setNotice(messageFor(e));
+          return;
+        }
         if (
           e instanceof ApiError &&
           (e.code === ("SESSION_NOT_FOUND" satisfies InterviewErrorCode) ||
@@ -222,7 +248,7 @@ export function useInterview(): UseInterview {
   );
 
   return {
-    phase: touched ? phase : restored ? "chat" : "entry",
+    phase: touched ? phase : restored ? (restored.ended ? "ended" : "chat") : "entry",
     messages: touched ? messages : restored ? restored.messages : [],
     streaming,
     notice,
@@ -231,5 +257,6 @@ export function useInterview(): UseInterview {
     send,
     turnsRemaining: turnsRemaining ?? savedTurns,
     rememberTurns,
+    report: touched ? report : (restored?.report ?? null),
   };
 }

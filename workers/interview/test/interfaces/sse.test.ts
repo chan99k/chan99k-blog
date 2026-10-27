@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { stubStreamer, streamResponse } from "../../src/interfaces/http/sse";
+import { withoutClosingTail } from "../../src/interfaces/http/sse";
 
 async function readAll(res: Response): Promise<string> {
   const reader = res.body!.getReader();
@@ -76,5 +77,81 @@ describe("sse", () => {
     expect(body).toContain('"type":"text","text":"부분 "');
     expect(body).toContain('"type":"error"');
     expect(body).not.toContain('"type":"finish"');
+  });
+
+  it("withoutClosingTail: 꼬리가 청크 경계에 걸쳐도 보이는 텍스트에는 꼬리가 섞이지 않고, raw()는 원문 전체다", async () => {
+    async function* chunks(): AsyncIterable<string> {
+      yield "본문 <rep";
+      yield "ort><summary>s</summary><strengths>st</strengths><weaknesses>w</weaknesses><next>n</next></report>";
+    }
+    const { stream, raw } = withoutClosingTail(chunks());
+    let out = "";
+    for await (const ch of stream) out += ch;
+    expect(out.trim()).toBe("본문");
+    expect(out).not.toContain("<report");
+    expect(raw()).toBe(
+      "본문 <report><summary>s</summary><strengths>st</strengths><weaknesses>w</weaknesses><next>n</next></report>",
+    );
+  });
+
+  it("withoutClosingTail: 꼬리가 없으면('<' 포함 평문) 원문 전체가 나간다", async () => {
+    async function* chunks(): AsyncIterable<string> {
+      yield "a < b 이다";
+    }
+    const { stream } = withoutClosingTail(chunks());
+    let out = "";
+    for await (const ch of stream) out += ch;
+    expect(out).toBe("a < b 이다");
+  });
+
+  it("withoutClosingTail: 꼬리가 깨지면(</report> 누락) 붙잡아 둔 글자까지 원문 전체가 나간다", async () => {
+    async function* chunks(): AsyncIterable<string> {
+      yield "본문 <report><summary>s</summary><strengths>st</strengths><weaknesses>w</weaknesses><next>n</next>";
+    }
+    const { stream, raw } = withoutClosingTail(chunks());
+    let out = "";
+    for await (const ch of stream) out += ch;
+    expect(out).toBe(raw());
+  });
+
+  it("withoutClosingTail + streamResponse: onFinish가 꼬리 포함 원문을 받고 반환값이 finish 프레임에 그대로 실린다", async () => {
+    async function* chunks(): AsyncIterable<string> {
+      yield "본문 <report><summary>s</summary><strengths>st</strengths><weaknesses>w</weaknesses><next>n</next></report>";
+    }
+    const visible = withoutClosingTail(chunks());
+    let receivedFull = "";
+    const res = streamResponse(
+      visible.stream,
+      async (full) => {
+        receivedFull = full;
+        return { ended: true, report: { summary: "s", strengths: "st", weaknesses: "w", next: "n" } };
+      },
+      visible.raw,
+    );
+    const text = await res.text();
+    expect(receivedFull).toContain("<report>");
+    const finishLine = text
+      .split("\n")
+      .find((line) => line.startsWith("data: ") && line.includes('"type":"finish"'));
+    expect(JSON.parse(finishLine!.slice("data: ".length))).toEqual({
+      type: "finish",
+      finishReason: "stop",
+      ended: true,
+      report: { summary: "s", strengths: "st", weaknesses: "w", next: "n" },
+    });
+  });
+
+  it("withoutClosingTail: 꼬리 앞 공백 3자 이상 + 꼬리 뒤 텍스트가 있어도 글자가 빠지지 않는다 (회귀)", async () => {
+    async function* chunks(): AsyncIterable<string> {
+      yield "본문\n\n\n<rep";
+      yield "ort><summary>s</summary><strengths>st</strengths><weaknesses>w</weaknesses><next>n</next></report>뒤에";
+    }
+    const { stream } = withoutClosingTail(chunks());
+    let out = "";
+    for await (const ch of stream) out += ch;
+    expect(out).not.toContain("<report");
+    // 이미 내보낸 끝 공백은 되돌릴 수 없어 공백이 중복될 수 있지만, 글자는 빠지면 안 된다
+    expect(out).toContain("뒤에");
+    expect(out).toBe("본문\n\n\n\n\n뒤에");
   });
 });
