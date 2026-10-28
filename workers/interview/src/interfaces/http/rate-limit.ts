@@ -29,6 +29,10 @@ export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) =>
   const { keys, usage } = c.get("container");
   const allowance = await consumeTurnAllowance({ keys, usage }, c.get("key"), new Date());
 
+  // 핸들러(AnswerTurn)가 마지막 턴인지 알아야 한다. 헤더와 달리 next() 전에 넣는다 -
+  // 핸들러가 읽는 값이라 아래 x-turns-remaining 헤더 규칙과 무관하다. owner 는 계량하지 않아 null
+  c.set("turnsRemaining", allowance ? allowance.turnsRemaining : null);
+
   await next();
 
   if (!allowance) return;

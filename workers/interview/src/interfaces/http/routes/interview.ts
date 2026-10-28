@@ -5,7 +5,7 @@ import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
 import { rateLimitMiddleware } from "../rate-limit";
-import { streamResponse } from "../sse";
+import { streamResponse, withoutClosingTail } from "../sse";
 import { parseJsonBody, requireContent } from "../body";
 
 const interview = new Hono<AppEnv>();
@@ -54,9 +54,11 @@ interview.post(
       sessionId: c.req.param("id"),
       content,
       now: new Date(),
+      turnsRemaining: c.get("turnsRemaining"),
     });
 
-    return streamResponse(stream, onComplete);
+    const visible = withoutClosingTail(stream);
+    return streamResponse(visible.stream, async (raw) => ({ ...(await onComplete(raw)) }), visible.raw);
   },
 );
 

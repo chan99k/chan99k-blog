@@ -10,8 +10,9 @@
  * - open: 다음 답을 기다리는 중. 세션이 막 시작했거나 직전 턴이 끝난 상태
  * - replying: 사용자가 답을 보냈고 모델 응답이 아직 끝나지 않은 상태.
  *   AnswerTurn이 모델을 부르는 동안이 여기다
- * - ended: 끝난 세션. owner가 닫았거나(아직 미구현, 상태만 자리를 둔다)
- *   reviewer의 턴이 소진된 경우
+ * - ended: 끝난 세션. 면접이 마무리 턴으로 끝났거나(concluded),
+ *   reviewer의 턴이 소진된 경우(exhausted). owner가 닫는 경로는 아직 미구현이라
+ *   상태만 자리를 둔다
  * - expired: TTL(KV `SESSION_TTL_SEC`)이 지난 세션. KV는 만료 시 레코드 자체를
  *   지우므로 이 상태로의 전이는 지금 코드에서 실제로 쓰이지 않는다 - 레코드가
  *   남아 있는데 시각상 만료로 판정해야 하는 미래 경로(예: 만료 유예, 관리자 조회)를
@@ -28,6 +29,7 @@ export const SESSION_EVENTS = [
   "failed",
   "exhausted",
   "expired",
+  "concluded",
 ] as const;
 export type SessionEventType = (typeof SESSION_EVENTS)[number];
 
@@ -41,16 +43,17 @@ export type SessionEvent =
   | (SessionEventBase & { type: "replied" })
   | (SessionEventBase & { type: "failed" })
   | (SessionEventBase & { type: "exhausted" })
-  | (SessionEventBase & { type: "expired" });
+  | (SessionEventBase & { type: "expired" })
+  | (SessionEventBase & { type: "concluded" });
 
 /**
  * 상태 x 이벤트 -> 다음 상태. 허용되지 않는 칸은 키 자체를 비워 둔다(undefined).
  *
- *            started   answered   replied   failed   exhausted   expired
- *   open        -        replying     -        -        ended      expired
- *   replying    -           -       open      open         -           -
- *   ended       -           -         -        -           -           -
- *   expired     -           -         -        -           -           -
+ *            started   answered   replied   failed   exhausted   expired     concluded
+ *   open        -        replying     -        -        ended      expired     ended
+ *   replying    -           -       open      open         -           -          -
+ *   ended       -           -         -        -           -           -          -
+ *   expired     -           -         -        -           -           -          -
  *
  * "started"는 표에 없다 - created와 같은 이유로, 상태가 아직 없을 때만 유효한
  * 특수 이벤트라서 기존 상태를 입력으로 받는 표에는 자리가 없다.
@@ -58,9 +61,13 @@ export type SessionEvent =
  * exhausted는 오늘 코드에서 open 상태에서만 일어난다 - ConsumeTurnAllowance가
  * 모델을 부르기 전(=아직 open) 턴 허용 여부를 판정하기 때문이다. replying 중에
  * 소진 판정이 끼어드는 경로는 없다.
+ *
+ * concluded는 마무리 턴의 replied 바로 뒤, open에서 적힌다. replying에서 바로 닫지
+ * 않는 이유: turns를 올리는 이벤트는 replied 하나뿐이라 마무리 턴도 replied로
+ * 한 턴을 센 다음에 닫아야 turns 불변식이 유지된다.
  */
 const TRANSITIONS: Record<SessionState, Partial<Record<SessionEventType, SessionState>>> = {
-  open: { answered: "replying", exhausted: "ended", expired: "expired" },
+  open: { answered: "replying", exhausted: "ended", expired: "expired", concluded: "ended" },
   replying: { replied: "open", failed: "open" },
   ended: {},
   expired: {},
@@ -133,7 +140,8 @@ export type SessionCommand =
   | { type: "reply"; at: string }
   | { type: "fail"; at: string }
   | { type: "exhaust"; at: string }
-  | { type: "expire"; at: string };
+  | { type: "expire"; at: string }
+  | { type: "conclude"; at: string };
 
 export type DecideResult =
   | { ok: true; events: SessionEvent[] }
@@ -146,6 +154,7 @@ const EVENT_OF: Record<SessionCommand["type"], SessionEventType> = {
   fail: "failed",
   exhaust: "exhausted",
   expire: "expired",
+  conclude: "concluded",
 };
 
 /**

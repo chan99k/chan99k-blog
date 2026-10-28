@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   clearSavedInterview,
+  isClosingReport,
   parseSavedInterview,
   readSavedRaw,
   readSavedTurns,
@@ -155,5 +156,106 @@ describe("savedInterview", () => {
     expect(readSavedTurns(throwing)).toBeNull();
     expect(() => saveTurns(null, 1)).not.toThrow();
     expect(readSavedTurns(null)).toBeNull();
+  });
+
+  it("닫힌 대화와 리포트를 저장하고 그대로 읽어 온다", () => {
+    const storage = createMapStorage();
+    const report = { summary: "요약", strengths: "강점", weaknesses: "약점", next: "다음" };
+    const saved = {
+      sessionId: "s1",
+      messages: [{ role: "user" as const, content: "hi" }],
+      ended: true as const,
+      report,
+    };
+    saveInterview(storage, saved);
+    const result = parseSavedInterview(readSavedRaw(storage));
+    expect(result).toStrictEqual(saved);
+  });
+
+  it("닫혔는데 리포트가 null 이면 report null 로 읽어 온다", () => {
+    const storage = createMapStorage();
+    const saved = { sessionId: "s1", messages: [], ended: true as const, report: null };
+    saveInterview(storage, saved);
+    const result = parseSavedInterview(readSavedRaw(storage));
+    expect(result).toStrictEqual(saved);
+  });
+
+  it("닫히지 않은 대화는 ended 와 report 를 쓰지 않는다", () => {
+    const storage = createMapStorage();
+    saveInterview(storage, { sessionId: "s1", messages: [] });
+    const raw = readSavedRaw(storage);
+    const parsed = JSON.parse(raw!);
+    expect("ended" in parsed).toBe(false);
+    expect("report" in parsed).toBe(false);
+  });
+
+  it.each([
+    ["ended 가 false", { sessionId: "s1", messages: [], ended: false }],
+    ["ended 가 \"yes\"", { sessionId: "s1", messages: [], ended: "yes" }],
+    ["ended true + report 키 없음", { sessionId: "s1", messages: [], ended: true }],
+    [
+      "ended true + report 가 문자열",
+      { sessionId: "s1", messages: [], ended: true, report: "oops" },
+    ],
+    [
+      "ended true + report 필드 누락(next 없음)",
+      {
+        sessionId: "s1",
+        messages: [],
+        ended: true,
+        report: { summary: "s", strengths: "a", weaknesses: "b" },
+      },
+    ],
+    [
+      "ended true + report 필드가 숫자",
+      {
+        sessionId: "s1",
+        messages: [],
+        ended: true,
+        report: { summary: "s", strengths: "a", weaknesses: "b", next: 1 },
+      },
+    ],
+  ])("닫힘 모양이 다르면 null: %s", (_label, value) => {
+    expect(parseSavedInterview(JSON.stringify(value))).toBeNull();
+  });
+
+  it("리포트의 여분 필드는 버린다", () => {
+    const result = parseSavedInterview(
+      JSON.stringify({
+        sessionId: "s1",
+        messages: [],
+        ended: true,
+        report: {
+          summary: "요약",
+          strengths: "강점",
+          weaknesses: "약점",
+          next: "다음",
+          extra: "drop me",
+        },
+      }),
+    );
+    expect(result).toStrictEqual({
+      sessionId: "s1",
+      messages: [],
+      ended: true,
+      report: { summary: "요약", strengths: "강점", weaknesses: "약점", next: "다음" },
+    });
+  });
+});
+
+describe("isClosingReport", () => {
+  it("네 필드가 모두 문자열이면 true", () => {
+    expect(
+      isClosingReport({ summary: "a", strengths: "b", weaknesses: "c", next: "d" }),
+    ).toBe(true);
+  });
+
+  it("null, 배열, 필드 누락, 문자열이 아닌 필드는 false", () => {
+    expect(isClosingReport(null)).toBe(false);
+    expect(isClosingReport(["a", "b", "c", "d"])).toBe(false);
+    expect(isClosingReport({ summary: "a", strengths: "b", weaknesses: "c" })).toBe(false);
+    expect(
+      isClosingReport({ summary: "a", strengths: "b", weaknesses: "c", next: 1 }),
+    ).toBe(false);
   });
 });

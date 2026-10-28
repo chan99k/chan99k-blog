@@ -195,3 +195,61 @@ describe("rateLimitMiddleware", () => {
     expect(res.headers.get("x-turns-remaining")).toBeNull();
   });
 });
+
+describe("turnsRemaining 전달", () => {
+  function appExposingTurnsRemaining(key: string) {
+    const app = new Hono<AppEnv>();
+    app.use("/turn", async (c, next) => {
+      c.set("container", containerFor(c.env));
+      c.set("key", key);
+      await next();
+    });
+    app.use("/turn", rateLimitMiddleware);
+    app.get("/turn", (c) => c.json({ turnsRemaining: c.get("turnsRemaining") }));
+    app.onError((e, c) =>
+      e instanceof AppError ? c.json({ error: e.code, message: e.message }, e.status as never) : c.json({ error: "X" }, 500),
+    );
+    return app;
+  }
+
+  beforeEach(async () => {
+    await env.KEYS.put(
+      "owner:me",
+      JSON.stringify({ role: "owner", key: "owner:me", tier: "sonnet" }),
+    );
+    await seedReviewer("invite:limited");
+    for (const prefix of ["turn:invite:limited:", "turn:owner:me:"]) {
+      const { keys } = await env.COUNTERS.list({ prefix });
+      await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
+    }
+  });
+
+  it("reviewer 첫 턴: 핸들러가 받은 turnsRemaining 이 totalLimit-1 이고 헤더와 같다", async () => {
+    const { totalLimit } = (await env.KEYS.get("invite:limited", "json")) as { totalLimit: number };
+    const res = await appExposingTurnsRemaining("invite:limited").request("/turn", {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { turnsRemaining: number };
+    expect(body.turnsRemaining).toBe(totalLimit - 1);
+    expect(res.headers.get("x-turns-remaining")).toBe(String(totalLimit - 1));
+  });
+
+  it("reviewer 마지막 허용 턴(totalLimit-1 회 선소비): 핸들러가 받은 turnsRemaining 이 0이다 (경계값)", async () => {
+    const { totalLimit } = (await env.KEYS.get("invite:limited", "json")) as { totalLimit: number };
+    const usage = containerFor(env).usage;
+    for (let i = 0; i < totalLimit - 1; i += 1) {
+      await usage.consume("invite:limited", new Date(FUTURE));
+    }
+    const res = await appExposingTurnsRemaining("invite:limited").request("/turn", {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { turnsRemaining: number };
+    expect(body.turnsRemaining).toBe(0);
+  });
+
+  it("owner: 핸들러가 받은 turnsRemaining 이 null 이고 헤더는 없다", async () => {
+    const res = await appExposingTurnsRemaining("owner:me").request("/turn", {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { turnsRemaining: number | null };
+    expect(body.turnsRemaining).toBeNull();
+    expect(res.headers.get("x-turns-remaining")).toBeNull();
+  });
+});

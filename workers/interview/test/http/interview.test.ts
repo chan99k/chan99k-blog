@@ -316,3 +316,124 @@ describe("interview routes", () => {
     expect(text).toContain('"type":"finish"');
   });
 });
+
+describe("클로징 리포트 - finish 프레임과 세션 종료", () => {
+  const CLOSING_FIXTURE =
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"수고하셨습니다. "}}\n\n' +
+    'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"<report><summary>요약</summary><strengths>강점</strengths><weaknesses>약점</weaknesses><next>다음</next></report>"}}\n\n' +
+    'data: {"type":"message_stop"}\n\n';
+
+  function mockClaudeClosingOnce() {
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(200, CLOSING_FIXTURE, { headers: { "content-type": "text/event-stream" } });
+  }
+
+  function findFinishFrame(sseText: string): { type: string; finishReason: string; ended: boolean; report: unknown } {
+    const line = sseText
+      .split("\n")
+      .find((l) => l.startsWith("data: ") && l.includes('"type":"finish"'));
+    return JSON.parse(line!.slice("data: ".length));
+  }
+
+  it("일반 답(꼬리 없음)의 finish 프레임은 ended:false, report:null 이다", async () => {
+    mockClaudeOnce();
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "저는 트랜잭션 전파를 이렇게 이해합니다" }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(findFinishFrame(text)).toEqual({
+      type: "finish",
+      finishReason: "stop",
+      ended: false,
+      report: null,
+    });
+  });
+
+  it("리포트 꼬리 붙은 답(owner): 텍스트 프레임에 꼬리가 없고 finish 프레임에 리포트가 실린다", async () => {
+    mockClaudeClosingOnce();
+    const id = await createSession();
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "마지막 답변입니다" }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    const textFrames = text
+      .split("\n")
+      .filter((l) => l.startsWith("data: ") && l.includes('"type":"text"'));
+    for (const line of textFrames) expect(line).not.toContain("<report");
+    expect(findFinishFrame(text)).toEqual({
+      type: "finish",
+      finishReason: "stop",
+      ended: true,
+      report: { summary: "요약", strengths: "강점", weaknesses: "약점", next: "다음" },
+    });
+  });
+
+  it("이미 닫힌 세션에 다시 답하면 409 SESSION_ENDED", async () => {
+    mockClaudeClosingOnce();
+    const id = await createSession();
+    await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "마지막 답변입니다" }),
+    });
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ content: "한 번 더요" }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json() as { error: string }).error).toBe("SESSION_ENDED");
+  });
+
+  it("리뷰어가 닫힌 세션에 답하면 409 이고 턴이 환불되며 잔여 헤더가 없다", async () => {
+    mockClaudeClosingOnce();
+    const id = await createSession(reviewerCookie);
+    await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: reviewerCookie },
+      body: JSON.stringify({ content: "마지막 답변입니다" }),
+    });
+    const usedByClosing = await containerFor(env).usage.read(REVIEWER);
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: reviewerCookie },
+      body: JSON.stringify({ content: "한 번 더요" }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json() as { error: string }).error).toBe("SESSION_ENDED");
+    expect(res.headers.get("x-turns-remaining")).toBeNull();
+    expect(await containerFor(env).usage.read(REVIEWER)).toEqual(usedByClosing);
+  });
+
+  it("리뷰어 마지막 턴(totalLimit-1 회 선소비) + 꼬리 없는 일반 답: finish ended:true, report:null", async () => {
+    const { totalLimit } = (await env.KEYS.get(REVIEWER, "json")) as { totalLimit: number };
+    const usage = containerFor(env).usage;
+    for (let i = 0; i < totalLimit - 1; i += 1) {
+      await usage.consume(REVIEWER, new Date(Date.now() + 86_400_000));
+    }
+    mockClaudeOnce();
+    const id = await createSession(reviewerCookie);
+    const res = await SELF.fetch(`https://example.com/api/interview/sessions/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: reviewerCookie },
+      body: JSON.stringify({ content: "마지막 리뷰어 답변" }),
+    });
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(findFinishFrame(text)).toEqual({
+      type: "finish",
+      finishReason: "stop",
+      ended: true,
+      report: null,
+    });
+  });
+});

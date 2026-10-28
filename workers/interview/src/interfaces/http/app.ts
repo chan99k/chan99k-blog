@@ -15,7 +15,7 @@ import type { Env } from "../../types";
  */
 export interface AppEnv {
   Bindings: Env;
-  Variables: { key: string; container: Container };
+  Variables: { key: string; container: Container; turnsRemaining: number | null };
 }
 
 export interface AppOptions {
