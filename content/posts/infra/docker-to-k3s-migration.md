@@ -1,10 +1,10 @@
 ---
-title: "docker-compose에서 k3s로: 프로덕션 환경 마이그레이션 실전 가이드"
-summary: "EC2 인스턴스에서 docker-compose로 운영하던 선물 펀딩 플랫폼 Giftify를 네이티브 k3s Kubernetes 환경으로 마이그레이션한 경험을 공유한다. 이 글은 단순한 설치 가이드가 아닌, 실제 운영 환경에서 겪은 문제들과 해결 과정을 다룬다."
+title: "Docker 컨테이너에서 k3s로: 프로덕션 환경 마이그레이션 실전 가이드"
+summary: "EC2 인스턴스에서 Docker 컨테이너로 운영하던 선물 펀딩 플랫폼 Giftify를 네이티브 k3s Kubernetes 환경으로 마이그레이션한 경험을 공유한다. 이 글은 단순한 설치 가이드가 아닌, 실제 운영 환경에서 겪은 문제들과 해결 과정을 다룬다."
 publishedAt: 2026-02-27
 category: infra
 tags: ["kubernetes", "k3s", "docker-compose", "devops", "infrastructure", "migration"]
-status: draft
+status: preview
 project: giftify
 source: "vault:01-Projects/blog/260227-BLOG-33-docker-to-k3s-migration.md"
 ---
