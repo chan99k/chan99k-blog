@@ -1,10 +1,10 @@
 ---
 title: "모듈러 모놀리스 vs MSA: 우리 팀이 하이브리드 전략을 선택한 이유"
-summary: "Giftify 프로젝트의 아키텍처를 결정하면서, 모놀리스와 마이크로서비스의 이분법을 넘어 \"물리적 계층 구조를 갖추고 내부적으로 패키지 격리와 이벤트 기반 통신을 지향하는 모듈러 모놀리스\"를 채택했다. 이 ADR(Architecture Decision Record)의 핵심 논의와 결정 과정을 정리한다."
+summary: "Giftify 프로젝트의 아키텍처를 결정하면서, 모놀리스와 마이크로서비스의 이분법을 넘어 \"물리적 계층 구조를 갖추고 내부적으로 패키지 격리와 이벤트 기반 통신을 지향하는 모듈러 모놀리스\"를 채택했다. 이 결정 기록의 핵심 논의와 결정 과정을 정리한다."
 publishedAt: 2026-02-27
 category: architecture
 tags: ["modular-monolith", "microservices", "architecture-decision", "msa", "spring-modulith"]
-status: draft
+status: preview
 project: giftify
 source: "vault:01-Projects/blog/260227-BLOG-22-modular-monolith-strategy-decision.md"
 ---
