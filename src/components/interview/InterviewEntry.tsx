@@ -54,9 +54,13 @@ export default function InterviewEntry() {
   const submit = useCallback(() => {
     const content = answer.trim();
     if (!content) return;
+    // 먼저 비워 중복 전송을 막고, 서버가 받기 전에 막혔으면(세션 만료, 인증 없음, 네트워크)
+    // 쓴 글을 돌려놓는다. 그사이 새로 친 글이 있으면 덮지 않는다.
     setAnswer("");
-    if (phase === "entry") void start(question?.id, content);
-    else void send(content);
+    const sent = phase === "entry" ? start(question?.id, content) : send(content);
+    void sent.then((accepted) => {
+      if (!accepted) setAnswer((current) => current || content);
+    });
   }, [answer, phase, question?.id, start, send]);
 
   const isChat = phase !== "entry";

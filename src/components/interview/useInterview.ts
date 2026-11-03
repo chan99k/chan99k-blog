@@ -43,10 +43,13 @@ export interface UseInterview {
   /** 안내 — 인증이 없어 막힌 정상 경로. 에러가 아니다. */
   notice: string | null;
   error: string | null;
-  /** 진입 화면에서 첫 답변을 보낸다. 성공하면 채팅으로 전환된다. */
-  start: (questionId: string | undefined, answer: string) => Promise<void>;
-  /** 채팅에서 이어지는 답변 */
-  send: (answer: string) => Promise<void>;
+  /**
+   * 진입 화면에서 첫 답변을 보낸다. 성공하면 채팅으로 전환된다.
+   * 서버가 답변을 받았으면 true, 받기 전에 막혔으면 false — 호출부가 입력을 되돌릴 근거다.
+   */
+  start: (questionId: string | undefined, answer: string) => Promise<boolean>;
+  /** 채팅에서 이어지는 답변. 반환값의 뜻은 start 와 같다. */
+  send: (answer: string) => Promise<boolean>;
   /** 남은 답변 횟수. null 이면 모름(owner, 또는 초대 검증과 답변 응답이 아직 없음)이라 숨긴다. */
   turnsRemaining: number | null;
   /** 초대 검증 응답의 남은 횟수를 저장하고 바로 화면에 반영한다. */
@@ -107,8 +110,9 @@ export function useInterview(): UseInterview {
     } catch (e) {
       setNotice(null);
       // 스트리밍 전에 막힌 경우(토큰 상한·예산·한도) 비어 있는 답변 말풍선을
-      // 남기면 화면이 고장 난 것처럼 보인다. 낙관적으로 넣은 것을 되돌린다.
-      setMessages((prev) => prev.slice(0, -1));
+      // 남기면 화면이 고장 난 것처럼 보인다. 낙관적으로 넣은 두 말풍선(내 답변, 빈 응답)을
+      // 되돌린다. 내 답변은 호출부가 입력창으로 돌려놓으므로 말풍선에 남기면 두 번 보인다.
+      setMessages((prev) => prev.slice(0, -2));
       throw e;
     }
     // 서버가 이번 답변의 턴을 차감했을 때만 실린다(workers rate-limit 미들웨어). 없으면
@@ -164,7 +168,7 @@ export function useInterview(): UseInterview {
 
   const start = useCallback(
     async (questionId: string | undefined, answer: string) => {
-      if (inFlight.current || !answer.trim()) return;
+      if (inFlight.current || !answer.trim()) return false;
       setTouched(true);
       inFlight.current = true;
       setNotice(null);
@@ -179,15 +183,17 @@ export function useInterview(): UseInterview {
         setMessages(session.messages);
         setPhase("chat");
         await stream(session.sessionId, answer);
+        return true;
       } catch (e) {
         inFlight.current = false;
         setStreaming(false);
         // 인증 부재는 실패가 아니라 안내다. 진입 화면에 머문다.
         if (isUnauthorized(e)) {
           setNotice(messageFor(e));
-          return;
+          return false;
         }
         setError(messageFor(e));
+        return false;
       }
     },
     [stream],
@@ -200,7 +206,7 @@ export function useInterview(): UseInterview {
       const current = conversation.current ?? (adopt ? restored : null);
       const id = current?.sessionId ?? null;
       // 닫힌 면접에는 더 보내지 않는다. 서버도 SESSION_ENDED(409)로 거절한다
-      if (!id || current?.ended || inFlight.current || !answer.trim()) return;
+      if (!id || current?.ended || inFlight.current || !answer.trim()) return false;
       inFlight.current = true;
       if (adopt) {
         conversation.current = restored;
@@ -212,6 +218,7 @@ export function useInterview(): UseInterview {
       setStreaming(true);
       try {
         await stream(id, answer);
+        return true;
       } catch (e) {
         inFlight.current = false;
         setStreaming(false);
@@ -226,7 +233,7 @@ export function useInterview(): UseInterview {
           setReport(null);
           setPhase("ended");
           setNotice(messageFor(e));
-          return;
+          return false;
         }
         if (
           e instanceof ApiError &&
@@ -239,9 +246,10 @@ export function useInterview(): UseInterview {
           setMessages([]);
           setPhase("entry");
           setNotice(messageFor(e));
-          return;
+          return false;
         }
         setError(messageFor(e));
+        return false;
       }
     },
     [stream, restored, touched],
