@@ -9,18 +9,12 @@
 
 ```
 content/
-├── posts/
-│   ├── spring/         -- Spring 생태계 (batch, jpa, security, modulith)
-│   ├── kotlin/         -- Kotlin 언어 (coroutine, dsl, sealed-class)
-│   ├── java/           -- JVM 기초 (concurrency, gc, jvm-internals)
-│   ├── infra/          -- Cloudflare, GCP, Docker, CI/CD, 모니터링
-│   ├── algorithm/      -- 자료구조, 알고리즘, 문제풀이
-│   └── retro/          -- 프로젝트 회고, 취준·부캠 경험 (Tone B)
+├── posts/{category}/   -- 카테고리 디렉터리. 현재 목록은 `ls content/posts`
 └── projects/
     └── *.mdx           -- 프로젝트 쇼케이스 (Giftify, WashFit, bitz 등)
 ```
 
-**파일명 규칙**: `kebab-case.mdx`
+**파일명 규칙**: `kebab-case.md` 또는 `kebab-case.mdx` (포스트). 프로젝트는 `.mdx`
 파일명이 곧 URL slug가 된다. 한번 발행하면 변경하지 않는다.
 
 ```
@@ -55,16 +49,8 @@ coverImage: /images/posts/xxx.png  # OG 이미지 등에 사용
 
 ### category 허용값
 
-velite.config.ts `CATEGORIES`가 SSOT — 변경 시 이 표와 `src/lib/content.ts`도 함께 갱신.
-
-| 값 | 대상 | 목표 비중 (PRD 5.1) |
-|----|------|--------------------|
-| `spring` | Spring 생태계 (batch, jpa, security, modulith) | 35% |
-| `kotlin` | Kotlin 언어 (coroutine, dsl, multiplatform) | 15% |
-| `java` | JVM 기초 (concurrency, gc, record) | 10% |
-| `infra` | Cloudflare, GCP, Docker, CI/CD, 모니터링 | 15% |
-| `algorithm` | 자료구조, PS | 10% |
-| `retro` | 프로젝트 회고, 취준·부캠 (Tone B) | 15% |
+`velite.config.ts`의 `CATEGORIES`가 SSOT다. 허용값을 이 문서에 베끼지 않는다.
+사본 4곳의 동기화는 `src/lib/categories-sync.test.ts`가 검사한다.
 
 category는 URL 계층에 영향을 주지 않는다 (파일 위치가 결정).
 필터/탐색 UI에서만 사용된다.
@@ -184,7 +170,7 @@ export { posts } from '.velite'
 ## 발행 워크플로우
 
 ```
-1. content/posts/{category}/{slug}.mdx 파일 생성
+1. content/posts/{category}/{slug}.md (또는 .mdx) 파일 생성
 2. frontmatter 작성 — status: draft 로 시작
 3. 본문 작성
 4. status: published 로 변경

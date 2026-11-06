@@ -11,7 +11,9 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "demo": "node scripts/dev-all.mjs"
+    "demo": "node scripts/dev-all.mjs",
+    "deploy": "node scripts/deploy.mjs",
+    "deploy:check": "node scripts/deploy.mjs --check"
   },
   "dependencies": {
     "@fontsource/pretendard": "^5.2.5",

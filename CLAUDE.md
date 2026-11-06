@@ -26,8 +26,8 @@ npx eslint .     # lint
 주의: `git push`는 배포가 아니다 (2026-08-17 전환, ADR-034). 라이브 반영은 명시적으로 친다:
 
 ```bash
-npm run build
-cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml
+npm run deploy
 ```
 
-배포는 워킹트리를 그대로 내보내므로 **배포 전 `git status`를 확인**한다. 상세는 `git.md`.
+배포는 워킹트리를 그대로 내보낸다. `npm run deploy`가 빌드 입력의 미커밋 변경을 거부하고,
+통과하면 build 와 wrangler deploy 를 잇는다. 상세는 `git.md`.

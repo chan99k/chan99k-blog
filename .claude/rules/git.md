@@ -20,13 +20,15 @@
 `blog.chan99k.dev`는 Pages를 떠나 Worker가 서빙한다(ADR-034). **커밋과 배포가 분리됐다.**
 
 ```bash
-npm run build
-cd workers/interview && npx wrangler deploy -c wrangler.deploy.toml
+npm run deploy         # 가드 -> npm run build -> wrangler deploy
+npm run deploy:check   # 가드만 (빌드, 배포 없음)
 ```
 
-- `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 위 두 줄을 명시적으로 친다
-- 반대로 배포는 커밋 없이도 된다 — 워킹트리 상태가 그대로 나가므로 **배포 전 `git status`를
-  확인**한다. 커밋하지 않은 실험이 라이브에 올라가는 사고가 이 구조의 새 실패 모드다
+- `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 `npm run deploy`를 명시적으로 친다
+- 반대로 배포는 커밋 없이도 된다 — 워킹트리 상태가 그대로 나가므로, 커밋하지 않은 실험이
+  라이브에 올라가는 사고가 이 구조의 새 실패 모드다. `npm run deploy`가 빌드 입력(`src/`,
+  `content/`, `public/`, `workers/`, 설정 파일)의 미커밋 변경을 거부한다. 거부되면 커밋하거나
+  되돌린다. 가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
 - 글의 발행 상태를 바꾼 배포(발행, draft로 내림, slug 변경)는 면접관 자료도 맞춘다:
   `cd workers/interview && node scripts/upload-corpus.mjs`. CORPUS KV는 deploy로 갱신되지
   않아, 빠뜨리면 draft 글이 면접관 자료에 남는다(C9K-264)

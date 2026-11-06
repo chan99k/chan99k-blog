@@ -7,7 +7,7 @@ export default defineConfig({
     environment: 'node',
     // workers/interview/local/**은 Node 전용 어댑터다 — workers 풀에는 node:child_process가
     // 없어 그쪽 vitest로는 돌 수 없다. 순수 렌더링·파싱 테스트라 여기가 맞는 자리다.
-    include: ['src/**/*.test.ts', 'workers/interview/local/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs', 'workers/interview/local/**/*.test.ts'],
   },
   resolve: {
     alias: {

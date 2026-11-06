@@ -13,8 +13,10 @@ paths:
 
 - frontmatter 스키마의 SSOT는 **`velite.config.ts`** — WRITING.md·이 문서와 어긋나면
   velite가 맞고, 문서를 고친다
-- 카테고리(6종): `spring` / `kotlin` / `java` / `infra` / `algorithm` / `retro`
-- 파일 위치: `content/posts/{category}/{slug}.mdx`, `content/projects/{slug}.mdx`
+- 카테고리 허용값은 `velite.config.ts`의 `CATEGORIES`가 정한다. 코드 사본 4곳의 동기화는
+  `src/lib/categories-sync.test.ts`가 검사한다
+- 파일 위치: `content/posts/{category}/{slug}.md` 또는 `.mdx` (`.md`는 순수 마크다운,
+  `.mdx`는 MDX), `content/projects/{slug}.mdx`
 - **slug(파일명)는 발행 후 불변** — URL이므로 변경 금지. 오타는 발행 전에만 수정
 
 ## draft 워크플로
