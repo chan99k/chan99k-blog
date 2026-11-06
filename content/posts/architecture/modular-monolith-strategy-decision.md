@@ -12,7 +12,7 @@ source: "vault:01-Projects/blog/260227-BLOG-22-modular-monolith-strategy-decisio
 
 ## 요약
 
-Giftify 프로젝트의 아키텍처를 결정하면서, 모놀리스와 마이크로서비스의 이분법을 넘어 "물리적 계층 구조를 갖추고 내부적으로 패키지 격리와 이벤트 기반 통신을 지향하는 모듈러 모놀리스"를 채택했다. 이 ADR(Architecture Decision Record)의 핵심 논의와 결정 과정을 정리한다.
+Giftify 프로젝트의 아키텍처를 결정하면서, 모놀리스와 마이크로서비스의 이분법을 넘어 "물리적 계층 구조를 갖추고 내부적으로 패키지 격리와 이벤트 기반 통신을 지향하는 모듈러 모놀리스"를 채택했다. 이 결정의 핵심 논의와 과정을 정리한다.
 
 ## 의사결정 배경
 
@@ -62,6 +62,13 @@ Giftify 프로젝트의 아키텍처를 결정하면서, 모놀리스와 마이�
 2. **명확한 경계**: Gradle 모듈 단위로 의존성 관리, 컴파일 타임에 위반 감지
 3. **이벤트 기반 소통**: Spring Modulith 아웃박스 패턴으로 at-least-once 보장
 4. **K8s 배포 단순**: 단일 Pod, 단일 이미지
+
+결정 시점(2026-02-27) 기준으로 코드에서 확인한 수치는 다음과 같다. 괄호는 2026-11-03 시점의 값이다.
+
+- Gradle 모듈 12개: bc 6개(shared 포함), support 5개, bootstrap 1개 (현재도 12개)
+- Gradle 의존 선언 중 `implementation` 110개, `api` 2개 (현재 122개, 2개)
+- Spring Modulith 이벤트 리스너(`@ApplicationModuleListener`) 44곳 (현재 51곳)
+- 이름이 `Port`로 끝나는 interface 12개 (현재 14개)
 
 ## 교훈
 
