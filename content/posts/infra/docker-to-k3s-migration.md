@@ -1,10 +1,10 @@
 ---
 title: "Docker 컨테이너에서 k3s로: 프로덕션 환경 마이그레이션 실전 가이드"
 summary: "EC2 인스턴스에서 Docker 컨테이너로 운영하던 선물 펀딩 플랫폼 Giftify를 네이티브 k3s Kubernetes 환경으로 마이그레이션한 경험을 공유한다. 이 글은 단순한 설치 가이드가 아닌, 실제 운영 환경에서 겪은 문제들과 해결 과정을 다룬다."
-publishedAt: 2026-02-27
+publishedAt: 2026-11-23
 category: infra
 tags: ["kubernetes", "k3s", "docker-compose", "devops", "infrastructure", "migration"]
-status: preview
+status: published
 project: giftify
 source: "vault:01-Projects/blog/260227-BLOG-33-docker-to-k3s-migration.md"
 ---
@@ -28,7 +28,7 @@ docker-compose는 빠른 프로토타이핑과 개발 환경에는 적합하지�
 
 전통적인 Kubernetes 대신 k3s를 선택한 이유:
 
-- **경량화**: 바이너리 크기 < 70MB, 메모리 사용량 최소화
+- **경량화**: 메모리 사용량 최소화
 - **단일 바이너리**: 설치가 간단하고 의존성 없음
 - **containerd 내장**: Docker 데몬 불필요, 오버헤드 감소
 - **systemd 통합**: EC2 재부팅 시 자동 시작
@@ -155,21 +155,25 @@ vi infra/k3s/base/secrets.yaml  # 환경 변수 입력
 ### 5. 배포 및 검증
 
 ```bash
-./infra/k3s/scripts/k3s-ec2-deploy.sh <IMAGE_TAG>
+./infra/k3s/scripts/k3s-ec2-deploy.sh <IMAGE_TAG>  # 이후 ArgoCD 로 대체되어 docs/archive 로 옮겨졌다
 
 # Pod 상태 확인
 kubectl get pods -n giftify
 
-# API 헬스체크
-kubectl exec -it deploy/redis -n giftify -- \
-  wget -qO- http://api-server:8080/actuator/health
+# 롤아웃 완료 대기
+kubectl rollout status deploy/api-server -n giftify
+
+# API 헬스체크 (로컬로 포트 포워딩)
+kubectl port-forward svc/api-server 8080:8080 -n giftify &
+curl -s localhost:8080/actuator/health
 ```
 
 **롤아웃 대기 시간:**
-- t3.large에서 api-server 기동: 1-3분
 - startupProbe: 최대 10분 대기 (60회 * 10초)
 
 ### 6. 데이터 복원
+
+**주의:** api-server 가 이미 떠 있으면 Flyway 가 빈 DB 에 스키마를 먼저 만들어 복원과 충돌한다(문제 3). 복원 전에 `kubectl scale deployment/api-server --replicas=0 -n giftify` 로 내려 두고, 복원이 끝난 뒤 올린다.
 
 ```bash
 # 백업 파일을 Pod로 복사
@@ -217,17 +221,17 @@ NAME                          READY   STATUS             RESTARTS
 api-server-xxxxx-xxxxx        0/1     CrashLoopBackOff   5
 ```
 
-**원인:** PostgreSQL이 아직 Ready 상태가 아닌데 api-server가 먼저 연결 시도
+**원인:** PostgreSQL 기동이 느려서 api-server 가 DB 에 연결하지 못하고 재시작을 반복
 
 **해결:**
 ```yaml
-# deployment.yaml
+# overlays 의 api-server 패치
 spec:
   containers:
     - name: api-server
       startupProbe:  # ← startup 단계에서 긴 대기 시간 허용
         httpGet:
-          path: /actuator/health/readiness
+          path: /actuator/health
           port: 8080
         initialDelaySeconds: 30
         periodSeconds: 10
@@ -274,7 +278,7 @@ Detected resolved migration not applied to database: V0.0.15
 ```
 
 **장점:**
-- 메모리 오버헤드 최소 (~180MB 절약)
+- 메모리 오버헤드 최소
 - systemd 자동 시작 (재부팅 시 수동 개입 불필요)
 - 포트 직접 바인딩 (Traefik → 호스트 80/443)
 
@@ -330,11 +334,12 @@ resources:
 **Dev:**
 ```yaml
 # infra/k3s/overlays/dev-k3s/kustomization.yaml
-bases:
+# 개념을 보이려 단순화한 예시다. 실제 파일은 patches 안에 패치를 inline 으로 쓴다
+resources:
   - ../../base
 
-patchesStrategicMerge:
-  - api-server-dev.yaml
+patches:
+  - path: api-server-dev.yaml
 
 configMapGenerator:
   - name: api-server-config
@@ -345,15 +350,15 @@ configMapGenerator:
 **Prod:**
 ```yaml
 # infra/k3s/overlays/prod/kustomization.yaml
-bases:
+resources:
   - ../../base
 
 replicas:
   - name: api-server
     count: 1
 
-patchesStrategicMerge:
-  - minio-disable.yaml  # replicas: 0
+patches:
+  - path: minio-disable.yaml  # replicas: 0
 ```
 
 **배포 명령:**
@@ -402,27 +407,12 @@ kubectl rollout restart deployment/cloudflared -n giftify
 
 ## 성능 및 리소스 사용
 
-### 메모리 사용량 (t3.large 8GB 기준)
-
-| 항목 | docker-compose | k3s |
-|------|----------------|-----|
-| 컨테이너 런타임 | Docker (~150MB) | containerd (~50MB) |
-| 오케스트레이션 | docker-compose (0MB) | k3s (~100MB) |
-| api-server | 512MB | 512MB (동일) |
-| PostgreSQL | 256MB | 256MB (동일) |
-| 기타 컨테이너 | ~500MB | ~500MB (동일) |
-| **총합** | **~1.4GB** | **~1.4GB** |
-
-**결론:** 메모리 사용량은 거의 동일하지만, k3s의 운영 편의성이 압도적으로 우수
-
 ### 배포 속도
 
 | 작업 | docker-compose | k3s |
 |------|----------------|-----|
-| 이미지 pull | 30-60초 | 30-60초 |
-| 컨테이너 재생성 | `down` 30초 + `up` 60초 = **90초** | `rollout` **무중단** |
-| 헬스체크 완료 | 20초 | 60초 (startup probe) |
-| **다운타임** | **90초** | **0초** |
+| 컨테이너 재생성 | `down` 후 `up` (그동안 중단) | `rollout` (무중단) |
+| 헬스체크 대기 | - | startup probe 최대 10분 (60회 * 10초) |
 
 ## 교훈 및 권장사항
 
@@ -471,7 +461,7 @@ docker-compose에서 k3s로의 전환은 단순한 기술 스택 변경이 아�
 초기 학습 비용은 있지만, 프로덕션 안정성과 운영 효율성 측면에서 투자 가치가 충분하다. 특히 k3s는 경량화되어 있어 소규모 프로젝트에서도 부담 없이 도입할 수 있다.
 
 **다음 단계:**
-- ArgoCD로 GitOps 파이프라인 구축
+- ArgoCD GitOps 파이프라인 (이후 도입했다)
 - Prometheus + Grafana 모니터링 대시보드 고도화
 - HPA(Horizontal Pod Autoscaler) 적용
 
