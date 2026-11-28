@@ -417,6 +417,7 @@ Correspondence: `status` is the field on `drill` in the Information View. `misse
 | Q6 | ~~KV Free-plan write limit~~ Resolved 2026-09-28 from developers.cloudflare.com/workers/platform/pricing: 1,000 keys written/day, 1,000 list requests/day, reset at 00:00 UTC, per account. One drill writes about 20 keys (drill, cursor, yesterday settle, 5 session saves, 4 stuck records, closing, budget accrual), well inside the limit. Also 1 write/second to the same key; no drill path writes one key twice within a second | done |
 | Q7 | Web Speech API on iOS Safari for Korean: does `webkitSpeechRecognition` exist and return interim results? | test on a real phone |
 | Q8 | ~~Can `scheduled()` call the existing container factory without a `Request`?~~ Resolved 2026-09-19: `containerFor(env)` takes only `Env` [사실, `interfaces/http/container.ts`]. No refactor. The only entry change is `src/index.ts`, which now exports `createApp(...)` as default and must become `{ fetch: app.fetch, scheduled }`. | done |
+| C6 | ~~Slack 알림 제목 소스: `post.raw`에 `# ` heading이 있어서 글 제목을 쓸 수 있는가?~~ Resolved 2026-09-28 (spec `2026-09-23-drill-routine-spec.md` 관련 자료, Challenge C6): `post.raw`는 `# ` heading으로 시작하지 않는다. 그래서 Slack 알림 텍스트는 글 제목이 아니라 slug를 쓴다 (`OpenDrill.ts` 주석 "제목 대신 slug를 쓴다. post.raw에는 # 제목이 없다(C6)"). 제목을 쓰려면 `scripts/upload-corpus.mjs`가 `posts-meta:{slug}`에 `{ title }`을 따로 써야 하는데, 예정돼 있지 않다 | done |
 
 ## 생략한 절
 

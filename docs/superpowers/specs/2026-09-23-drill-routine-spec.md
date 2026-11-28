@@ -3,7 +3,7 @@ scope: personal
 disclosure: internal
 created: 260923
 project: chan99k-blog
-status: draft
+status: implemented
 scale: full
 tags: [interview, drill, cloudflare-workers, spec]
 jira_issue: C9K-78

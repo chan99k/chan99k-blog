@@ -92,6 +92,16 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
       remaining:
         - 실측 미완: Claude 스트리밍 정상 경로 (초대 왕복 1회 필요)
         - 발행글 3건이 draft — 발행 시 코퍼스 재업로드 필요
+    - name: 오늘의 질문 (드릴 루틴, 면접 코치 하위 프로젝트 1)
+      status: deployed  # 2026-09-28 라이브, 2026-11-28 owner 실사용 확인
+      adr: [ADR-035 계층경계, ADR-036 접근모델, ADR-038 AI Gateway, ADR-041 턴 환불, ADR-042 egress, ADR-043 주체 접두사]
+      note: >
+        매일 Cron이 한 편을 골라 Slack으로 알리고(`#hermes` 채널), owner가 `/today`에서
+        음성 또는 타이핑으로 1문항 + 꼬리질문 2~3개에 답한다. 답은 AnswerTurn을 그대로
+        재사용하고 프롬프트만 글 한 편으로 좁힌다. 막힘 기록(StuckRecord)은 KV `DRILLS`에
+        TTL 없이 쌓이고, 월 단위 export 라우트가 하위 프로젝트 2(Kotlin 백엔드) 이관 경로다.
+        설계: docs/superpowers/specs/2026-09-19-drill-routine-design.md (v1.2)
+        스펙: docs/superpowers/specs/2026-09-23-drill-routine-spec.md (S1~S8)
     - name: 로컬 연습 런타임 (개인 구독 claude CLI)
       status: done  # 2026-08-17. owner 전용, API 종량과금 0
       adr: [ADR-039]

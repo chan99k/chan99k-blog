@@ -103,10 +103,81 @@ terms:
   Drill:
     ko: 오늘의 질문
     definition: 매일 한 번 글 한 편으로 질문 1개와 꼬리질문 2~3개를 주고받는 5~10분 복습 (면접 코치 하위 프로젝트 1)
+    fields:
+      - "schemaVersion: 1"
+      - "id: string  # UUIDv7. KV 키가 아니라 값 필드. 키는 자연키 (keyId, date) (설계 D4)"
+      - "keyId: string  # owner:{email} (설계 D3)"
+      - "date: string  # YYYY-MM-DD, Asia/Seoul. drillDate로만 계산"
+      - "postSlug: string  # CyclicDrillSelector가 고른 발행 글 slug"
+      - "status: DrillStatus  # pending | open | closed | missed | abandoned"
+      - "sessionId: string | null"
+      - "openedAt: string | null"
+      - "closedAt: string | null"
     note: >
       "드릴"은 코드 안의 이름이다(타입, KV DRILLS, /api/admin/drill, 스펙 문서).
       화면, Slack 알림, 페이지 주소(/today), 모델 지시문에는 "오늘의 질문"만 쓴다 (2026-09-23 결정).
-    code: workers/interview/src/domain/drill/
+    code: workers/interview/src/domain/drill/Drill.ts
+
+  DrillStatus:
+    ko: 드릴 상태
+    kind: enum
+    definition: Drill.status. 만료 감시자가 따로 없고, missed/abandoned는 다음 날 OpenDrill의 settle 단계가 어제 기록 위에 적는다 (설계 D7)
+    values:
+      - pending    # 알림은 보냈고 아직 화면을 안 엶
+      - open       # 화면을 열어 세션 시작
+      - closed     # 응답에 <done/>, 또는 5턴 도달로 종료
+      - missed     # 다음 날 OpenDrill이 settle: 전날 pending이었던 기록
+      - abandoned  # 다음 날 OpenDrill이 settle: 전날 open인데 세션이 사라진 기록
+    code: workers/interview/src/domain/drill/Drill.ts
+
+  StuckRecord:
+    ko: 막힘 기록
+    definition: 드릴 한 턴의 영구 기록. TTL 없이 영원히 남는다 (설계 P2). 하위 프로젝트 2 Kotlin 백엔드가 월 단위 export로 가져가는 유일한 데이터
+    fields:
+      - "schemaVersion: 1  # 모양을 바꾸면 올린다"
+      - "id: string  # UUIDv7"
+      - "keyId: string"
+      - "date: string"
+      - "postSlug: string"
+      - "turn: number  # 1부터, session.turnCount + 1로 서버가 계산. 꼬리의 turn 속성은 쓰지 않음"
+      - "question: string  # 직전 턴의 모델 질문 (꼬리 제거)"
+      - "answer: string  # 이번 턴의 내 답"
+      - "selfReport: SelfReport | null"
+      - "modelVerdict: ModelVerdict | null"
+      - "modelReason: string | null"
+      - "createdAt: string"
+    note: 꼬리가 없거나 형식이 깨졌으면 selfReport, modelVerdict, modelReason이 모두 null이고, 그래도 기록은 남는다
+    code: workers/interview/src/domain/drill/StuckRecord.ts
+
+  SelfReport:
+    ko: 자가 보고
+    kind: enum
+    definition: 답변자가 "모르겠다"를 답 안에서 선언했는지. 1차 신호이며 모델이 전사만 한다 (설계 P7)
+    values:
+      - stuck
+      - answered
+    note: 타입은 stuck | answered 둘뿐이다. 꼬리가 없는 경우는 enum 값이 아니라 필드 타입 SelfReport | null의 null로 표현한다
+    code: workers/interview/src/domain/drill/StuckRecord.ts
+
+  ModelVerdict:
+    ko: 모델 판정
+    kind: enum
+    definition: 모델이 매긴 그 턴의 판정. 2차 신호, selfReport와 어긋나도 둘 다 보존한다 (설계 P7)
+    values:
+      - sufficient
+      - insufficient
+      - wrong
+    note: 꼬리가 없는 경우는 필드 타입 ModelVerdict | null의 null로 표현한다
+    code: workers/interview/src/domain/drill/StuckRecord.ts
+
+  DrillCursor:
+    ko: 드릴 커서
+    definition: 순환 선택의 마지막 위치(lastSlug, keyId별 1개). OpenDrill만 전진시킨다
+    note: >
+      설계 문서(2026-09-19)는 선택기 구현 이름을 RoundRobinSelector로 썼으나, 실제 구현은
+      CyclicDrillSelector / cyclicDrillSelector다 (infrastructure/drill/CyclicDrillSelector.ts).
+      포트 이름 DrillSelector는 설계 문서와 같다.
+    code: workers/interview/src/domain/drill/DrillCursor.ts
 
 # ── Phase 2 예약 용어 (착수 시 구체화) ─────────────────────
 #   Interview(AI 모의면접), InterviewKey(체험 키, ADR-023),
