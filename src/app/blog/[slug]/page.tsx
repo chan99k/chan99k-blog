@@ -61,7 +61,7 @@ function getAdjacentPosts(slug: string, category: string) {
  */
 function PreviewNotice({ post }: { post: Post }) {
   return (
-    <main className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
+    <article className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
       <Link
         href="/blog"
         className="mb-8 inline-flex items-center gap-2 text-nav text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
@@ -97,7 +97,7 @@ function PreviewNotice({ post }: { post: Post }) {
           블로그로 돌아가기 →
         </Link>
       </div>
-    </main>
+    </article>
   )
 }
 
@@ -116,7 +116,7 @@ export default async function BlogPostPage({ params }: PageProps) {
   const { prev, next } = getAdjacentPosts(slug, post.category)
 
   return (
-    <main className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
+    <article className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
       <Link
         href="/blog"
         className="mb-8 inline-flex items-center gap-2 text-nav text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
@@ -245,6 +245,6 @@ export default async function BlogPostPage({ params }: PageProps) {
       )}
 
       <Giscus />
-    </main>
+    </article>
   )
 }

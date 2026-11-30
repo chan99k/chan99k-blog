@@ -78,7 +78,7 @@ export default async function ProjectPage({ params }: PageProps) {
   return (
     <div className="mx-auto w-full max-w-[var(--width-wide)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
       <div className={`flex gap-12 ${hasToc ? 'lg:flex-row' : ''} flex-col`}>
-        <main className="w-full max-w-[var(--width-content)]">
+        <article className="w-full max-w-[var(--width-content)]">
           <Link
             href="/projects"
             className="mb-8 inline-flex items-center gap-2 text-nav text-[var(--text-secondary)] transition-colors hover:text-[var(--accent)]"
@@ -267,7 +267,7 @@ export default async function ProjectPage({ params }: PageProps) {
               </div>
             </section>
           )}
-        </main>
+        </article>
 
         {hasToc && (
           <aside className="hidden w-[200px] flex-shrink-0 lg:block">
