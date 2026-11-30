@@ -1,6 +1,6 @@
 # 인터랙티브 포트폴리오 레퍼런스
 
-> 조사일 2026-11-30. 18곳 — 백엔드 성향 6, 터미널·OS형 4, 프론트엔드 8(완성도 기준).
+> 조사일 2026-11-30. 23곳 — 백엔드 성향 6, AI 챗 4, 터미널·OS형 5, 프론트엔드 8(완성도 기준).
 > 백엔드 전용 인터랙티브 포트폴리오는 표본 자체가 적어, 백엔드 6곳 중 3곳(API Doc, itslokeshx, Charles Chow)은 학생·개인 작업이다.
 > 캡처는 `shots/`에 있다 (1440×900 JPEG, 사이트당 2장: `-1` 첫 화면, `-2` 스크롤/조작 후. samwho만 홈과 글 한 편으로 4장).
 
@@ -22,6 +22,11 @@
 | [Charles Chow](https://yaochongchow.github.io/) | 백엔드 | 스크롤 연출 + 스킬 탐색기 | 바닐라 JS, GitHub Pages |
 | [API Doc Portfolio](https://portfolio-google-ia-dock-733503802301.europe-west1.run.app) | 백엔드 | API 문서 UI + 커맨드 입력 | React + Vite, Cloud Run |
 | [itslokeshx](https://itslokeshx.vercel.app/) | 백엔드풍 | 시스템 콘솔 연출 + 터미널 | Next.js App Router, Vercel |
+| [akrom.dev](https://akrom.dev/) | AI 챗 | 플로팅 챗 + 출처 칩 | Astro, Cloudflare |
+| [Yuka T.](https://portfolio-frontend-nmjgda3laq-uc.a.run.app/) | AI 챗 | 히어로에 놓인 챗 + 빠른 질문 | Vite, FastAPI + FAISS, Cloud Run |
+| [Ask Rich](https://www.myrobertson.com/ask-rich.html) | AI 챗 | 리크루터용 질문 프리셋 + 챗 | Cloudflare, 별도 챗 API |
+| [mjdashtaki.com](https://mjdashtaki.com/) | AI 챗 | 1인칭 "AI Twin" 패널 | Next.js App Router, Vercel |
+| [kuber.studio](https://kuber.studio/) | 터미널 | 단축 명령 터미널 | GitHub Pages |
 | [term.m4tt72.com](https://term.m4tt72.com/) | 터미널 | 명령어 입력이 전부 | Vite 빌드, Cloudflare |
 | [ujjwalvivek.com](https://ujjwalvivek.com/) | 시스템 | 커맨드 팔레트 + 자작 엔진 게임 | Zola + TypeScript, Rust/WASM |
 | [dustinbrett.com](https://dustinbrett.com/) | OS형 | 브라우저 안의 데스크톱 OS | Next.js, Cloudflare |
@@ -108,6 +113,56 @@
 - **주의**: 연출은 좋지만 "50+ 프로젝트" 식의 숫자 카드는 근거가 약해 보인다. 형식만 참고.
 - 다른 캡처: [About 노드 그래프](shots/itslokeshx-2.jpg)
 
+## AI 챗이 붙은 포트폴리오
+
+방문자가 포트폴리오 주인에 대해 질문하면 LLM이 답하는 유형. 캡처 때 질문을 던져 봤고, 실제 답변까지 받은 곳은 akrom과 Yuka T. 두 곳이다.
+
+### akrom.dev — Akramjon
+
+![akrom 챗 응답](shots/akrom-chat.jpg)
+
+- **무엇**: 우하단 플로팅 버튼을 누르면 "Ask about Akrom" 패널이 열린다. "What backend work have you done?"을 물으니
+  프로젝트별 백엔드 스택을 정리해 답했고, 답 아래에 근거가 된 프로젝트·경력 항목이 칩으로 붙었다.
+- **스택 (관측)**: Astro, Cloudflare. 챗은 같은 도메인의 `POST /api/chat`로 간다.
+  **(공개, [작성 글](https://dev.to/akromdev/i-built-an-ai-chatbot-that-knows-everything-about-me-4jeb))** 로컬 임베딩 + JSON 파일로 벡터 DB 없이 구성, 월 비용 0.
+- **배울 점**: 답변에 출처 칩을 붙여 "지어낸 답이 아니다"를 보여준다. 개인 사이트 분량이면 벡터 DB가 필요 없다는 판단.
+- 다른 캡처: [홈](shots/akrom-1.jpg)
+
+### Yuka T. — Portfolio Assistant
+
+![yukaty 챗](shots/yukaty-chat.jpg)
+
+- **무엇**: 챗이 플로팅 위젯이 아니라 히어로 한가운데에 있다. 답변 말투를 Professional / Plain으로 토글하고,
+  The Pitch / How I Work / My Background / Technical Details 빠른 질문 버튼을 둔다.
+- **스택 (관측)**: Vite 번들, Cloud Run. 화면에 "Powered by Gemini + RAG"라고 적혀 있다.
+  빠른 질문 버튼은 API 호출 없이 바로 답이 떴다 — 미리 써 둔 응답이다.
+  **(공개, [작성 글](https://dev.to/yukaty/a-portfolio-that-actually-gets-read-3j0n))** FastAPI + FAISS 백엔드, React 프런트.
+- **배울 점**: 미리 써 둔 빠른 응답이 LLM이 느리거나 실패할 때의 안전망이 된다. 첫 방문자가 무엇을 물을지 고민하지 않아도 된다.
+- **주의**: DEV 챌린지 출품작의 Cloud Run 임시 주소다. 언제든 내려갈 수 있다.
+- 다른 캡처: [스킬·경력 섹션](shots/yukaty-2.jpg)
+
+### Ask Rich — Rich Robertson
+
+![askrich 화면](shots/askrich-1.jpg)
+
+- **무엇**: "기술 평가용 리크루터 코파일럿"이라고 스스로 규정한 전용 페이지. 왼쪽에 채용 담당자가 물을 법한 질문 6개
+  (성과 수치, 팀 간 리더십, 아키텍처 깊이, 직무 적합성 등)를 두고, 답변에 출처 인용이 붙는다고 안내한다.
+  아래 Related Reading은 부하 상황의 장애, 재시도와 멱등성, 큐 설계 글로 이어진다.
+- **스택 (관측)**: Cloudflare. 챗 API는 별도 호스트(`api.myrobertson.com/api/chat`)다. 푸터에 `llms.txt`, `knowledge.json` 링크가 있다.
+- **캡처 한계**: API 호스트가 허용 목록 밖이라 답변은 받지 못했다("Failed to fetch"). 화면 구성만 찍혔다.
+- **배울 점**: 면접관용 AI와 가장 가까운 사례. 질문을 "채용 평가 관점"으로 미리 설계하고, 챗 옆에 깊이 있는 글을 붙여 검증 경로를 준다.
+- 다른 캡처: [하단 Related Reading](shots/askrich-2.jpg)
+
+### mjdashtaki.com — "AI Twin"
+
+![mjdashtaki 챗 패널](shots/mjdashtaki-chat.jpg)
+
+- **무엇**: 우하단 "Ask MJ's AI Twin" 버튼으로 패널을 연다. 1인칭으로 답하는 설정이고,
+  입력창 아래에 "답변은 내 글에서 가져오며 틀릴 수 있다"는 고지가 있다.
+- **스택 (관측)**: Next.js App Router, Vercel. **(공개, [작성 글](https://dev.to/mjd/how-i-built-an-ai-chat-that-speaks-as-me-1hn3))** Supabase 사용.
+- **캡처 한계**: 패널을 여는 데까지만 찍혔다. 질문 전송은 자동화가 입력창을 잡지 못해 실패했다.
+- 다른 캡처: [홈](shots/mjdashtaki-1.jpg)
+
 ## 터미널 · OS형
 
 ### term.m4tt72.com
@@ -119,6 +174,15 @@
 - **스택 (관측)**: Vite 빌드 번들, Cloudflare, Cascadia Code. 번들에 `svelte` 문자열이 있다. **(알려짐)** TypeScript 오픈소스.
 - **배울 점**: 명령어를 묶음으로 보여주는 `help` 출력. 터미널만 있으면 처음 온 사람이 막힌다는 한계도 같이 보인다.
 - 다른 캡처: [첫 화면](shots/m4tt72-term-1.jpg)
+
+### kuber.studio — Kuber Mehta
+
+![kuber 터미널](shots/kuber-1.jpg)
+
+- **무엇**: 화면 전체가 터미널. 명령마다 한 글자 단축키가 있다(`[who] or [w]`, `[projects] or [pj]`).
+  `kuberwastaken.github.io`에서 이 주소로 넘어온다.
+- **스택 (관측)**: GitHub Pages(커스텀 도메인).
+- **확인 못 한 것**: 검색 결과에는 AI 어시스턴트가 있다고 나오지만 명령 목록에는 보이지 않았고, 자동 입력도 먹지 않아 확인하지 못했다.
 
 ### ujjwalvivek.com
 
@@ -144,13 +208,13 @@
 
 ### henryheffernan.com
 
-![henryheffernan 3D 책상](shots/henryheffernan-2.jpg)
+![henryheffernan 모니터 속 OS](shots/henryheffernan-os.jpg)
 
 - **무엇**: 부팅 화면 → 3D 책상 → 모니터로 줌인하면 그 안에서 별도의 OS형 포트폴리오가 돈다.
 - **스택 (관측)**: Three.js/WebGL, Vercel. 모니터 속 화면은 `os.henryheffernan.com`을 따로 불러온다
-  (이번 캡처에서는 그 호스트가 막혀 책상 장면까지만 찍혔다).
+  — 3D 장면 안의 모니터에 실제 웹 페이지가 떠 있는 구조다.
 - **배울 점**: 3D 껍데기와 실제 콘텐츠 앱을 분리한 구조 — 콘텐츠는 일반 웹앱이라 유지보수가 쉽다.
-- 다른 캡처: [부팅 화면](shots/henryheffernan-1.jpg)
+- 다른 캡처: [부팅 화면](shots/henryheffernan-1.jpg), [줌인 전 책상](shots/henryheffernan-2.jpg)
 
 ## 프론트엔드 (완성도 기준)
 
@@ -224,27 +288,30 @@
 
 ## 묶어서 본 패턴
 
-백엔드 개발자가 쓸 수 있는 인터랙션은 네 갈래로 나뉜다.
+백엔드 개발자가 쓸 수 있는 인터랙션은 다섯 갈래로 나뉜다.
 
 1. **본문 속 시뮬레이션** (samwho, joshwcomeau) — 개념을 조작 가능한 그림으로 보여준다. 품이 가장 많이 들지만 역량 증명력이 가장 높다.
 2. **백엔드 형식을 UI 메타포로** (API Doc, itslokeshx, m4tt72) — API 문서, 상태 페이지, 터미널. 구현이 싸고 직군이 바로 읽힌다.
 3. **돌아가는 것 + 회고 글** (eieio, ujjwalvivek) — 실제 서비스와 스케일링·성능 글을 한 카드에 묶는다.
-4. **껍데기 연출** (daedalOS, henryheffernan, bruno-simon) — 인상은 강하지만 로딩과 접근성 비용이 크다.
+4. **AI 챗** (akrom, Yuka T., Ask Rich, mjdashtaki) — 방문자가 직접 묻게 한다. 잘 된 곳은 공통으로 질문 프리셋을 주고,
+   답변에 출처를 붙이고, LLM이 실패할 때의 대체 응답을 둔다.
+5. **껍데기 연출** (daedalOS, henryheffernan, bruno-simon) — 인상은 강하지만 로딩과 접근성 비용이 크다.
 
-스택은 Next.js가 18곳 중 8곳으로 가장 많다. 다만 samwho, brandur, ujjwalvivek은
+스택은 Next.js가 23곳 중 9곳으로 가장 많다. 다만 samwho, brandur, ujjwalvivek은
 프레임워크 런타임 없이 정적 페이지에 필요한 곳에만 JS를 싣는 쪽이다.
 
 ## 캡처하지 못한 곳
 
 - **Arek H "System Status: ONLINE"** ([소개 글](https://dev.to/arek_h/system-status-online-a-terminal-inspired-portfolio-for-backend-architect-35h6)) — 배포 주소가 404. DEV 챌린지 출품작이라 Cloud Run 배포를 내린 것으로 보인다. 스킬을 "시스템 리소스"로, 연락처를 터미널 창으로 만든 백엔드 아키텍트 포트폴리오였다.
 - **dineshd.dev** (OS형, [소개 글](https://dev.to/dineshgit17/i-over-engineered-my-portfolio-into-an-operating-system-no-regrets-e52)) — 접속 실패.
-- **kuberwastaken.github.io** (터미널 + AI 어시스턴트) — `kuber.studio`로 리다이렉트되는데 그 호스트를 허용하지 않아 접속하지 못했다.
+- **ringworks.io** ([소개 글](https://dev.to/markring/my-portfolios-ai-chatbot-hates-its-job-its-the-best-career-decision-ive-made-4jel)) — "일하기 싫어하는 챗봇"으로 소개된 포트폴리오였는데, 지금은 같은 주소에 임대 매물 사이트가 떠 있다.
+- **bradleymatera.dev** (임베드형 리크루터 어시스턴트 ProjectHub) — 지금은 웹 에이전시 사이트이고 첫 화면에서 챗을 찾지 못했다.
 
 ## 링크 수명
 
-2026-11-30 기준 표의 18곳은 모두 200으로 응답했다. 다만 **API Doc Portfolio**는 Arek H와 같은 DEV 챌린지 출품작이고
+2026-11-30 기준 표의 23곳은 모두 200으로 응답했다. 다만 **API Doc Portfolio**는 Arek H와 같은 DEV 챌린지 출품작이고
 같은 방식(Cloud Run 임시 주소)으로 배포돼 있어 언제든 내려갈 수 있다 — 이 사이트는 캡처를 원본으로 본다.
-**itslokeshx**도 같은 챌린지 출품작이다(Vercel 배포).
+**Yuka T.**도 같은 챌린지의 Cloud Run 임시 주소다. **itslokeshx**도 같은 챌린지 출품작이다(Vercel 배포).
 
 ## 재현
 
@@ -254,7 +321,7 @@ Playwright(Chromium 헤드리스)로 1440×900 뷰포트에서 로드 후 5~50�
 
 - **antfu** — Nuxt, Vue, pulls.review, Furifont 배지 아이콘이 비어 있다
 - **ujjwalvivek** — `-2`의 JOURNEY ENGINE / SUBSTRATE 카드 본문이 비어 있다 (`cdn.ujjwalvivek.com` 차단)
-- **henryheffernan** — 모니터 속 OS(`os.henryheffernan.com`)가 뜨지 않는다
+- **Ask Rich** — 챗 API 호스트가 막혀 답변이 오지 않았다
 
 캔버스 개수는 light DOM 기준이라 shadow DOM 안의 것은 세지 못했다.
 `leerob`과 `antfu`는 페이지가 짧아 `-1`과 `-2`가 거의 같은 화면이다.
