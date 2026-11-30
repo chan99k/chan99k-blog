@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import type { RouteInfo } from "@/lib/routeInfo";
 import { showsLeftSidebar } from "@/lib/routeInfo";
 import { CloseIcon, HomeIcon, MenuIcon, PostIcon, ProfileIcon, ProjectIcon, SearchIcon, TocIcon, TodayIcon } from "./icons";
+import MenuThemeRow from "./MenuThemeRow";
 import SidebarContent from "./SidebarContent";
 import { PostPageContent } from "./RightSidebar";
 
@@ -176,6 +177,10 @@ export default function MobileTopBar({ info }: { info: RouteInfo }) {
 
       <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="메뉴">
         <GlobalNavList onNavigate={() => setMenuOpen(false)} />
+        {/* 레일이 없는 폰(<md)에서만 — md 이상은 레일에 테마 토글이 있다 */}
+        <div className="md:hidden">
+          <MenuThemeRow />
+        </div>
         {hasLeftSidebar && (
           <div className="md:mt-0 mt-3 border-t border-[var(--border-subtle)] pt-3 md:border-t-0 md:pt-0">
             <SidebarContent variant={sidebarVariant} onNavigate={() => setMenuOpen(false)} />
