@@ -105,7 +105,7 @@
 
   --text-primary:    #F0EDE6;
   --text-secondary:  rgba(240, 237, 230, 0.6);
-  --text-muted:      rgba(240, 237, 230, 0.6);   /* 이전 0.55 는 bg-subtle 위에서 4.36 으로 미달 */
+  --text-muted:      rgba(240, 237, 230, 0.55);
 
   --accent:          #7B9FD4;
   --accent-label:    #7293C5;
