@@ -73,7 +73,6 @@ export default function PostListItem({ post }: PostListItemProps) {
               fontFamily: "var(--font-body)",
               fontSize: "var(--text-body)",
               color: "var(--text-muted)",
-              marginTop: "2px",
             }}
           >
             {post.summary}
@@ -130,15 +129,23 @@ export default function PostListItem({ post }: PostListItemProps) {
           padding: 12px 0;
         }
 
+        /* 날짜는 13자 고정폭 글꼴이라 약 97px 이다. 80px 로 고정하면 nowrap 인 글자가 칸을
+           넘쳐 제목에 붙는다. 폭을 글자에 맡기면 고정폭이라 행 사이 정렬도 유지된다. */
         .plt-date {
-          width: 80px;
+          width: auto;
+        }
+
+        .plt-summary {
+          margin-top: 2px;
         }
 
         /* Link 는 컴포넌트라 styled-jsx 스코프 클래스가 붙지 않는다 — :global 로 건다 */
         @media (hover: hover) {
           :global(.post-list-item:hover) {
             background: var(--bg-subtle);
-            box-shadow: inset 3px 0 0 var(--accent); /* 좌측 accent 보더. 레이아웃은 움직이지 않는다 */
+            /* 좌측 accent 바. 가로 padding 이 0 이라 안쪽(inset)에 그리면 글자를 덮는다 —
+               왼쪽 바깥(페이지 여백)에 그려 레이아웃도 글자도 건드리지 않는다 */
+            box-shadow: -3px 0 0 0 var(--accent);
           }
         }
 
@@ -156,7 +163,7 @@ export default function PostListItem({ post }: PostListItemProps) {
         @media (max-width: 767px) {
           :global(.post-list-item) {
             display: grid;
-            grid-template-columns: auto 1fr;
+            grid-template-columns: auto minmax(0, 1fr);
             grid-template-areas:
               "title title"
               "summary summary"
@@ -200,6 +207,8 @@ export default function PostListItem({ post }: PostListItemProps) {
           .plt-meta {
             grid-area: meta;
             margin-top: 4px;
+            min-width: 0;
+            flex-wrap: wrap; /* 초안 배지와 긴 카테고리가 겹쳐도 좁은 폭에서 줄바꿈한다 */
           }
         }
       `}</style>
