@@ -19,7 +19,7 @@ type BlogListClientProps = {
  *   view=project       프로젝트별로 묶어서
  *   view=tag           태그별로 묶어서(글이 2개 이상 달린 태그 우선)
  */
-function BlogListBody({ posts, projects }: BlogListClientProps) {
+export default function BlogListClient({ posts, projects }: BlogListClientProps) {
   const searchParams = useSearchParams();
   const view = searchParams.get("view") ?? "all";
 
@@ -136,19 +136,5 @@ function BlogListBody({ posts, projects }: BlogListClientProps) {
         </>
       )}
     </div>
-  );
-}
-
-/**
- * 목록 화면 자체에는 제목이 없어 스크린리더용 제목만 둔다 (보이는 탭 행이 제목 역할).
- * 항목 제목이 h3 이라 h1 바로 아래에 h2 를 끼워 단계를 건너뛰지 않게 한다.
- */
-export default function BlogListClient(props: BlogListClientProps) {
-  return (
-    <>
-      <h1 className="sr-only">블로그 글</h1>
-      <h2 className="sr-only">글 목록</h2>
-      <BlogListBody {...props} />
-    </>
   );
 }

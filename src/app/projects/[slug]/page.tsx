@@ -248,9 +248,9 @@ export default async function ProjectPage({ params }: PageProps) {
             )}
           </header>
 
-          <article className="prose">
+          <div className="prose">
             <MDXContent code={project.code} />
-          </article>
+          </div>
 
           {projectPosts.length > 0 && (
             <section className="mt-16 border-t border-[var(--border)] pt-8">

@@ -200,12 +200,12 @@ export default async function BlogPostPage({ params }: PageProps) {
         </div>
       )}
 
-      <article className="prose">
+      <div className="prose">
         <MDXContent code={post.code} />
-      </article>
+      </div>
 
       {(prev || next) && (
-        <nav className="mt-16 border-t border-[var(--border)] pt-8">
+        <nav aria-label="이전 글과 다음 글" className="mt-16 border-t border-[var(--border)] pt-8">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {prev && (
               <Link
