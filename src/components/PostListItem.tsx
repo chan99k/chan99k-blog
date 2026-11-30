@@ -10,7 +10,9 @@ type PostListItemProps = {
 /**
  * 컴팩트 리스트 아이템 — Hacker News/lobste.rs 스타일
  *
- * 단일 행: 날짜 | 제목 + 요약 | 카테고리 태그
+ * 데스크탑(md 이상) 단일 행: 날짜 | 제목 + 요약 | 읽기시간, 카테고리
+ * 폰(md 미만) 세로: 제목 / 요약 / 날짜, 읽기시간, 카테고리를 한 줄로 — 가로로 다 넣으면
+ * 날짜가 두 줄로 쪼개지고 제목 폭이 150px 안팎으로 줄었다.
  * 호버: 배경 + 좌측 accent 보더
  */
 export default function PostListItem({ post }: PostListItemProps) {
@@ -26,10 +28,6 @@ export default function PostListItem({ post }: PostListItemProps) {
         href={post.permalink}
         className="post-list-item"
         style={{
-          display: "flex",
-          alignItems: "baseline",
-          gap: "16px",
-          padding: "12px 0",
           borderBottom: "1px solid var(--border-subtle)",
           transition: "background 100ms ease",
         }}
@@ -44,7 +42,7 @@ export default function PostListItem({ post }: PostListItemProps) {
             letterSpacing: "var(--letter-spacing-label)",
             color: "var(--text-muted)",
             flexShrink: 0,
-            width: "80px",
+            whiteSpace: "nowrap",
           }}
         >
           {date}
@@ -52,6 +50,7 @@ export default function PostListItem({ post }: PostListItemProps) {
 
         {/* 제목 + 요약 (플렉스 성장) */}
         <div
+          className="plt-body"
           style={{
             flex: 1,
             minWidth: 0,
@@ -82,7 +81,7 @@ export default function PostListItem({ post }: PostListItemProps) {
         </div>
 
         {/* 메타 (오른쪽): 읽기시간 · 카테고리 · (프로젝트) · (초안) */}
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+        <div className="plt-meta" style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
           <span
             style={{
               fontFamily: "var(--font-code)",
@@ -124,10 +123,23 @@ export default function PostListItem({ post }: PostListItemProps) {
       </Link>
 
       <style jsx>{`
-        .post-list-item:hover {
-          background: var(--bg-subtle);
-          border-left: 3px solid var(--accent);
-          padding-left: 13px; /* 16px - 3px border */
+        :global(.post-list-item) {
+          display: flex;
+          align-items: baseline;
+          gap: 16px;
+          padding: 12px 0;
+        }
+
+        .plt-date {
+          width: 80px;
+        }
+
+        /* Link 는 컴포넌트라 styled-jsx 스코프 클래스가 붙지 않는다 — :global 로 건다 */
+        @media (hover: hover) {
+          :global(.post-list-item:hover) {
+            background: var(--bg-subtle);
+            box-shadow: inset 3px 0 0 var(--accent); /* 좌측 accent 보더. 레이아웃은 움직이지 않는다 */
+          }
         }
 
         /* 데스크탑 기본: 한 줄 말줄임 */
@@ -138,14 +150,29 @@ export default function PostListItem({ post }: PostListItemProps) {
           white-space: nowrap;
         }
 
-        /* 모바일: 제목 한 줄 말줄임으로는 긴 제목끼리 구분이 안 됐다(같은 접두사만
-           보임) — 2줄까지 허용하고, 요약도 자리가 남으면 1줄 보여준다. */
+        /* 폰: 제목, 요약, 메타 한 줄의 세로 구조. 제목 한 줄 말줄임으로는 긴 제목끼리
+           구분이 안 됐다(같은 접두사만 보임) — 제목 2줄, 요약 2줄까지 허용한다.
+           본문 래퍼는 display: contents 로 풀어 제목과 요약이 같은 그리드의 행이 되게 한다. */
         @media (max-width: 767px) {
-          .post-list-item {
-            align-items: flex-start;
+          :global(.post-list-item) {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            grid-template-areas:
+              "title title"
+              "summary summary"
+              "date meta";
+            column-gap: 12px;
+            row-gap: 4px;
+            align-items: center;
+            padding: 14px 0;
+          }
+
+          .plt-body {
+            display: contents;
           }
 
           .plt-title {
+            grid-area: title;
             white-space: normal;
             text-overflow: clip;
             display: -webkit-box;
@@ -155,11 +182,24 @@ export default function PostListItem({ post }: PostListItemProps) {
           }
 
           .plt-summary {
+            grid-area: summary;
+            margin-top: 0;
             white-space: normal;
             text-overflow: clip;
             display: -webkit-box;
-            -webkit-line-clamp: 1;
+            -webkit-line-clamp: 2;
             -webkit-box-orient: vertical;
+          }
+
+          .plt-date {
+            grid-area: date;
+            width: auto;
+            margin-top: 4px;
+          }
+
+          .plt-meta {
+            grid-area: meta;
+            margin-top: 4px;
           }
         }
       `}</style>
