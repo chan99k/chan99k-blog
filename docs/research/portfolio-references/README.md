@@ -1,0 +1,235 @@
+# 인터랙티브 포트폴리오 레퍼런스
+
+> 조사일 2026-11-30. 백엔드 성향 사이트 위주, 프론트엔드는 완성도 높은 것만 골랐다.
+> 캡처는 `shots/`에 있다 (1440×900 JPEG, 사이트당 2장: `-1` 첫 화면, `-2` 스크롤/조작 후).
+
+## 읽는 법
+
+기술 스택 칸의 표기:
+
+- **관측** — 캡처 시점에 응답 헤더·스크립트 경로·폰트·캔버스에서 직접 확인한 것
+- **공개** — 작성자가 글이나 저장소에 밝힌 것 (출처 링크)
+- **알려짐** — 널리 알려졌지만 이번 조사에서 직접 확인하지는 않은 것. 인용 전 재확인 필요
+
+## 한눈에
+
+| 사이트 | 분류 | 인터랙션 방식 | 핵심 스택 |
+|---|---|---|---|
+| [samwho.dev](https://samwho.dev/) | 백엔드 | 본문 속 시뮬레이션 | 정적 사이트 + 글별 JS 번들 |
+| [eieio.games](https://eieio.games/) | 백엔드 | 실시간 멀티플레이 실험 모음 | Next.js, Cloudflare |
+| [brandur.org](https://brandur.org/) | 백엔드 | (정적) 타이포·사진 중심 | S3 + CloudFront 정적 호스팅 |
+| [Charles Chow](https://yaochongchow.github.io/) | 백엔드 | 스크롤 연출 + 스킬 탐색기 | 바닐라 JS, GitHub Pages |
+| [API Doc Portfolio](https://portfolio-google-ia-dock-733503802301.europe-west1.run.app) | 백엔드 | API 문서 UI + 커맨드 입력 | React + Vite, Cloud Run |
+| [itslokeshx](https://itslokeshx.vercel.app/) | 백엔드풍 | 시스템 콘솔 연출 + 터미널 | Next.js App Router, Vercel |
+| [term.m4tt72.com](https://term.m4tt72.com/) | 터미널 | 명령어 입력이 전부 | Vite 빌드, Cloudflare |
+| [ujjwalvivek.com](https://ujjwalvivek.com/) | 시스템 | 커맨드 팔레트 + 자작 엔진 게임 | Zola + TypeScript, Rust/WASM |
+| [dustinbrett.com](https://dustinbrett.com/) | OS형 | 브라우저 안의 데스크톱 OS | Next.js, Cloudflare |
+| [henryheffernan.com](https://henryheffernan.com/) | OS형 3D | 3D 책상 → 모니터 속 OS | Three.js, Vercel |
+| [bruno-simon.com](https://bruno-simon.com/) | 프론트 3D | 자동차를 몰아 탐색 | Three.js + Vite |
+| [joshwcomeau.com](https://www.joshwcomeau.com/) | 프론트 | 인터랙티브 튜토리얼 | Next.js App Router |
+| [rauno.me](https://rauno.me/) | 프론트 | 가로 스크롤 캔버스 | Next.js |
+| [brittanychiang.com](https://brittanychiang.com/) | 프론트 | 스크롤 연동 내비 + 스포트라이트 | Next.js + Tailwind |
+| [antfu.me](https://antfu.me/) | 프론트 | 제너러티브 배경 | Vue + Vite, Netlify |
+| [maggieappleton.com](https://maggieappleton.com/) | 프론트 | 일러스트 에세이 정원 | Astro |
+| [leerob.com](https://leerob.com/) | 프론트 | (정적) 극단적 단순함 | Next.js App Router |
+| [brianlovin.com](https://brianlovin.com/) | 프론트 | 앱처럼 동작하는 개인 사이트 | Next.js App Router |
+
+## 백엔드 성향
+
+### samwho.dev — Sam Rose
+
+![samwho 홈](shots/samwho-1.jpg)
+![Load Balancing 글](shots/samwho-lb-2.jpg)
+
+- **무엇**: 로드 밸런싱, 블룸 필터, 해싱, 메모리 할당, Big O 같은 백엔드 주제를 글 속 시뮬레이션으로 설명한다.
+  글을 읽다가 슬라이더로 요청 속도를 올리면 서버가 요청을 떨구는 것이 바로 보인다.
+- **스택 (관측)**: nginx 직접 서빙. 글마다 독립된 JS 번들(`/js/build/load-balancing/index.js?h=…`)을 싣는다.
+  Next/Nuxt 같은 프레임워크 흔적이 없고, 로드 시점에 `<canvas>`가 하나도 없었다.
+- **배울 점**: 백엔드 개발자가 "보여줄 UI가 없다"는 문제를 가장 잘 푼 사례.
+  색으로 용어를 고정한다(요청=초록, 드롭=주황, 서버=검정) — 본문 단어와 그림의 색이 일치한다.
+- 다른 캡처: [홈 스크롤](shots/samwho-2.jpg), [글 상단](shots/samwho-lb-1.jpg)
+
+### eieio.games — Nolen Royalty
+
+![eieio 홈](shots/eieio-1.jpg)
+
+- **무엇**: One Million Checkboxes, Every UUID Dot Com, ssh로 하는 MMO 스네이크 같은 실험을 카드 그리드로 모았다.
+  카드마다 `site · blog · scaling · code` 링크가 붙는다.
+- **스택 (관측)**: Next.js(Pages Router), Cloudflare, Plausible 분석, 커스텀 웹폰트.
+- **배울 점**: 프로젝트 하나에 "돌아가는 것 / 만든 이야기 / 스케일링 회고 / 코드"를 한 줄로 묶는 카드 구조.
+  스케일링 글이 백엔드 역량의 증거가 된다.
+- 다른 캡처: [그리드 스크롤](shots/eieio-2.jpg)
+
+### brandur.org — Brandur Leach
+
+![brandur 홈](shots/brandur-1.jpg)
+
+- **무엇**: Postgres·API 설계 글로 알려진 백엔드 엔지니어의 사이트. 인터랙션은 거의 없고 타이포그래피와 사진이 전부다.
+  글을 articles / atoms / fragments / sequences로 길이·성격별로 나눈다.
+- **스택 (관측)**: S3 + CloudFront 정적 호스팅, Tailwind 흔적. **(알려짐)** 직접 만든 Go 정적 생성기.
+- **배울 점**: 인터랙션 없이도 완성도가 나오는 기준선. 콘텐츠 유형을 길이별로 나누는 분류 체계.
+- 다른 캡처: [글 목록](shots/brandur-2.jpg)
+
+### Charles Chow — Backend and Real-Time Systems Engineer
+
+![yaochongchow 홈](shots/yaochongchow-1.jpg)
+
+- **무엇**: 히어로에서 실제 텔레메트리 로그 화면을 기기 목업 안에 보여주고, "I build: Telemetry"가 바뀐다.
+  아래에 Software / ML / Robotics 탭으로 나뉜 스킬 탐색기가 있다.
+- **스택 (관측)**: GitHub Pages, 프레임워크 없이 `script.js` + `apple.js`, Google Fonts
+  (Playfair Display, Plus Jakarta Sans, IBM Plex Mono).
+- **배울 점**: 백엔드 결과물을 "터미널 로그가 흐르는 화면"으로 시각화. 우측 고정 섹션 내비.
+- 다른 캡처: [스킬 탐색기](shots/yaochongchow-2.jpg)
+
+### API Doc Portfolio — Luis Mendez Villanueva
+
+![geraq 프로필](shots/geraq-apidoc-1.jpg)
+
+- **무엇**: 포트폴리오 전체가 API 문서다. 사이드바가 엔드포인트 목록이고, 프로필은 `GET /profile`,
+  스킬은 `GET /skills`의 응답 JSON처럼 그려진다. 상단에 커맨드 입력창이 있다.
+- **스택 (관측)**: React + Vite, Google Cloud Run, devicon 아이콘 폰트.
+  **(공개)** [작성 글](https://dev.to/geraq/api-doc-portfolio-3lk2), [저장소](https://github.com/iGeraQ/portfolio-api-doc).
+- **배울 점**: 백엔드 개발자에게 익숙한 문서 형식을 그대로 UI 메타포로 쓴다. 구현 비용이 낮다.
+- 다른 캡처: [/skills 응답](shots/geraq-apidoc-2.jpg)
+
+### itslokeshx — "Portfolio Like a System"
+
+![itslokeshx 홈](shots/itslokeshx-1.jpg)
+
+- **무엇**: `CONNECTED`, `SYSTEM ONLINE` 상태 표시와 부팅 로그가 찍히는 터미널 창, 스킬을 노드 그래프로 그린 About.
+- **스택 (관측)**: Next.js App Router(Turbopack), Vercel, 캔버스 2개, Space Grotesk / Fira Code / Inter.
+  `generator` 메타가 `v0.app`이다. **(공개)** [작성 글](https://dev.to/itslokeshx/i-built-a-portfolio-like-a-system-not-a-resume-1kh9), [저장소](https://github.com/itslokeshx/portfolio).
+- **주의**: 연출은 좋지만 "50+ 프로젝트" 식의 숫자 카드는 근거가 약해 보인다. 형식만 참고.
+- 다른 캡처: [About 노드 그래프](shots/itslokeshx-2.jpg)
+
+## 터미널 · OS형
+
+### term.m4tt72.com
+
+![m4tt72 터미널](shots/m4tt72-term-2.jpg)
+
+- **무엇**: 화면 전체가 터미널. `help`를 치면 Productivity / Math / Network / Contact / Fun 묶음으로 명령어가 나온다.
+  `theme`으로 테마를 바꾸고 `curl`, `weather` 같은 실제 동작하는 명령도 있다.
+- **스택 (관측)**: Vite 빌드 번들, Cloudflare, Cascadia Code. **(알려짐)** Svelte + TypeScript 오픈소스.
+- **배울 점**: 명령어를 묶음으로 보여주는 `help` 출력. 터미널만 있으면 처음 온 사람이 막힌다는 한계도 같이 보인다.
+- 다른 캡처: [첫 화면](shots/m4tt72-term-1.jpg)
+
+### ujjwalvivek.com
+
+![ujjwalvivek 홈](shots/ujjwalvivek-1.jpg)
+
+- **무엇**: 히어로가 자작 엔진으로 도는 파티클 게임이고, `Ctrl+K` 커맨드 팔레트로 이동한다.
+  글 제목이 로그 형식이다 ("Portfolio v4: 17 MB down to 1.6 MB").
+- **스택 (공개, 사이트 본문)**: React에서 Zola + 순수 TypeScript로 다시 썼고, 헤더 게임과 배경은
+  Rust/WASM 자작 엔진 두 개로 돈다고 밝힌다. **(관측)** WebGL 캔버스, Cloudflare,
+  JetBrains Mono / Monaspace. [저장소](https://github.com/ujjwalvivek/portfolio).
+- **배울 점**: 포트폴리오 자체의 성능 개선을 수치와 함께 글로 남긴 것이 그대로 역량 증거가 된다.
+- 다른 캡처: [로그 목록](shots/ujjwalvivek-2.jpg)
+
+### dustinbrett.com — daedalOS
+
+![daedalOS 창 열림](shots/dustinbrett-2.jpg)
+
+- **무엇**: 브라우저에서 도는 데스크톱 OS. 파일 탐색기, 작업 표시줄, 창 관리가 있고 블로그 글이 파일로 들어 있다. Doom도 돈다.
+- **스택 (관측)**: Next.js(Pages Router), Cloudflare, 캔버스 2개(배경 은하 애니메이션).
+  **(알려짐)** 오픈소스 `DustinBrett/daedalOS`.
+- **배울 점**: 규모로 압도하는 유형. 따라 하기보다 "콘텐츠를 파일 시스템으로 본다"는 발상만 가져올 만하다.
+- 다른 캡처: [바탕화면](shots/dustinbrett-1.jpg)
+
+### henryheffernan.com
+
+![henryheffernan 3D 책상](shots/henryheffernan-2.jpg)
+
+- **무엇**: 부팅 화면 → 3D 책상 → 모니터로 줌인하면 그 안에서 별도의 OS형 포트폴리오가 돈다.
+- **스택 (관측)**: Three.js/WebGL, Vercel. 모니터 속 화면은 `os.henryheffernan.com`을 따로 불러온다
+  (이번 캡처에서는 그 호스트가 막혀 책상 장면까지만 찍혔다).
+- **배울 점**: 3D 껍데기와 실제 콘텐츠 앱을 분리한 구조 — 콘텐츠는 일반 웹앱이라 유지보수가 쉽다.
+- 다른 캡처: [부팅 화면](shots/henryheffernan-1.jpg)
+
+## 프론트엔드 (완성도 기준)
+
+### bruno-simon.com
+
+![bruno-simon 3D](shots/brunosimon-2.jpg)
+
+- **무엇**: 자동차를 몰고 3D 세계를 돌아다니며 프로젝트를 본다. 3D 포트폴리오의 대표 사례.
+- **스택 (관측)**: Three.js + Vite, nginx, Amatic SC / Nunito / Pally.
+- **주의**: 헤드리스 환경에서 로딩에 50초 가까이 걸렸다. 저사양 기기 대응이 필수인 유형.
+- 다른 캡처: [로딩 화면](shots/brunosimon-1.jpg)
+
+### joshwcomeau.com
+
+![joshwcomeau 홈](shots/joshwcomeau-1.jpg)
+
+- **무엇**: 글 안에 조작 가능한 데모를 넣는 인터랙티브 튜토리얼. 효과음 토글, 테마 전환, 손그림풍 일러스트.
+- **스택 (관측)**: Next.js App Router, Vercel, 캔버스 1개, Fathom 분석, Wotfard / Cartograph CF.
+- **배울 점**: samwho.dev와 같은 "본문 속 데모" 방식의 프론트엔드 버전. 마이크로 인터랙션의 밀도.
+- 다른 캡처: [글 목록](shots/joshwcomeau-2.jpg)
+
+### rauno.me
+
+![rauno 홈](shots/rauno-1.jpg)
+
+- **무엇**: 세로 스크롤이 가로 이동으로 바뀌는 캔버스. 상단 눈금자가 현재 위치를 보여준다.
+- **스택 (관측)**: Next.js(Pages Router), Vercel, JetBrains Mono.
+- 다른 캡처: [가로 이동 후](shots/rauno-2.jpg)
+
+### brittanychiang.com
+
+![brittanychiang 홈](shots/brittanychiang-1.jpg)
+
+- **무엇**: 좌측 고정 소개 + 우측 스크롤 본문의 2단 구성. 스크롤 위치에 따라 좌측 내비가 따라오고,
+  마우스를 따라 스포트라이트가 움직인다. 가장 많이 복제된 개발자 포트폴리오 레이아웃.
+- **스택 (관측)**: Next.js(Pages Router) + Tailwind, Vercel, Inter.
+- **배울 점**: 경력 항목마다 기술 태그 칩을 붙이는 방식. 인터랙션은 적지만 정보 구조가 명확하다.
+- 다른 캡처: [경력 스크롤](shots/brittanychiang-2.jpg)
+
+### antfu.me
+
+![antfu 홈](shots/antfu-1.jpg)
+
+- **무엇**: 텍스트 위주 홈에 가지가 자라나는 제너러티브 배경. 프로젝트를 배지로 나열한다.
+- **스택 (관측)**: Vue + Vite 번들, Netlify, 배경 캔버스 1개, DM Mono / Inter.
+- 다른 캡처: [하단](shots/antfu-2.jpg)
+
+### maggieappleton.com
+
+![maggieappleton 홈](shots/maggieappleton-1.jpg)
+
+- **무엇**: 에세이 / 노트 / 패턴으로 성숙도를 나눈 디지털 가든. 글마다 직접 그린 일러스트가 붙는다.
+- **스택 (관측)**: Astro, Vercel, Canela / Lato.
+- 다른 캡처: [가든 그리드](shots/maggieappleton-2.jpg)
+
+### leerob.com · brianlovin.com
+
+![leerob 홈](shots/leerob-1.jpg)
+![brianlovin 홈](shots/brianlovin-1.jpg)
+
+- **무엇**: 둘 다 인터랙션을 걷어낸 극단적 단순함. leerob은 소개 길이를 Default / Long으로 토글한다.
+  brianlovin은 HN 리더, AMA, Stack 같은 작은 앱을 사이트 안에 넣었다.
+- **스택 (관측)**: 둘 다 Next.js App Router(Turbopack), Vercel.
+- 다른 캡처: [leerob 스크롤](shots/leerob-2.jpg), [brianlovin 프로젝트 목록](shots/brianlovin-2.jpg)
+
+## 묶어서 본 패턴
+
+백엔드 개발자가 쓸 수 있는 인터랙션은 네 갈래로 나뉜다.
+
+1. **본문 속 시뮬레이션** (samwho, joshwcomeau) — 개념을 조작 가능한 그림으로 보여준다. 품이 가장 많이 들지만 역량 증명력이 가장 높다.
+2. **백엔드 형식을 UI 메타포로** (API Doc, itslokeshx, m4tt72) — API 문서, 상태 페이지, 터미널. 구현이 싸고 직군이 바로 읽힌다.
+3. **돌아가는 것 + 회고 글** (eieio, ujjwalvivek) — 실제 서비스와 스케일링·성능 글을 한 카드에 묶는다.
+4. **껍데기 연출** (daedalOS, henryheffernan, bruno-simon) — 인상은 강하지만 로딩과 접근성 비용이 크다.
+
+스택은 Next.js가 18곳 중 8곳으로 가장 많다. 다만 백엔드 쪽에서 완성도가 높은 samwho, brandur, ujjwalvivek은
+정적 생성기 + 필요한 곳에만 JS를 싣는 쪽이다.
+
+## 캡처하지 못한 곳
+
+- **Arek H "System Status: ONLINE"** ([소개 글](https://dev.to/arek_h/system-status-online-a-terminal-inspired-portfolio-for-backend-architect-35h6)) — 배포 주소가 404. 스킬을 "시스템 리소스"로, 연락처를 터미널 창으로 만든 백엔드 아키텍트 포트폴리오였다.
+- **dineshd.dev** (OS형, [소개 글](https://dev.to/dineshgit17/i-over-engineered-my-portfolio-into-an-operating-system-no-regrets-e52)) — 접속 실패.
+- **kuberwastaken.github.io** (터미널 + AI 어시스턴트) — `kuber.studio`로 리다이렉트되는데 그 호스트를 허용하지 않아 접속하지 못했다.
+
+## 재현
+
+Playwright(Chromium 헤드리스)로 1440×900 뷰포트에서 로드 후 5~50초 대기하고 찍었다.
+분석 스크립트(Google Analytics, Plausible, Fathom 등)와 일부 서브도메인은 네트워크 허용 목록 밖이라 차단된 상태였다 —
+화면에는 영향이 없지만, 외부 위젯이 있는 사이트는 실제와 조금 다를 수 있다.
