@@ -144,14 +144,14 @@ function BlogListContent() {
   );
 }
 
-/** 우측 사이드바 — 데스크탑/태블릿 전용, 접힘 상태 기억 */
+/** 우측 사이드바 — 넓은 데스크탑(>=1280px) 전용, 접힘 상태 기억. 그보다 좁으면 글 상세의 목차는 MobileTopBar 시트로 간다 */
 export default function RightSidebar({ info }: { info: RouteInfo }) {
   const { collapsed, toggle } = useCollapsed("shell-sidebar-right-collapsed");
 
   if (collapsed) {
     return (
       <div
-        className="hidden md:flex"
+        className="hidden xl:flex"
         style={{ flexDirection: "column", alignItems: "center", paddingTop: "12px" }}
       >
         <button
@@ -171,7 +171,7 @@ export default function RightSidebar({ info }: { info: RouteInfo }) {
 
   return (
     <aside
-      className="hidden md:block"
+      className="hidden xl:block"
       aria-label="글 정보"
       style={{
         width: "var(--width-sidebar-right)",

@@ -5,7 +5,7 @@ import SidebarContent from "./SidebarContent";
 import { useCollapsed } from "./useCollapsed";
 
 /**
- * 데스크탑/태블릿(>=768px) 좌측 컨텍스트 사이드바. 접힘 상태는
+ * 데스크탑(>=1024px) 좌측 컨텍스트 사이드바. 그보다 좁으면 본문이 640px 아래로 줄어 MobileTopBar의 메뉴 시트가 대신한다. 접힘 상태는
  * localStorage("shell-sidebar-left-collapsed")에 기억된다.
  */
 export default function Sidebar({ variant }: { variant: "blog" | "projects" }) {
@@ -14,7 +14,7 @@ export default function Sidebar({ variant }: { variant: "blog" | "projects" }) {
   if (collapsed) {
     return (
       <div
-        className="hidden md:flex"
+        className="hidden lg:flex"
         style={{ flexDirection: "column", alignItems: "center", paddingTop: "12px" }}
       >
         <button
@@ -31,7 +31,7 @@ export default function Sidebar({ variant }: { variant: "blog" | "projects" }) {
 
   return (
     <aside
-      className="hidden md:block"
+      className="hidden lg:block"
       aria-label="분류 탐색"
       style={{
         width: "var(--width-sidebar)",
