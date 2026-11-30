@@ -1,7 +1,8 @@
 # 인터랙티브 포트폴리오 레퍼런스
 
-> 조사일 2026-11-30. 백엔드 성향 사이트 위주, 프론트엔드는 완성도 높은 것만 골랐다.
-> 캡처는 `shots/`에 있다 (1440×900 JPEG, 사이트당 2장: `-1` 첫 화면, `-2` 스크롤/조작 후).
+> 조사일 2026-11-30. 18곳 — 백엔드 성향 6, 터미널·OS형 4, 프론트엔드 8(완성도 기준).
+> 백엔드 전용 인터랙티브 포트폴리오는 표본 자체가 적어, 백엔드 6곳 중 3곳(API Doc, itslokeshx, Charles Chow)은 학생·개인 작업이다.
+> 캡처는 `shots/`에 있다 (1440×900 JPEG, 사이트당 2장: `-1` 첫 화면, `-2` 스크롤/조작 후. samwho만 홈과 글 한 편으로 4장).
 
 ## 읽는 법
 
@@ -32,7 +33,7 @@
 | [antfu.me](https://antfu.me/) | 프론트 | 제너러티브 배경 | Vue + Vite, Netlify |
 | [maggieappleton.com](https://maggieappleton.com/) | 프론트 | 일러스트 에세이 정원 | Astro |
 | [leerob.com](https://leerob.com/) | 프론트 | (정적) 극단적 단순함 | Next.js App Router |
-| [brianlovin.com](https://brianlovin.com/) | 프론트 | 앱처럼 동작하는 개인 사이트 | Next.js App Router |
+| [brianlovin.com](https://brianlovin.com/) | 프론트 | (정적) 텍스트 목록 홈 + 내장 미니 앱 | Next.js App Router |
 
 ## 백엔드 성향
 
@@ -44,9 +45,10 @@
 - **무엇**: 로드 밸런싱, 블룸 필터, 해싱, 메모리 할당, Big O 같은 백엔드 주제를 글 속 시뮬레이션으로 설명한다.
   글을 읽다가 슬라이더로 요청 속도를 올리면 서버가 요청을 떨구는 것이 바로 보인다.
 - **스택 (관측)**: nginx 직접 서빙. 글마다 독립된 JS 번들(`/js/build/load-balancing/index.js?h=…`)을 싣는다.
-  Next/Nuxt 같은 프레임워크 흔적이 없고, 로드 시점에 `<canvas>`가 하나도 없었다.
+  Next/Nuxt 같은 프레임워크 흔적이 없다. 시뮬레이션은 커스텀 엘리먼트(웹 컴포넌트)의 shadow DOM 안 `<canvas>`에 그리고,
+  글 HTML에 `pixijs.com` 문자열이 있다 (PixiJS 사용으로 보인다).
 - **배울 점**: 백엔드 개발자가 "보여줄 UI가 없다"는 문제를 가장 잘 푼 사례.
-  색으로 용어를 고정한다(요청=초록, 드롭=주황, 서버=검정) — 본문 단어와 그림의 색이 일치한다.
+  색으로 용어를 고정한다(요청=초록, 드롭=주황, 서버=회색, 로드 밸런서=검정) — 본문 단어와 그림의 색이 일치한다.
 - 다른 캡처: [홈 스크롤](shots/samwho-2.jpg), [글 상단](shots/samwho-lb-1.jpg)
 
 ### eieio.games — Nolen Royalty
@@ -54,10 +56,10 @@
 ![eieio 홈](shots/eieio-1.jpg)
 
 - **무엇**: One Million Checkboxes, Every UUID Dot Com, ssh로 하는 MMO 스네이크 같은 실험을 카드 그리드로 모았다.
-  카드마다 `site · blog · scaling · code` 링크가 붙는다.
+  카드마다 `site`, `blog`, `code` 같은 링크가 붙는다 (조합은 카드마다 다르고, `scaling`은 One Million Checkboxes에만 있다).
 - **스택 (관측)**: Next.js(Pages Router), Cloudflare, Plausible 분석, 커스텀 웹폰트.
-- **배울 점**: 프로젝트 하나에 "돌아가는 것 / 만든 이야기 / 스케일링 회고 / 코드"를 한 줄로 묶는 카드 구조.
-  스케일링 글이 백엔드 역량의 증거가 된다.
+- **배울 점**: 프로젝트 하나에 "돌아가는 것 / 만든 이야기 / 코드"를 한 줄로 묶는 카드 구조.
+  One Million Checkboxes처럼 스케일링 회고가 붙으면 그 글이 백엔드 역량의 증거가 된다.
 - 다른 캡처: [그리드 스크롤](shots/eieio-2.jpg)
 
 ### brandur.org — Brandur Leach
@@ -65,7 +67,7 @@
 ![brandur 홈](shots/brandur-1.jpg)
 
 - **무엇**: Postgres·API 설계 글로 알려진 백엔드 엔지니어의 사이트. 인터랙션은 거의 없고 타이포그래피와 사진이 전부다.
-  글을 articles / atoms / fragments / sequences로 길이·성격별로 나눈다.
+  글을 articles / atoms / fragments로 길이·성격별로 나눈다.
 - **스택 (관측)**: S3 + CloudFront 정적 호스팅, Tailwind 흔적. **(알려짐)** 직접 만든 Go 정적 생성기.
 - **배울 점**: 인터랙션 없이도 완성도가 나오는 기준선. 콘텐츠 유형을 길이별로 나누는 분류 체계.
 - 다른 캡처: [글 목록](shots/brandur-2.jpg)
@@ -75,7 +77,7 @@
 ![yaochongchow 홈](shots/yaochongchow-1.jpg)
 
 - **무엇**: 히어로에서 실제 텔레메트리 로그 화면을 기기 목업 안에 보여주고, "I build: Telemetry"가 바뀐다.
-  아래에 Software / ML / Robotics 탭으로 나뉜 스킬 탐색기가 있다.
+  아래에 Software / Machine Learning / Robotics / Education 탭으로 나뉜 스킬 탐색기가 있다.
 - **스택 (관측)**: GitHub Pages, 프레임워크 없이 `script.js` + `apple.js`, Google Fonts
   (Playfair Display, Plus Jakarta Sans, IBM Plex Mono).
 - **배울 점**: 백엔드 결과물을 "터미널 로그가 흐르는 화면"으로 시각화. 우측 고정 섹션 내비.
@@ -108,9 +110,9 @@
 
 ![m4tt72 터미널](shots/m4tt72-term-2.jpg)
 
-- **무엇**: 화면 전체가 터미널. `help`를 치면 Productivity / Math / Network / Contact / Fun 묶음으로 명령어가 나온다.
-  `theme`으로 테마를 바꾸고 `curl`, `weather` 같은 실제 동작하는 명령도 있다.
-- **스택 (관측)**: Vite 빌드 번들, Cloudflare, Cascadia Code. **(알려짐)** Svelte + TypeScript 오픈소스.
+- **무엇**: 화면 전체가 터미널. `help`를 치면 Productivity / Math / Customization / Network / Contact / Fun 등의 묶음으로 명령어가 나온다
+  (캡처는 출력 뒷부분이라 앞쪽 묶음이 잘렸다). `theme`, `curl`, `weather` 같은 명령이 목록에 있다 — 동작은 확인하지 않았다.
+- **스택 (관측)**: Vite 빌드 번들, Cloudflare, Cascadia Code. 번들에 `svelte` 문자열이 있다. **(알려짐)** TypeScript 오픈소스.
 - **배울 점**: 명령어를 묶음으로 보여주는 `help` 출력. 터미널만 있으면 처음 온 사람이 막힌다는 한계도 같이 보인다.
 - 다른 캡처: [첫 화면](shots/m4tt72-term-1.jpg)
 
@@ -121,7 +123,7 @@
 - **무엇**: 히어로가 자작 엔진으로 도는 파티클 게임이고, `Ctrl+K` 커맨드 팔레트로 이동한다.
   글 제목이 로그 형식이다 ("Portfolio v4: 17 MB down to 1.6 MB").
 - **스택 (공개, 사이트 본문)**: React에서 Zola + 순수 TypeScript로 다시 썼고, 헤더 게임과 배경은
-  Rust/WASM 자작 엔진 두 개로 돈다고 밝힌다. **(관측)** WebGL 캔버스, Cloudflare,
+  Rust/WASM 자작 엔진 두 개로 돈다고 밝힌다. 태그에 `webgpu`가 있다. **(관측)** 캔버스 1개(헤드리스 Chromium은 WebGPU를 지원하지 않아 폴백 경로였을 수 있다), Cloudflare,
   JetBrains Mono / Monaspace. [저장소](https://github.com/ujjwalvivek/portfolio).
 - **배울 점**: 포트폴리오 자체의 성능 개선을 수치와 함께 글로 남긴 것이 그대로 역량 증거가 된다.
 - 다른 캡처: [로그 목록](shots/ujjwalvivek-2.jpg)
@@ -154,7 +156,9 @@
 
 - **무엇**: 자동차를 몰고 3D 세계를 돌아다니며 프로젝트를 본다. 3D 포트폴리오의 대표 사례.
 - **스택 (관측)**: Three.js + Vite, nginx, Amatic SC / Nunito / Pally.
-- **주의**: 헤드리스 환경에서 로딩에 50초 가까이 걸렸다. 저사양 기기 대응이 필수인 유형.
+  번들에 `WebGPURenderer`와 Rapier(물리 엔진) 문자열이 있다.
+- **주의**: GPU 없는 헤드리스 환경에서 로딩에 50초 가까이 걸렸다. 실기기 수치는 아니지만 무거운 유형인 것은 분명하다.
+  캡처는 월드가 다 드러나기 전의 인트로 상태다.
 - 다른 캡처: [로딩 화면](shots/brunosimon-1.jpg)
 
 ### joshwcomeau.com
@@ -171,15 +175,15 @@
 ![rauno 홈](shots/rauno-1.jpg)
 
 - **무엇**: 세로 스크롤이 가로 이동으로 바뀌는 캔버스. 상단 눈금자가 현재 위치를 보여준다.
-- **스택 (관측)**: Next.js(Pages Router), Vercel, JetBrains Mono.
+- **스택 (관측)**: Next.js(Pages Router), Vercel, 커스텀 산세리프 웹폰트 하나.
 - 다른 캡처: [가로 이동 후](shots/rauno-2.jpg)
 
 ### brittanychiang.com
 
 ![brittanychiang 홈](shots/brittanychiang-1.jpg)
 
-- **무엇**: 좌측 고정 소개 + 우측 스크롤 본문의 2단 구성. 스크롤 위치에 따라 좌측 내비가 따라오고,
-  마우스를 따라 스포트라이트가 움직인다. 가장 많이 복제된 개발자 포트폴리오 레이아웃.
+- **무엇**: 좌측 고정 소개 + 우측 스크롤 본문의 2단 구성. **(알려짐)** 스크롤 위치에 따라 좌측 내비 강조가 옮겨가고
+  마우스를 따라 스포트라이트가 움직인다 — 이번 헤드리스 캡처에서는 둘 다 재현되지 않았다(내비가 ABOUT에 머문다). 널리 복제된 레이아웃으로 알려져 있다.
 - **스택 (관측)**: Next.js(Pages Router) + Tailwind, Vercel, Inter.
 - **배울 점**: 경력 항목마다 기술 태그 칩을 붙이는 방식. 인터랙션은 적지만 정보 구조가 명확하다.
 - 다른 캡처: [경력 스크롤](shots/brittanychiang-2.jpg)
@@ -196,7 +200,7 @@
 
 ![maggieappleton 홈](shots/maggieappleton-1.jpg)
 
-- **무엇**: 에세이 / 노트 / 패턴으로 성숙도를 나눈 디지털 가든. 글마다 직접 그린 일러스트가 붙는다.
+- **무엇**: 에세이 / 노트 / 패턴 등 유형별로 나눈 디지털 가든. 글마다 직접 그린 일러스트가 붙는다.
 - **스택 (관측)**: Astro, Vercel, Canela / Lato.
 - 다른 캡처: [가든 그리드](shots/maggieappleton-2.jpg)
 
@@ -205,8 +209,8 @@
 ![leerob 홈](shots/leerob-1.jpg)
 ![brianlovin 홈](shots/brianlovin-1.jpg)
 
-- **무엇**: 둘 다 인터랙션을 걷어낸 극단적 단순함. leerob은 소개 길이를 Default / Long으로 토글한다.
-  brianlovin은 HN 리더, AMA, Stack 같은 작은 앱을 사이트 안에 넣었다.
+- **무엇**: 둘 다 홈은 인터랙션을 걷어낸 텍스트 목록이다 — 인터랙티브 사례가 아니라 비교용 기준선으로 넣었다.
+  leerob은 소개 길이를 Default / Long으로 토글한다. brianlovin은 프로젝트 목록에 HN 리더, AMA, Stack 같은 내장 앱 링크가 있다(앱 화면은 찍지 않았다).
 - **스택 (관측)**: 둘 다 Next.js App Router(Turbopack), Vercel.
 - 다른 캡처: [leerob 스크롤](shots/leerob-2.jpg), [brianlovin 프로젝트 목록](shots/brianlovin-2.jpg)
 
@@ -219,8 +223,8 @@
 3. **돌아가는 것 + 회고 글** (eieio, ujjwalvivek) — 실제 서비스와 스케일링·성능 글을 한 카드에 묶는다.
 4. **껍데기 연출** (daedalOS, henryheffernan, bruno-simon) — 인상은 강하지만 로딩과 접근성 비용이 크다.
 
-스택은 Next.js가 18곳 중 8곳으로 가장 많다. 다만 백엔드 쪽에서 완성도가 높은 samwho, brandur, ujjwalvivek은
-정적 생성기 + 필요한 곳에만 JS를 싣는 쪽이다.
+스택은 Next.js가 18곳 중 8곳으로 가장 많다. 다만 samwho, brandur, ujjwalvivek은
+프레임워크 런타임 없이 정적 페이지에 필요한 곳에만 JS를 싣는 쪽이다.
 
 ## 캡처하지 못한 곳
 
@@ -231,5 +235,12 @@
 ## 재현
 
 Playwright(Chromium 헤드리스)로 1440×900 뷰포트에서 로드 후 5~50초 대기하고 찍었다.
-분석 스크립트(Google Analytics, Plausible, Fathom 등)와 일부 서브도메인은 네트워크 허용 목록 밖이라 차단된 상태였다 —
-화면에는 영향이 없지만, 외부 위젯이 있는 사이트는 실제와 조금 다를 수 있다.
+분석 스크립트(Google Analytics, Plausible, Fathom 등)와 일부 외부 호스트는 네트워크 허용 목록 밖이라 차단된 상태였다.
+화면에 영향이 있었던 곳:
+
+- **antfu** — Nuxt, Vue, pulls.review, Furifont 배지 아이콘이 비어 있다
+- **ujjwalvivek** — `-2`의 JOURNEY ENGINE / SUBSTRATE 카드 본문이 비어 있다 (`cdn.ujjwalvivek.com` 차단)
+- **henryheffernan** — 모니터 속 OS(`os.henryheffernan.com`)가 뜨지 않는다
+
+캔버스 개수는 light DOM 기준이라 shadow DOM 안의 것은 세지 못했다.
+`leerob`과 `antfu`는 페이지가 짧아 `-1`과 `-2`가 거의 같은 화면이다.
