@@ -60,7 +60,11 @@
 - **스택 (관측)**: Next.js(Pages Router), Cloudflare, Plausible 분석, 커스텀 웹폰트.
 - **배울 점**: 프로젝트 하나에 "돌아가는 것 / 만든 이야기 / 코드"를 한 줄로 묶는 카드 구조.
   One Million Checkboxes처럼 스케일링 회고가 붙으면 그 글이 백엔드 역량의 증거가 된다.
-- 다른 캡처: [그리드 스크롤](shots/eieio-2.jpg)
+- 스케일링 회고 글 — 실제 서비스 영상과 손그림 아키텍처 다이어그램(nginx → Flask → Redis pubsub)으로 설명한다:
+
+![eieio 스케일링 글](shots/eieio-scaling-2.jpg)
+
+- 다른 캡처: [그리드 스크롤](shots/eieio-2.jpg), [스케일링 글 상단](shots/eieio-scaling-1.jpg)
 
 ### brandur.org — Brandur Leach
 
@@ -70,7 +74,7 @@
   글을 articles / atoms / fragments로 길이·성격별로 나눈다.
 - **스택 (관측)**: S3 + CloudFront 정적 호스팅, Tailwind 흔적. **(알려짐)** 직접 만든 Go 정적 생성기.
 - **배울 점**: 인터랙션 없이도 완성도가 나오는 기준선. 콘텐츠 유형을 길이별로 나누는 분류 체계.
-- 다른 캡처: [글 목록](shots/brandur-2.jpg)
+- 다른 캡처: [홈 하단](shots/brandur-2.jpg), [Articles 목록](shots/brandur-articles.jpg)
 
 ### Charles Chow — Backend and Real-Time Systems Engineer
 
@@ -168,6 +172,10 @@
 - **무엇**: 글 안에 조작 가능한 데모를 넣는 인터랙티브 튜토리얼. 효과음 토글, 테마 전환, 손그림풍 일러스트.
 - **스택 (관측)**: Next.js App Router, Vercel, 캔버스 1개, Fathom 분석, Wotfard / Cartograph CF.
 - **배울 점**: samwho.dev와 같은 "본문 속 데모" 방식의 프론트엔드 버전. 마이크로 인터랙션의 밀도.
+- 글 속 데모 — 슬라이더로 컨테이너 너비를 바꾸면 폼 레이아웃이 바뀌고, 바로 아래에 해당 CSS가 나온다:
+
+![joshwcomeau 글 속 데모](shots/joshwcomeau-demo.jpg)
+
 - 다른 캡처: [글 목록](shots/joshwcomeau-2.jpg)
 
 ### rauno.me
@@ -210,9 +218,9 @@
 ![brianlovin 홈](shots/brianlovin-1.jpg)
 
 - **무엇**: 둘 다 홈은 인터랙션을 걷어낸 텍스트 목록이다 — 인터랙티브 사례가 아니라 비교용 기준선으로 넣었다.
-  leerob은 소개 길이를 Default / Long으로 토글한다. brianlovin은 프로젝트 목록에 HN 리더, AMA, Stack 같은 내장 앱 링크가 있다(앱 화면은 찍지 않았다).
+  leerob은 소개 길이를 Default / Long으로 토글한다. brianlovin은 프로젝트 목록에 HN 리더, AMA, Stack 같은 내장 앱 링크가 있다.
 - **스택 (관측)**: 둘 다 Next.js App Router(Turbopack), Vercel.
-- 다른 캡처: [leerob 스크롤](shots/leerob-2.jpg), [brianlovin 프로젝트 목록](shots/brianlovin-2.jpg)
+- 다른 캡처: [leerob 스크롤](shots/leerob-2.jpg), [brianlovin 프로젝트 목록](shots/brianlovin-2.jpg), [brianlovin 내장 HN 리더](shots/brianlovin-hn.jpg)
 
 ## 묶어서 본 패턴
 
@@ -228,9 +236,15 @@
 
 ## 캡처하지 못한 곳
 
-- **Arek H "System Status: ONLINE"** ([소개 글](https://dev.to/arek_h/system-status-online-a-terminal-inspired-portfolio-for-backend-architect-35h6)) — 배포 주소가 404. 스킬을 "시스템 리소스"로, 연락처를 터미널 창으로 만든 백엔드 아키텍트 포트폴리오였다.
+- **Arek H "System Status: ONLINE"** ([소개 글](https://dev.to/arek_h/system-status-online-a-terminal-inspired-portfolio-for-backend-architect-35h6)) — 배포 주소가 404. DEV 챌린지 출품작이라 Cloud Run 배포를 내린 것으로 보인다. 스킬을 "시스템 리소스"로, 연락처를 터미널 창으로 만든 백엔드 아키텍트 포트폴리오였다.
 - **dineshd.dev** (OS형, [소개 글](https://dev.to/dineshgit17/i-over-engineered-my-portfolio-into-an-operating-system-no-regrets-e52)) — 접속 실패.
 - **kuberwastaken.github.io** (터미널 + AI 어시스턴트) — `kuber.studio`로 리다이렉트되는데 그 호스트를 허용하지 않아 접속하지 못했다.
+
+## 링크 수명
+
+2026-11-30 기준 표의 18곳은 모두 200으로 응답했다. 다만 **API Doc Portfolio**는 Arek H와 같은 DEV 챌린지 출품작이고
+같은 방식(Cloud Run 임시 주소)으로 배포돼 있어 언제든 내려갈 수 있다 — 이 사이트는 캡처를 원본으로 본다.
+**itslokeshx**도 같은 챌린지 출품작이다(Vercel 배포).
 
 ## 재현
 
