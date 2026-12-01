@@ -115,7 +115,7 @@
 
 ## AI 챗이 붙은 포트폴리오
 
-방문자가 포트폴리오 주인에 대해 질문하면 LLM이 답하는 유형. 캡처 때 질문을 던져 봤고, 실제 답변까지 받은 곳은 akrom과 Yuka T. 두 곳이다.
+방문자가 포트폴리오 주인에 대해 질문하면 LLM이 답하는 유형. 캡처 때 질문을 던져 봤고, 실제 답변까지 받은 곳은 akrom, Yuka T., Ask Rich 세 곳이다.
 
 ### akrom.dev — Akramjon
 
@@ -143,15 +143,17 @@
 
 ### Ask Rich — Rich Robertson
 
-![askrich 화면](shots/askrich-1.jpg)
+![askrich 답변](shots/askrich-answer.jpg)
 
 - **무엇**: "기술 평가용 리크루터 코파일럿"이라고 스스로 규정한 전용 페이지. 왼쪽에 채용 담당자가 물을 법한 질문 6개
   (성과 수치, 팀 간 리더십, 아키텍처 깊이, 직무 적합성 등)를 두고, 답변에 출처 인용이 붙는다고 안내한다.
   아래 Related Reading은 부하 상황의 장애, 재시도와 멱등성, 큐 설계 글로 이어진다.
 - **스택 (관측)**: Cloudflare. 챗 API는 별도 호스트(`api.myrobertson.com/api/chat`)다. 푸터에 `llms.txt`, `knowledge.json` 링크가 있다.
-- **캡처 한계**: API 호스트가 허용 목록 밖이라 답변은 받지 못했다("Failed to fetch"). 화면 구성만 찍혔다.
-- **배울 점**: 면접관용 AI와 가장 가까운 사례. 질문을 "채용 평가 관점"으로 미리 설계하고, 챗 옆에 깊이 있는 글을 붙여 검증 경로를 준다.
-- 다른 캡처: [하단 Related Reading](shots/askrich-2.jpg)
+- **답변 (관측)**: 프리셋 질문 "Oracle CNS 마이그레이션의 측정 가능한 성과는?"에 세 줄 요약으로 답했다
+  ($2M 규모 계약 일정 지원, 확장성 개선, 운영 준비도 개선). 답 아래에 접을 수 있는 `Citations (4)`와
+  `Was this helpful? Yes / No` 피드백 버튼이 붙는다.
+- **배울 점**: 면접관용 AI와 가장 가까운 사례. 질문을 "채용 평가 관점"으로 미리 설계하고, 챗 옆에 깊이 있는 글을 붙여 검증 경로를 준다. 답변마다 인용 수와 피드백 버튼을 붙인 것도 그대로 가져올 만하다.
+- 다른 캡처: [첫 화면](shots/askrich-1.jpg), [하단 Related Reading](shots/askrich-2.jpg)
 
 ### mjdashtaki.com — "AI Twin"
 
@@ -321,7 +323,6 @@ Playwright(Chromium 헤드리스)로 1440×900 뷰포트에서 로드 후 5~50�
 
 - **antfu** — Nuxt, Vue, pulls.review, Furifont 배지 아이콘이 비어 있다
 - **ujjwalvivek** — `-2`의 JOURNEY ENGINE / SUBSTRATE 카드 본문이 비어 있다 (`cdn.ujjwalvivek.com` 차단)
-- **Ask Rich** — 챗 API 호스트가 막혀 답변이 오지 않았다
 
 캔버스 개수는 light DOM 기준이라 shadow DOM 안의 것은 세지 못했다.
 `leerob`과 `antfu`는 페이지가 짧아 `-1`과 `-2`가 거의 같은 화면이다.
