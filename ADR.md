@@ -1994,6 +1994,7 @@ ADR-023은 "키 기반 게이팅"을 정했다 — 방문자는 키 없이는 �
 
 **상태**: 확정 (2026-08-15) — ADR-031·ADR-032 부분 개정 / **ADR-038로 부분 개정**
 (모델 호출은 Worker 단독이 아니라 Cloudflare AI Gateway를 반드시 경유한다)
+**ADR-044로 부분 개정** (2026-12-01): 쓰기 경로(`/api/admin/*`)는 Worker 한 곳에서 닫히지 않고 K3s로 한 번 더 건넨다. 읽기 경로의 단일 오리진은 유지한다
 
 **맥락**
 
@@ -2631,6 +2632,7 @@ owner의 로컬 연습은 API 지출이 0이다. 전역 월 예산은 API 지출
 > "인프라 미프로비저닝" 전제(BRD C4 / TRD AC4) 정정은 후속 작업으로 남는다.
 
 **상태**: 확정 (2026-08-15) — **2026-08-20 부분 개정** (`post/` 브랜치 제한 철회)
+**2026-12-01 부분 개정 (ADR-044)**: Keystatic 선택을 폐기하고 자체 `/write`를 확장한다. 폰은 목록과 토글만 제공한다. 3표면 분리와 캡처(젠노트)는 유효하다
 
 **맥락**
 
@@ -3022,3 +3024,63 @@ D        구조가 안 맞다. 미루면 비용이 붙는다
   돈이 새는 방향이 아니라 서비스가 일찍 멈추는 방향이라 급하지 않다.
 - **애드센스는 붙이지 않는다.** 금액이 두 자릿수 배수 모자라고, HR 뷰의 중립성이라는
   설계 의도와 어긋난다. 이건 보류가 아니라 기각이다.
+
+---
+
+## ADR-044. 브라우저와 폰에서 쓰고 발행하는 구조: git 정본, 토글 한 번이 빌드와 배포를 부른다
+
+**상태**: 확정 (2026-12-01). 구현은 미착수. ADR-034(같은 오리진 전제)와 ADR-040(Keystatic 선택)을 부분 개정한다
+
+**맥락**
+
+글을 쓰고 발행하는 길은 Mac의 로컬 `/write`와 `npm run deploy`뿐이다. 폰에서는 쓸 수도 발행할 수도 없다. C9K-366이 이 문제를 열었고, 지도 C9K-368의 티켓 10개(C9K-369~376, 378, 379)로 결정을 모았다. 각 결정의 근거와 대안은 해당 티켓 댓글에 있다. 이 ADR은 되돌리기 어려운 것만 묶어 남긴다.
+
+전제: 혼자 쓴다(P1). 발행 반영은 몇 분 걸려도 된다. 정적 페이지는 Cloudflare Worker가 서빙한다(ADR-034). K3s `apps`는 단일 노드이고 아직 Tunnel과 `api.chan99k.dev` DNS가 없다(2026-11-30 확인, 노드와 파드 상태는 tailnet 안이라 미확인).
+
+**결정**
+
+```
+브라우저 /write (Cloudflare Access 뒤)
+   |  같은 오리진 /api/admin/*
+interview-worker ---- Access 서비스 토큰 ----> K3s 쓰기 API (api.chan99k.dev, Tunnel)
+                                                 | GitHub PAT(Contents, Actions)
+                                                 v
+                                      GitHub: main 커밋 / workflow_dispatch
+                                                 v
+                                      Actions: npm ci, build, wrangler deploy, CORPUS KV 갱신
+```
+
+1. **정본은 git 파일(frontmatter)이다.** 본문과 `status` 모두. 상태 정본은 하나이고 `content/.events`는 기록용으로 격하한다. DB 정본과 동적 렌더링은 채택하지 않는다(C9K-370, 379).
+2. **저장은 main 커밋 한 번이고 라이브에 닿지 않는다.** 저장은 `status`를 바꾸지 않고 새 글은 draft다.
+3. **토글 한 번이 status 커밋, 빌드, 배포, CORPUS KV 갱신을 함께 일으킨다.** 상태는 draft와 published 두 가지다. 되돌리기도 토글이고 몇 분 노출을 허용하며 긴급 경로는 두지 않는다.
+4. **빌드와 배포는 GitHub Actions `workflow_dispatch`다.** push에는 걸지 않는다. 커밋된 main 헤드를 배포한다. Cloudflare 토큰은 GitHub Secrets에 둔다(C9K-375).
+5. **쓰기 API는 K3s의 상태 비저장 컨테이너 1개다.** DB 없음. GitHub fine-grained PAT(이 저장소 하나, Contents와 Actions 쓰기)만 SealedSecret으로 보관한다. 브라우저는 `blog.chan99k.dev` 한 오리진만 쓰고, Worker가 `/api/admin/*`를 프록시한다(C9K-374).
+6. **인증은 Cloudflare Access로 막고 Worker와 K3s에서 각각 다시 검증한다.** Access 앱을 `/write*`, `/admin*`, `/api/admin/*`로 넓히고 세션은 24시간, 본인 이메일만 허용한다. Worker는 기존 `AuthenticateOwner`를 유지하고, Worker에서 K3s는 블로그 전용 Access 서비스 토큰이며 K3s가 JWT aud를 검증한다(C9K-376).
+7. **온라인에서 쓴 글은 `.md`만 허용한다.** `.mdx`(JSX 실행)는 Mac에서만 고친다. K3s API는 `content/posts/**/*.md`만 쓰기 허용(경로 이탈과 `.mdx` 거부), 크기 상한, CSRF 방지, 워크플로 하나로 고정, 호출 제한을 서버에서 강제한다. 렌더 파이프라인에는 링크 프로토콜 허용 목록(`http`, `https`, `mailto`, 상대 경로)을 둔다(C9K-372).
+8. **편집 표면은 기존 자체 `/write`를 확장한다.** 화면과 `/api/admin/posts` 계약은 유지하고 뒤쪽만 K3s API로 바꾼다. 로컬 서버는 Mac용으로 남긴다. **폰은 목록과 토글만** 제공하고 편집기는 숨긴다. 토글은 `/write`에서만 있다(C9K-371, 378).
+9. **K3s가 열리기 전의 중간 단계**: 워크플로만 먼저 만들고, 폰에서 GitHub로 `status`를 고친 뒤 워크플로를 수동 실행한다.
+
+**기각**
+
+- **DB 정본, 동적 렌더링**: 정적 export를 걷어야 하고 Cloudflare용 검증된 어댑터가 없으며, 요청 경로에서 MDX가 실행되어 C9K-372의 위험이 넓어진다. 읽기도 K3s 단일 노드에 매인다.
+- **Worker가 KV 상태로 정적 HTML 노출을 게이트**: draft 본문이 산출물에 들어가 2026-07-10 누출 사고 이후의 불변식을 깬다.
+- **Keystatic**: 제 지식으로는 자체 서버 경로와 GitHub 로그인이 필요해 PAT 보관과 인증 구조가 겹치고 정적 export에 들어가지 않는다(문서로 확인하지 못함).
+- **Redis**: Access가 JWT를 검증하고 회수는 KV `revoked`로 충분하다. K3s에 상시 프로세스를 하나 더 얹을 이유가 없다.
+- **Cloudflare Workers Builds, K3s 러너**: push에 반응해 저장마다 배포될 수 있거나, K3s가 닫혀 있어 지금 쓸 수 없다.
+
+**결과**
+
+- 워크플로가 커밋된 main 헤드를 배포하므로 미커밋 변경이 라이브에 나가는 사고(ADR-034 이후의 실패 모드)는 사라진다. 대신 main에 올라간 코드 커밋도 다음 토글 때 같이 나간다.
+- 쓰기 경로가 Worker 한 곳에서 닫히지 않고 K3s를 거친다. K3s가 죽으면 쓰기와 발행만 멈추고 읽기는 Cloudflare에서 유지된다. 글 원문은 git에 있어 노드 장애로 사라지지 않는다.
+- 로그인 수단이 이메일 일회용 PIN 하나다. 메일 계정이 뚫리면 이 방어선도 뚫린다. 수용한다.
+- 빌드가 실패하면 main의 `status`는 published인데 라이브는 그대로일 수 있다. 토글 화면이 배포 결과를 보여 줘야 한다.
+
+**구현으로 넘기는 것** (지도 밖)
+
+- Access 앱 확장과 세션 24시간(K3s 없이 지금 가능), GitHub Actions 워크플로 신설(K3s와 무관)
+- K3s: Tunnel, `api.chan99k.dev` DNS, Access 앱, 컨테이너, 블로그 전용 서비스 토큰
+- `/write` 화면의 review, archived, 이벤트 타임라인 정리와 폰에서 편집기 숨기기, 렌더 파이프라인의 링크 프로토콜 필터
+- `.claude/rules/git.md`: "push는 배포가 아니다"는 유지하되 폰 토글의 명시적 배포 트리거를 문구로 반영한다
+- 이미지 업로드, free-tier 한도, 기존 `.mdx` 5개 파일의 온라인 표시 방식, `.events` 로그의 폐기 여부
+
+**확인하지 못한 것**: K3s 노드와 파드의 실제 상태, GitHub Actions 무료 분량(월 2000분 안팎은 추정), GitHub 모바일 앱의 워크플로 수동 실행 지원, Keystatic의 현재 동작.
