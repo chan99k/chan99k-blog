@@ -52,6 +52,31 @@ describe("parseClosingReport - 정상", () => {
   });
 });
 
+describe("parseClosingReport - 닫는 태그 이름이 틀린 꼬리", () => {
+  it("strengths 를 </weaknesses> 로 닫아도 네 필드를 읽고 꼬리를 화면에서 뗀다", () => {
+    // 2026-12-01 실제 응답의 모양이다. 이때 리포트가 null 이 되어 태그째 화면에 나갔다
+    const full = `종합 피드백입니다. <report><summary>요약</summary><strengths>강점</weaknesses><weaknesses>약점</weaknesses><next>다음</next></report>`;
+    const parsed = parseClosingReport(full);
+    expect(parsed.visible).toBe("종합 피드백입니다.");
+    expect(parsed.report).toEqual({
+      summary: "요약",
+      strengths: "강점",
+      weaknesses: "약점",
+      next: "다음",
+    });
+  });
+
+  it("닫는 태그가 모두 다른 항목 이름이어도 여는 태그의 순서대로 읽는다", () => {
+    const full = `본문 <report><summary>요약</next><strengths>강점</summary><weaknesses>약점</strengths><next>다음</weaknesses></report>`;
+    expect(parseClosingReport(full).report).toEqual({
+      summary: "요약",
+      strengths: "강점",
+      weaknesses: "약점",
+      next: "다음",
+    });
+  });
+});
+
 describe("parseClosingReport - 깨진 형식", () => {
   it.each<[string, string]>([
     ["꼬리 없음", "그냥 본문입니다"],
