@@ -322,10 +322,7 @@
 
 Playwright(Chromium 헤드리스)로 1440×900 뷰포트에서 로드 후 5~50초 대기하고 찍었다.
 분석 스크립트(Google Analytics, Plausible, Fathom 등)와 일부 외부 호스트는 네트워크 허용 목록 밖이라 차단된 상태였다.
-화면에 영향이 있었던 곳:
-
-- **antfu** — Nuxt, Vue, pulls.review, Furifont 배지 아이콘이 비어 있다
-- **ujjwalvivek** — `-2`의 JOURNEY ENGINE / SUBSTRATE 카드 본문이 비어 있다 (`cdn.ujjwalvivek.com` 차단)
+처음에는 antfu의 배지 아이콘과 ujjwalvivek의 카드 본문이 비어 있었는데, 해당 호스트를 허용하고 다시 찍어 지금 캡처는 온전하다.
 
 캔버스 개수는 light DOM 기준이라 shadow DOM 안의 것은 세지 못했다.
 `leerob`과 `antfu`는 페이지가 짧아 `-1`과 `-2`가 거의 같은 화면이다.

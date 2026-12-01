@@ -2,7 +2,7 @@
 
 > 조사일 2026-12-01. [포트폴리오 레퍼런스](README.md)의 보충 자료.
 > 포트폴리오 사이트의 "상태 표시"나 "API 문서 UI"는 대부분 연출이었다. 실제 백엔드에 붙은 라이브 요소는
-> 제품 회사의 공개 데모·무료 도구에서 찾았다. 7곳, 캡처 8장(`shots/live-*.jpg`, 1440×900).
+> 제품 회사의 공개 데모·무료 도구에서 찾았다. 8곳, 캡처 10장(`shots/live-*.jpg`, 1440×900).
 
 표기는 README와 같다: **관측**은 캡처 시점에 직접 확인한 것, **알려짐**은 이번에 확인하지 않은 것.
 
@@ -11,6 +11,7 @@
 | 제품 | 유형 | 방문자가 하는 일 | 백엔드와의 연결 |
 |---|---|---|---|
 | [Plausible 공개 대시보드](https://plausible.io/plausible.io) | 실시간 메트릭 | 자사 사이트의 실제 통계를 둘러본다 | 운영 데이터 그대로 |
+| [Grafana Play](https://play.grafana.org/) | 실시간 메트릭 | 공개 대시보드 269개를 로그인 없이 연다 | 실제 클러스터·로그 데이터 |
 | [GitHub Status](https://www.githubstatus.com/) | 상태 페이지 | 서비스별 90일 가동률을 본다 | 공개 JSON API |
 | [OpenStatus Checker](https://www.openstatus.dev/play/checker) | 측정 도구 | URL을 넣으면 28개 리전에서 지연 시간을 잰다 | 리전별 실측 |
 | [ClickHouse SQL Playground](https://sql.clickhouse.com/) | 쿼리 플레이그라운드 | 공개 데이터셋에 SQL을 직접 돌린다 | 브라우저 → DB 직접 호출 |
@@ -31,6 +32,21 @@
 - **가져올 것**: "현재 접속자 N명" 한 줄이 페이지가 살아 있다는 가장 싼 증거다.
   블로그라면 자기 사이트의 실제 통계 페이지를 공개하는 것만으로 같은 효과가 난다.
 - 다른 캡처: [지도·브라우저 분포](shots/live-plausible-2.jpg)
+
+### Grafana Play — 로그인 없이 여는 운영 대시보드
+
+![Grafana Play Kubernetes 대시보드](shots/live-grafana-k8s.jpg)
+
+- **무엇**: Grafana Cloud 위에서 도는 공개 샌드박스. 269개 대시보드를 로그인 없이 열 수 있다.
+  Kubernetes 클러스터 대시보드는 상단에 CPU 사용률·요청·한도, 메모리 지표 여섯 개를 큰 숫자로 두고,
+  아래에 네임스페이스별 CPU 사용 추이(누적 영역 차트)와 쿼터 표를 둔다. 30초마다 갱신된다.
+- NGINX 로그 대시보드 — 24시간 요청 239만 건, 상태 코드별 건수, 국가별 요청 지도, 최근 요청 로그를 한 화면에 묶었다:
+
+![Grafana Play NGINX 로그 대시보드](shots/live-grafana-nginx.jpg)
+
+- **스택 (관측)**: Cloudflare 뒤의 Grafana. 대시보드 목록이 `/api/search`로 공개돼 있다. 패널 플러그인은 별도 CDN에서 받는다.
+- **가져올 것**: 화면 구성의 문법 — 맨 위에 큰 숫자 몇 개(지금 상태), 그 아래 시계열(추이), 맨 아래 표(상세).
+  요청 수·상태 코드·지연 시간처럼 백엔드가 이미 갖고 있는 수치만으로 채워진다.
 
 ### GitHub Status — 서비스별 90일 가동률
 
@@ -97,7 +113,7 @@
 
 ## 묶어서 본 패턴
 
-1. **진짜 데이터를 쓴다** — Plausible과 GitHub Status는 샘플이 아닌 운영 데이터를 연다. 숫자가 어색하게 예쁘지 않아서 믿긴다.
+1. **진짜 데이터를 쓴다** — Plausible, Grafana Play, GitHub Status는 샘플이 아닌 운영 데이터를 연다. 숫자가 어색하게 예쁘지 않아서 믿긴다.
 2. **방문자의 입력으로 백엔드가 일한다** — OpenStatus, ClickHouse, Petstore, Go Playground. 가입 없이 한 번의 클릭으로 실행된다.
 3. **실행 통계를 같이 보여준다** — 지연 시간, 읽은 행 수, 응답 코드, 보낸 curl. 결과보다 이 숫자들이 백엔드 역량의 증거다.
 4. **제약을 명시한다** — httpbin의 요청 한도, Go Playground의 샌드박스 규칙. 공개 엔드포인트는 한도와 초과 시 동작이 설계의 일부다.
@@ -108,8 +124,8 @@
 
 ## 캡처하지 못한 곳
 
-- **Cloudflare Radar**, **Cloudflare Speed Test** — 봇 확인(Turnstile)에 막혔다. 헤드리스 브라우저로는 통과하지 못했다.
-- **Grafana Play** — 대시보드 틀은 떴지만 패널 플러그인을 내려받는 호스트가 허용 목록 밖이라 패널이 전부 오류였다.
+- **Cloudflare Radar**, **Cloudflare Speed Test** — 사람 확인(Turnstile) 단계에서 멈춘다. 확인 스크립트 호스트를 허용해도
+  "Verify you are human" 체크박스가 남는데, 사람 확인을 자동화로 넘기지는 않았다.
 - **Uptime Kuma 데모** — 데모 인스턴스가 초기 설정 화면(DB 선택)에서 시작해, 상태 페이지 화면까지 가지 못했다.
 - **Hoppscotch** — 화면은 떴지만 Send 실행이 자동화에서 먹지 않았다.
 - **PGlite REPL** — 브라우저 안에서 도는 Postgres. 입력창이 자동 입력을 받지 않았다.
