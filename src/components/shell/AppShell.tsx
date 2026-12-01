@@ -3,13 +3,25 @@
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import SearchPalette from "@/components/search/SearchPalette";
-import { getRouteInfo, showsLeftSidebar, showsRightSidebar, showsTabs } from "@/lib/routeInfo";
+import { getRouteInfo, showsLeftSidebar, showsRightSidebar, showsTabs, topBarHiddenFrom, type Breakpoint } from "@/lib/routeInfo";
 import LeftRail from "./LeftRail";
 import MobileTopBar from "./MobileTopBar";
 import Sidebar from "./Sidebar";
 import RightSidebar from "./RightSidebar";
 import BottomBar from "./BottomBar";
 import TabsRow from "./TabsRow";
+
+/**
+ * 상단바가 레일과 함께 보이는 구간(md 이상, 상단바가 사라지기 전)에서만 레일을 상단바 높이만큼
+ * 내린다. 레일은 뷰포트 기준 sticky 라서 그대로 두면 스크롤 0 에서 시작점이 상단바만큼 밀려
+ * 맨 아래 아이콘(프로필)이 고정 하단바 뒤로 가려진다. Tailwind 는 클래스를 정적으로 찾으므로
+ * 문자열을 통째로 적는다.
+ */
+const RAIL_OFFSET_CLASS: Record<Breakpoint, string> = {
+  md: "",
+  lg: "md:[--rail-offset:var(--height-topbar)] lg:[--rail-offset:0px]",
+  xl: "md:[--rail-offset:var(--height-topbar)] xl:[--rail-offset:0px]",
+};
 
 /**
  * 워크벤치형 앱 셸.
@@ -45,7 +57,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}>
       <MobileTopBar info={info} />
 
-      <div className="md:pb-[var(--height-bottombar)]" style={{ display: "flex", flex: 1, minHeight: 0 }}>
+      <div
+        className={`md:pb-[var(--height-bottombar)] ${RAIL_OFFSET_CLASS[topBarHiddenFrom(info)]}`}
+        style={{ display: "flex", flex: 1, minHeight: 0 }}
+      >
         <LeftRail />
 
         {showsLeftSidebar(info) && <Sidebar variant={leftSidebarVariant} />}

@@ -4,7 +4,7 @@ summary: "Giftify 프로젝트의 아키텍처를 결정하면서, 모놀리스�
 publishedAt: 2026-11-09
 category: architecture
 tags: ["modular-monolith", "microservices", "architecture-decision", "msa", "spring-modulith"]
-status: published
+status: draft
 project: giftify
 source: "vault:01-Projects/blog/260227-BLOG-22-modular-monolith-strategy-decision.md"
 ---

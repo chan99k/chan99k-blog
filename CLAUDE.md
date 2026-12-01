@@ -31,3 +31,17 @@ npm run deploy
 
 배포는 워킹트리를 그대로 내보낸다. `npm run deploy`가 빌드 입력의 미커밋 변경을 거부하고,
 통과하면 build 와 wrangler deploy 를 잇는다. 상세는 `git.md`.
+
+## Agent skills
+
+### Issue tracker
+
+이슈는 Jira 프로젝트 `C9K` 의 에픽 `C9K-11` 아래에서 관리한다(Atlassian MCP, 쓰기는 사용자 확인 후). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+기본 5개 라벨(`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`)을 그대로 쓴다. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+단일 컨텍스트. 도메인 용어는 `.claude/rules/domain-language.yaml`, 결정 기록은 루트 `ADR.md`. See `docs/agents/domain.md`.

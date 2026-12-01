@@ -53,7 +53,7 @@ function getStatusLabel(status: string): string {
 function getStatusStyle(status: string) {
   switch (status) {
     case 'completed':
-      return { bg: 'rgba(16, 185, 129, 0.12)', color: '#10b981' }
+      return { bg: 'var(--color-success-bg)', color: 'var(--color-success)' }
     case 'in-progress':
       return { bg: 'var(--bg-subtle)', color: 'var(--accent)' }
     case 'archived':
