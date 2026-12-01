@@ -65,8 +65,8 @@ export default function LeftRail() {
         // 무너진다(아이콘 콘텐츠 높이만큼인 420px에서 멈추는 원인) — 뷰포트
         // 기준 sticky로 바꿔 글이 길어도 레일 배경이 항상 뷰포트를 꽉 채운다.
         position: "sticky",
-        top: 0,
-        height: "calc(100vh - var(--height-bottombar))",
+        top: "var(--rail-offset, 0px)",
+        height: "calc(100vh - var(--height-bottombar) - var(--rail-offset, 0px))",
         borderRight: "1px solid var(--border-subtle)",
         background: "var(--bg-surface)",
         padding: "12px 0",
