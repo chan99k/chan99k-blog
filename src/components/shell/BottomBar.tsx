@@ -84,7 +84,7 @@ export default function BottomBar({ info }: { info: RouteInfo }) {
   // 아예 안 보였던 원인). position: fixed로 뷰포트 바닥에 항상 고정한다 —
   // 그만큼의 여백은 AppShell이 본문 쪽에 padding-bottom으로 되돌려준다.
   return (
-    <div
+    <footer
       className="hidden md:flex"
       style={{
         position: "fixed",
@@ -134,6 +134,6 @@ export default function BottomBar({ info }: { info: RouteInfo }) {
         </Link>
         <span>v{pkg.version}</span>
       </div>
-    </div>
+    </footer>
   );
 }

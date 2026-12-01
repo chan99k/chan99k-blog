@@ -85,6 +85,7 @@ export default function InterviewEntry() {
       }
       style={{ background: isChat ? undefined : "var(--entry-veil)" }}
     >
+      <h1 className="sr-only">chan99k의 AI 면접 연습</h1>
       <div
         className={
           isChat
