@@ -26,8 +26,14 @@ export const REPORT_TAIL_FORMAT =
 
 // 태그 사이 공백과 줄바꿈을 허용한다. 지시문은 꼬리를 맨 끝에 두라고 하지만 모델이
 // 늘 지키지는 않는다. 그래서 위치와 상관없이 찾아 떼어낸다 (VerdictTail.ts:14-16과 같은 취지).
-const TAIL =
-  /<report>\s*<summary>([\s\S]*?)<\/summary>\s*<strengths>([\s\S]*?)<\/strengths>\s*<weaknesses>([\s\S]*?)<\/weaknesses>\s*<next>([\s\S]*?)<\/next>\s*<\/report>/;
+//
+// 닫는 태그의 이름은 네 항목 중 무엇이든 받는다. 모델이 <strengths> 를 </weaknesses> 로
+// 닫은 응답이 실제로 나왔고(2026-12-01), 그때 리포트가 null 이 되어 태그째 화면에 나갔다.
+// 여는 태그의 이름과 순서는 그대로 엄격하게 본다. 항목의 경계는 다음 여는 태그가 정한다.
+const CLOSE = String.raw`<\/(?:summary|strengths|weaknesses|next)>`;
+const TAIL = new RegExp(
+  String.raw`<report>\s*<summary>([\s\S]*?)${CLOSE}\s*<strengths>([\s\S]*?)${CLOSE}\s*<weaknesses>([\s\S]*?)${CLOSE}\s*<next>([\s\S]*?)${CLOSE}\s*<\/report>`,
+);
 
 /**
  * 모델 응답에서 종료 리포트 꼬리를 분리한다. 형식이 어긋나면 전부 null로 돌려주고
