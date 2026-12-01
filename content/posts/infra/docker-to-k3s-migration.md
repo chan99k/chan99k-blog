@@ -4,7 +4,7 @@ summary: "EC2 인스턴스에서 Docker 컨테이너로 운영하던 선물 펀�
 publishedAt: 2026-11-23
 category: infra
 tags: ["kubernetes", "k3s", "docker-compose", "devops", "infrastructure", "migration"]
-status: published
+status: draft
 project: giftify
 source: "vault:01-Projects/blog/260227-BLOG-33-docker-to-k3s-migration.md"
 ---

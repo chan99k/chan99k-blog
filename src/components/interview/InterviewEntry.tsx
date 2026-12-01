@@ -120,10 +120,12 @@ export default function InterviewEntry() {
                 한눈에 알도록 — 별도 랜딩 페이지 없이 진입 화면 안에 한 줄로 둔다 */}
             <p
               className="mb-6 text-center text-meta text-[var(--text-muted)]"
-              style={{ fontFamily: "var(--font-body)" }}
+              style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
             >
-              chan99k의 블로그와 프로젝트를 학습한 AI 면접관입니다. 직접 질문해 보거나,
-              왼쪽 레일에서 글과 프로젝트도 둘러보세요.
+              chan99k의 블로그와 프로젝트를 학습한 AI 면접관입니다. 직접 질문해 보거나,{" "}
+              {/* 폰에는 레일이 없어 메뉴 버튼으로 안내한다 */}
+              <span className="md:hidden">왼쪽 위 메뉴에서 글과 프로젝트도 둘러보세요.</span>
+              <span className="hidden md:inline">왼쪽 레일에서 글과 프로젝트도 둘러보세요.</span>
             </p>
             <QuestionSpotlight question={question} onRefresh={refresh} />
             {turnsLine}

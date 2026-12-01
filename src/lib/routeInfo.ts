@@ -62,6 +62,19 @@ export function showsRightSidebar(info: RouteInfo): boolean {
   );
 }
 
+/**
+ * 좁은 화면 상단바(MobileTopBar)가 어느 폭부터 사라지는가.
+ * 상단바는 사이드바가 자리를 잡기 전까지만 필요하다 — 글 상세는 우측 사이드바(xl,
+ * 목차)가, 좌측 사이드바가 있는 페이지는 lg 가, 그 외에는 레일(md)이 대신한다.
+ * 상단바와 레일의 위치 계산(AppShell)이 같은 값을 써야 해서 한 곳에 둔다.
+ */
+export type Breakpoint = "md" | "lg" | "xl";
+
+export function topBarHiddenFrom(info: RouteInfo): Breakpoint {
+  if (info.kind === "blogPost") return "xl";
+  return showsLeftSidebar(info) ? "lg" : "md";
+}
+
 /** 탭 행을 보여줄 경로인가 (블로그 목록 전용) */
 export function showsTabs(info: RouteInfo): boolean {
   return info.kind === "blogList";

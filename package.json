@@ -2,6 +2,13 @@
   "name": "chan99k-blog",
   "version": "0.1.0",
   "private": true,
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": "^11.0.0",
+      "onFail": "error"
+    }
+  },
   "scripts": {
     "dev": "next dev",
     "velite": "velite build",
