@@ -4,6 +4,11 @@ import type { Drill } from "../domain/drill/Drill";
 import type { DrillCursor } from "../domain/drill/DrillCursor";
 import type { StuckRecord } from "../domain/drill/StuckRecord";
 import type { Message, Session } from "../domain/interview/Session";
+import type {
+  SessionRecord,
+  SessionTranscript,
+  StoredReport,
+} from "../domain/interview/SessionRecord";
 import type { PostEvent } from "../domain/post/PostLifecycle";
 
 /**
@@ -19,6 +24,40 @@ export interface KeyStore {
 export interface SessionStore {
   find(sessionId: string): Promise<Session | null>;
   save(session: Session): Promise<void>;
+  /**
+   * 진행 중이던 세션의 사본을 지운다. 세션 기록을 지울 때, 만료를 기다리는 원문 사본이
+   * 남지 않게 하려고 쓴다. 이미 없는 세션에도 조용히 성공한다.
+   */
+  remove(sessionId: string): Promise<void>;
+}
+
+/**
+ * 저장한 자리를 가리키는 키. 지울 때 "이 세션의 것 아무거나"가 아니라 "바로 그것"을
+ * 지목하려고 기록에 적어 둔다(TurnReceipt 와 같은 취지). 형식은 어댑터가 정한다.
+ */
+export type ArchiveKey = string;
+
+/**
+ * 끝난 면접의 보관소 (ADR-045 결정 10). 세션 기록과, 기록이 가리키는 대화 원문과 종료
+ * 리포트를 담는다. 만료를 걸지 않는다. 지우는 것은 소유자가 누른 "지우기"뿐이다.
+ *
+ * 원문과 리포트를 읽고 지우는 메서드는 키를 받는다. 그 키는 항상 세션 기록에서 꺼낸
+ * 것이어야 하고, 요청에 실려 온 문자열을 넘기지 않는다.
+ */
+export interface SessionRecordStore {
+  findRecord(keyId: string, sessionId: string): Promise<SessionRecord | null>;
+  saveRecord(record: SessionRecord): Promise<void>;
+  /** 그 주체의 기록 전부. 순서는 보장하지 않는다 */
+  listRecords(keyId: string): Promise<SessionRecord[]>;
+  saveTranscript(keyId: string, transcript: SessionTranscript): Promise<ArchiveKey>;
+  saveReport(keyId: string, report: StoredReport): Promise<ArchiveKey>;
+  readTranscript(key: ArchiveKey): Promise<SessionTranscript | null>;
+  readReport(key: ArchiveKey): Promise<StoredReport | null>;
+  /**
+   * 원문이나 리포트 하나를 지운다. 이미 없는 키에도 조용히 성공한다.
+   * 원문과 리포트의 키가 아닌 것(세션 기록, 다른 종류의 기록)은 거부한다.
+   */
+  remove(key: ArchiveKey): Promise<void>;
 }
 
 /**
@@ -66,6 +105,8 @@ export interface DrillStore {
   saveStuck(record: StuckRecord): Promise<void>;
   /** yearMonth는 "YYYY-MM". (date, turn) 순으로 돌려준다 */
   listStuck(keyId: string, yearMonth: string): Promise<StuckRecord[]>;
+  /** 그 주체의 막힘 기록 전부. (date, turn) 순이다. 기록 화면의 "이전 기록"이 쓴다 */
+  listAllStuck(keyId: string): Promise<StuckRecord[]>;
   findCursor(keyId: string): Promise<DrillCursor | null>;
   saveCursor(keyId: string, cursor: DrillCursor): Promise<void>;
 }

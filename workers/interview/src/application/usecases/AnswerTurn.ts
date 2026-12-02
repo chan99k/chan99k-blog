@@ -10,6 +10,7 @@ import {
   withAssistantMessage,
   withConclusion,
   withUserMessage,
+  type Session,
 } from "../../domain/interview/Session";
 import {
   parseClosingReport,
@@ -62,9 +63,13 @@ export interface AnswerTurnResult {
   question: string | null;
   /**
    * 스트림이 끝난 뒤 호출 - 세션 저장과 비용 누적.
-   * ended: 이번 턴으로 세션을 닫았는지. report: 종료 리포트, 없거나 깨졌으면 null
+   * ended: 이번 턴으로 세션을 닫았는지. report: 종료 리포트, 없거나 깨졌으면 null.
+   * session: 방금 저장한 세션. 닫힌 세션을 기록으로 옮기는 쪽(AnswerInterviewTurn)이
+   * 저장소를 다시 읽지 않게 하려고 돌려준다. 화면으로 보내는 값이 아니다
    */
-  onComplete(full: string): Promise<{ ended: boolean; report: ClosingReport | null }>;
+  onComplete(
+    full: string,
+  ): Promise<{ ended: boolean; report: ClosingReport | null; session: Session }>;
 }
 
 /**
@@ -126,18 +131,20 @@ export async function answerTurn(
     onComplete: async (full) => {
       const at = input.now.toISOString();
       if (input.promptFor) {
-        await deps.sessions.save(withAssistantMessage(asked, full, at));
+        const saved = withAssistantMessage(asked, full, at);
+        await deps.sessions.save(saved);
         await deps.budget.accrue(input.now);
-        return { ended: false, report: null };
+        return { ended: false, report: null, session: saved };
       }
 
       const { visible, report } = parseClosingReport(full);
       const replied = withAssistantMessage(asked, visible, at);
       // 리포트가 있으면 닫는다(owner 포함). 마지막 턴이면 리포트가 없어도 닫는다
       const ended = report !== null || input.turnsRemaining === 0;
-      await deps.sessions.save(ended ? withConclusion(replied, at) : replied);
+      const saved = ended ? withConclusion(replied, at) : replied;
+      await deps.sessions.save(saved);
       await deps.budget.accrue(input.now); // 계층4 사후 누적
-      return { ended, report };
+      return { ended, report, session: saved };
     },
   };
 }

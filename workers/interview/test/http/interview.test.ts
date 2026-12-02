@@ -318,6 +318,7 @@ describe("클로징 리포트 - finish 프레임과 세션 종료", () => {
       finishReason: "stop",
       ended: false,
       report: null,
+      recorded: false,
     });
   });
 
@@ -340,6 +341,7 @@ describe("클로징 리포트 - finish 프레임과 세션 종료", () => {
       finishReason: "stop",
       ended: true,
       report: { summary: "요약", strengths: "강점", weaknesses: "약점", next: "다음" },
+      recorded: true,
     });
   });
 

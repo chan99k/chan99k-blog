@@ -36,6 +36,7 @@ export async function startSession(
     input.key,
     input.now.toISOString(),
     question?.text,
+    question?.id,
   );
   await deps.sessions.save(session);
   return { session, mode };

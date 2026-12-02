@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { answerTurn } from "../../../application/usecases/AnswerTurn";
+import { answerInterviewTurn } from "../../../application/usecases/AnswerInterviewTurn";
 import { startSession } from "../../../application/usecases/StartSession";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
@@ -8,6 +8,7 @@ import { ownerOnly } from "../owner";
 import { rateLimitMiddleware } from "../rate-limit";
 import { streamResponse, withoutClosingTail } from "../sse";
 import { parseJsonBody, requireContent } from "../body";
+import { registerHistoryRoutes } from "./history";
 
 /**
  * 면접(owner 전용, ADR-045 결정 1). 초대 링크로 받은 쿠키는 ownerOnly 에서 멈춘다.
@@ -64,7 +65,7 @@ interview.post(
     const body = await parseJsonBody<{ content?: unknown }>(c.req);
     const content = requireContent(body.content);
 
-    const { stream, onComplete } = await answerTurn(c.get("container"), {
+    const { stream, onComplete } = await answerInterviewTurn(c.get("container"), {
       key: c.get("key"),
       sessionId: c.req.param("id"),
       content,
@@ -76,5 +77,8 @@ interview.post(
     return streamResponse(visible.stream, async (raw) => ({ ...(await onComplete(raw)) }), visible.raw);
   },
 );
+
+// 기록 다시 보기와 지우기. 위의 use 가 건 인증과 owner 확인을 같은 인스턴스에서 그대로 받는다
+registerHistoryRoutes(interview);
 
 export default interview;
