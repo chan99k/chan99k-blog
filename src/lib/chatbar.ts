@@ -56,11 +56,27 @@ export function looksLikeSentence(query: string): boolean {
 
 /**
  * 같은 사이트 안의 경로인가. `/` 하나로 시작하는 것만 받는다.
- * `//host` 와 `/\\host` 는 브라우저가 다른 호스트로 읽는다. 검색 인덱스는 빌드 산출물이라
+ * `//host` 와 `/\\host` 는 브라우저가 다른 호스트로 읽고, 점 세그먼트는 풀리면서 그런 모양이 된다. 검색 인덱스는 빌드 산출물이라
  * 그런 주소가 들어올 길은 없지만, 채팅바가 바깥으로 보내는 통로가 되지 않게 여기서 한 번 더 거른다.
  */
 export function isInternalPath(url: string): boolean {
-  return url.startsWith("/") && !url.startsWith("//") && !/[\\\u0000-\u001f]/.test(url);
+  if (!looksInternal(url)) return false;
+  // 원본만 보면 `/..//host` 나 `/%2e%2e//host` 가 지나간다. 브라우저가 점 세그먼트를 풀고 나면
+  // 경로가 `//host` 가 되기 때문이다. 풀린 결과를 같은 기준으로 한 번 더 본다
+  // (워커의 return-to.ts 가 같은 문제를 같은 방법으로 닫았다)
+  try {
+    const resolved = new URL(url, PROBE_ORIGIN);
+    return resolved.origin === PROBE_ORIGIN && looksInternal(resolved.pathname + resolved.search + resolved.hash);
+  } catch {
+    return false;
+  }
+}
+
+// 판정용 가짜 오리진. 상대 경로를 풀었을 때 오리진이 바뀌는지만 본다
+const PROBE_ORIGIN = "https://chatbar.invalid";
+
+function looksInternal(url: string): boolean {
+  return url.startsWith("/") && !url.startsWith("//") && !/[\\\u0000-\u001f\u007f]/.test(url);
 }
 
 function matchesName(name: string, query: string): boolean {
