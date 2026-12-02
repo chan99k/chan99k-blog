@@ -59,9 +59,12 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `(function(){
               try {
-                var theme = localStorage.getItem('theme') ||
-                            document.cookie.split('; ').find(r => r.startsWith('theme='))?.split('=')[1] ||
-                            'system';
+                var theme = null;
+                try { theme = localStorage.getItem('theme'); } catch (e) {}
+                if (!theme) {
+                  try { theme = document.cookie.split('; ').find(r => r.startsWith('theme='))?.split('=')[1]; } catch (e) {}
+                }
+                if (theme !== 'light' && theme !== 'dark') theme = 'system';
                 var root = document.documentElement;
                 if (theme === 'system') {
                   var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;

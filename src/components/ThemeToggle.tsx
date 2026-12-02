@@ -9,22 +9,29 @@ export default function ThemeToggle() {
   const [mounted, setMounted] = useState(false);
 
   // 초기 테마 로드 (localStorage 우선, 없으면 cookie)
+  // 저장소가 막힌 환경에서는 접근만으로 SecurityError 가 나므로 try 로 감싼다. 못 읽으면 system 이다
   useEffect(() => {
-    const storedTheme = localStorage.getItem("theme") as Theme | null;
-    if (storedTheme) {
+    let saved: string | null | undefined = null;
+    try {
+      saved = localStorage.getItem("theme");
+    } catch {
+      // 저장소가 막혔다. 쿠키를 본다
+    }
+    if (!saved) {
+      try {
+        saved = document.cookie
+          .split("; ")
+          .find((row) => row.startsWith("theme="))
+          ?.split("=")[1];
+      } catch {
+        // 쿠키도 막혔다
+      }
+    }
+    if (saved === "light" || saved === "dark" || saved === "system") {
       // hydration-safe mounted 가드: 저장된 테마를 마운트 후 1회 동기화.
       // 의도된 단발성 재렌더 (frontend.md 다크모드 패턴)
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setTheme(storedTheme);
-    } else {
-      // cookie에서 읽기 (SSR future-proofing)
-      const cookieTheme = document.cookie
-        .split("; ")
-        .find((row) => row.startsWith("theme="))
-        ?.split("=")[1] as Theme | undefined;
-      if (cookieTheme) {
-        setTheme(cookieTheme);
-      }
+      setTheme(saved);
     }
     setMounted(true);
   }, []);
@@ -35,9 +42,17 @@ export default function ThemeToggle() {
 
     const root = document.documentElement;
 
-    // localStorage + cookie에 저장
-    localStorage.setItem("theme", theme);
-    document.cookie = `theme=${theme}; path=/; max-age=31536000`;
+    // localStorage + cookie에 저장. 실패해도 state 가 이 탭의 선택을 들고 있다
+    try {
+      localStorage.setItem("theme", theme);
+    } catch {
+      // 무시한다
+    }
+    try {
+      document.cookie = `theme=${theme}; path=/; max-age=31536000`;
+    } catch {
+      // 무시한다
+    }
 
     if (theme === "system") {
       const systemPrefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
