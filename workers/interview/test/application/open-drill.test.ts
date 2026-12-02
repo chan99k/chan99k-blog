@@ -78,7 +78,7 @@ describe("OpenDrill", () => {
     expect(await kvDrillStore(env.DRILLS).findDrill(KEY, TODAY)).toEqual(result.drill);
     expect(await kvDrillStore(env.DRILLS).findCursor(KEY)).toEqual({ lastSlug: "b" });
     expect(notifier.sent).toEqual([
-      `오늘의 질문: b\nhttps://blog.chan99k.dev/today?d=${TODAY}`,
+      `오늘의 질문: b\nhttps://blog.chan99k.dev/interview?q=${TODAY}`,
     ]);
   });
 

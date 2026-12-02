@@ -1,53 +1,65 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { InterviewQuestion } from "@interview-domain/interview/Question";
 import {
   getServerSnapshot,
   getSnapshot,
   refreshQuestion,
   subscribe,
 } from "@/lib/questionStore";
-import { verifyInvite } from "@/lib/interviewApi";
+import { checkOwnerAccess } from "@/lib/interviewApi";
+import { loginHref, TODAY_ALIAS } from "@/lib/interviewTarget";
 import Chat from "./Chat";
 import Composer from "./Composer";
 import QuestionSpotlight from "./QuestionSpotlight";
 import ResultCard from "./ResultCard";
 import { useInterview } from "./useInterview";
 
-export default function InterviewEntry() {
+interface Props {
+  /** 주소(/interview?q=<질문 id>)가 정한 질문. 있으면 무작위로 뽑지 않고 이 질문을 고정한다 */
+  pinned?: InterviewQuestion | null;
+  /** 주소의 q 를 알아보지 못했다. 질문 선택 화면을 그대로 보여 주고 그 사실만 알린다 */
+  unknownQuery?: boolean;
+}
+
+/**
+ * owner 면접 화면(/interview). 질문을 고르고 첫 답을 보내면 같은 화면이 대화로 바뀐다.
+ * 초대 링크 처리는 여기 없다. 초대 링크는 `/` 로 들어오고 면접 API 를 부를 수 없다(ADR-045 결정 1).
+ */
+export default function InterviewEntry({ pinned = null, unknownQuery = false }: Props) {
   // 서버 스냅샷은 null이라 정적 HTML에는 질문이 없고, 하이드레이션 직후
   // 클라이언트 스냅샷으로 채워진다. 새로고침마다 새 질문이 나오는 근거다.
-  const question = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const picked = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const question = pinned ?? picked;
   const [answer, setAnswer] = useState("");
+  // null 은 아직 모름이다. 확인이 끝나기 전에도 화면은 그린다. 확인이 실패하면(서버 오류)
+  // 모름으로 남기고, 전송할 때 서버가 다시 판정한다.
+  const [owner, setOwner] = useState<boolean | null>(null);
   const {
     phase,
     messages,
     streaming,
     notice,
+    loginRequired,
     error,
     start,
     send,
-    turnsRemaining,
-    rememberTurns,
     report,
-  } = useInterview();
+  } = useInterview({ seedText: pinned?.text });
 
-  // 초대 링크는 첫 전송 전에 쿠키로 바뀌어 있어야 한다. 실패해도 화면은 그대로 두고
-  // 전송 시점에 서버가 판정하게 둔다 — 여기서 막으면 안내 문구가 두 곳이 된다.
   useEffect(() => {
-    const invite = new URLSearchParams(window.location.search).get("invite");
-    if (!invite) return;
-    verifyInvite(invite)
-      .then(({ turnsRemaining }) => {
-        // 새 초대 링크면 이 탭에 남은 이전 링크의 횟수를 덮는다. 첫 답변 전에도 보인다.
-        if (turnsRemaining !== null) rememberTurns(turnsRemaining);
+    let live = true;
+    checkOwnerAccess()
+      .then((ok) => {
+        if (live) setOwner(ok);
       })
-      .catch(() => undefined)
-      .finally(() => {
-        // 링크에 토큰을 남겨 두면 스크린샷·공유로 새어 나간다.
-        window.history.replaceState({}, "", window.location.pathname);
-      });
-  }, [rememberTurns]);
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const refresh = useCallback(() => refreshQuestion(), []);
 
@@ -65,16 +77,8 @@ export default function InterviewEntry() {
 
   const isChat = phase !== "entry";
 
-  // 남은 답변 횟수. 진입 화면에서도 보여야 첫 답변 전에 한도를 안다.
-  // 레이아웃 흔들림을 막기 위해 h-4 로 높이를 고정하고, 값이 없을 때는 내용만 비운다.
-  const turnsLine = (
-    <p
-      className="mb-2 h-4 text-center text-meta text-[var(--text-muted)]"
-      style={{ fontFamily: "var(--font-label)" }}
-    >
-      {turnsRemaining !== null ? `남은 답변 ${turnsRemaining}회` : null}
-    </p>
-  );
+  // 로그인 뒤 지금 주소(?q= 포함)로 돌아온다
+  const returnTo = pinned ? `/interview?q=${pinned.id}` : "/interview";
 
   return (
     <section
@@ -85,7 +89,7 @@ export default function InterviewEntry() {
       }
       style={{ background: isChat ? undefined : "var(--entry-veil)" }}
     >
-      <h1 className="sr-only">chan99k의 AI 면접 연습</h1>
+      <h1 className="sr-only">면접 연습</h1>
       <div
         className={
           isChat
@@ -103,7 +107,6 @@ export default function InterviewEntry() {
             ) : (
               // 컴포저는 하단 고정 — 대화가 길어져도 입력 자리가 움직이지 않는다
               <div className="sticky bottom-4">
-                {turnsLine}
                 <Composer
                   value={answer}
                   onChange={setAnswer}
@@ -116,25 +119,48 @@ export default function InterviewEntry() {
           </>
         ) : (
           <>
-            {/* 포트폴리오 방문자가 첫 화면만 보고도 "면접 연습 + 블로그/프로젝트" 두 가지를
-                한눈에 알도록 — 별도 랜딩 페이지 없이 진입 화면 안에 한 줄로 둔다 */}
             <p
               className="mb-6 text-center text-meta text-[var(--text-muted)]"
               style={{ fontFamily: "var(--font-body)", wordBreak: "keep-all" }}
             >
-              chan99k의 블로그와 프로젝트를 학습한 AI 면접관입니다. 직접 질문해 보거나,{" "}
-              {/* 폰에는 레일이 없어 메뉴 버튼으로 안내한다 */}
-              <span className="md:hidden">왼쪽 위 메뉴에서 글과 프로젝트도 둘러보세요.</span>
-              <span className="hidden md:inline">왼쪽 레일에서 글과 프로젝트도 둘러보세요.</span>
+              {unknownQuery ? "주소의 질문을 찾지 못해 다른 질문을 골랐습니다. " : null}
+              {pinned ? (
+                <>
+                  이 질문으로 면접을 시작합니다.{" "}
+                  <Link href="/interview" className="underline underline-offset-4">
+                    다른 질문 고르기
+                  </Link>
+                </>
+              ) : (
+                <>
+                  질문을 고르고 답을 보내면 면접이 시작됩니다.{" "}
+                  <Link href={`/interview?q=${TODAY_ALIAS}`} className="underline underline-offset-4">
+                    오늘의 질문으로 가기
+                  </Link>
+                </>
+              )}
             </p>
-            <QuestionSpotlight question={question} onRefresh={refresh} />
-            {turnsLine}
-            <Composer
-              value={answer}
-              onChange={setAnswer}
-              onSubmit={submit}
-              disabled={streaming}
-            />
+            <QuestionSpotlight question={question} onRefresh={pinned ? undefined : refresh} />
+            {owner === false ? (
+              <p
+                role="status"
+                className="max-w-[34rem] text-center text-body leading-relaxed text-[var(--text-secondary)]"
+                style={{ fontFamily: "var(--font-body)" }}
+              >
+                면접 연습은 소유자만 쓸 수 있습니다.{" "}
+                {/* Link 가 아니라 a 다. /admin 은 정적 페이지가 아니라 워커 경로다 */}
+                <a href={loginHref(returnTo)} className="underline underline-offset-4">
+                  로그인하러 가기
+                </a>
+              </p>
+            ) : (
+              <Composer
+                value={answer}
+                onChange={setAnswer}
+                onSubmit={submit}
+                disabled={streaming}
+              />
+            )}
           </>
         )}
 
@@ -145,6 +171,15 @@ export default function InterviewEntry() {
             style={{ fontFamily: "var(--font-body)" }}
           >
             {notice}
+            {loginRequired ? (
+              <>
+                {" "}
+                {/* 대화 도중 쿠키가 만료된 경우도 여기로 온다. 로그인 뒤 보던 주소로 돌아온다 */}
+                <a href={loginHref(returnTo)} className="underline underline-offset-4">
+                  로그인하러 가기
+                </a>
+              </>
+            ) : null}
           </p>
         ) : null}
 

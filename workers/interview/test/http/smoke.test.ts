@@ -31,3 +31,28 @@ describe("scaffold", () => {
     expect(await res.text()).not.toContain("fixture-404");
   });
 });
+
+describe("없앤 주소 넘기기", () => {
+  const get = (path: string) => SELF.fetch(`https://example.com${path}`, { redirect: "manual" });
+
+  it("/today 는 /interview 로 넘어간다", async () => {
+    for (const path of ["/today", "/today/"]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("location"), path).toBe("/interview");
+    }
+  });
+
+  it("이미 나간 알림 링크(/today?d=날짜)는 그 날짜의 질문으로 넘어간다", async () => {
+    const res = await get("/today?d=2026-11-28");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/interview?q=2026-11-28");
+  });
+
+  it("날짜 모양이 아닌 d 는 버린다", async () => {
+    for (const d of ["//evil.example", "2026-1-1", "x&next=1"]) {
+      const res = await get(`/today?d=${encodeURIComponent(d)}`);
+      expect(res.headers.get("location"), d).toBe("/interview");
+    }
+  });
+});

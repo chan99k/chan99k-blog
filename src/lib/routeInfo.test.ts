@@ -17,7 +17,7 @@ describe("topBarHiddenFrom", () => {
   });
 
   it("사이드바가 없는 페이지는 레일이 나오는 md 부터 사라진다", () => {
-    for (const path of ["/", "/today", "/about-me", "/write"]) {
+    for (const path of ["/", "/interview", "/about-me", "/write"]) {
       expect(topBarHiddenFrom(getRouteInfo(path)), path).toBe("md");
     }
   });

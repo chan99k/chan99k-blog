@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { createApp } from "../src/interfaces/http/app";
 import type { Container } from "../src/interfaces/http/container";
 import { sessionCookie } from "../src/interfaces/http/cookie";
+import { safeReturnPath } from "../src/interfaces/http/return-to";
 import { sign } from "../src/infrastructure/crypto/token";
 import type { Env } from "../src/types";
 import { cliInterviewerModel } from "./CliInterviewerModel";
@@ -97,7 +98,9 @@ const app = new Hono();
 app.get("/admin", async (c) => {
   const token = await sign(OWNER_KEY, SESSION_SECRET, 86400);
   c.header("Set-Cookie", sessionCookie(token, 86400).replace("; Secure", ""));
-  return c.redirect("/", 302);
+  // 프로덕션의 /admin 과 같은 규칙으로 돌아간다. next 가 없으면 면접 화면으로 보낸다
+  const next = c.req.query("next");
+  return c.redirect(next ? safeReturnPath(next) : "/interview", 302);
 });
 
 app.route("/", inner);

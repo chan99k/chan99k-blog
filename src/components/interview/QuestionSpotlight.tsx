@@ -2,7 +2,8 @@ import type { InterviewQuestion } from "@interview-domain/interview/Question";
 
 interface Props {
   question: InterviewQuestion | null;
-  onRefresh: () => void;
+  /** 없으면 "다른 질문" 단추를 그리지 않는다. 주소가 질문을 정한 경우다 */
+  onRefresh?: () => void;
 }
 
 /**
@@ -30,6 +31,7 @@ export default function QuestionSpotlight({ question, onRefresh }: Props) {
         {question?.text ?? " "}
       </p>
 
+      {onRefresh ? (
       <button
         type="button"
         onClick={onRefresh}
@@ -54,6 +56,7 @@ export default function QuestionSpotlight({ question, onRefresh }: Props) {
         </svg>
         다른 질문
       </button>
+      ) : null}
     </div>
   );
 }

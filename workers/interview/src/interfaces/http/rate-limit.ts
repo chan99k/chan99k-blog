@@ -24,6 +24,12 @@ import type { AppEnv } from "./app";
  * 잔여 턴 헤더는 반드시 next() 뒤에, 환불하지 않은 응답에만 단다. 앞에서 달면 Hono 가 준비
  * 헤더에만 넣어 두는데, 핸들러가 직접 만든 Response(SSE 스트림)는 그 헤더를 받지 못한다.
  * 또 onError 가 만드는 오류 응답에는 실려, 환불된 턴을 빠진 것처럼 보이게 한다.
+ *
+ * 검사의 빈 곳: 핸들러가 직접 만든 Response(SSE 스트림)에 이 헤더가 실리는지는 지금
+ * 검사되지 않는다. 그 검사는 reviewer 쿠키로 면접 답변 경로를 지나는 테스트였는데, 면접이
+ * owner 전용이 되면서(C9K-426) reviewer 가 SSE 경로에 닿지 못해 함께 사라졌다. 남은
+ * 테스트(test/http/rate-limit.test.ts)는 c.json 응답만 본다. 초대 채팅 라우트를 붙일 때
+ * 되살린다(C9K-423 조각 5).
  */
 export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const { keys, usage } = c.get("container");

@@ -8,6 +8,7 @@ import {
 
 /**
  * 오늘의 질문 API 클라이언트. owner 전용이라 쿠키는 /admin에서 받은 것을 쓴다.
+ * 화면은 /interview?q=<날짜> 다(/today 는 없어졌고 워커가 넘겨준다).
  * 경로 이름은 코드 용어(drill)를 쓰고, 화면 문구만 "오늘의 질문"이다.
  */
 export interface EnteredDrill {

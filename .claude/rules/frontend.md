@@ -22,7 +22,7 @@ paths:
 - **`generateStaticParams`가 빈 배열을 반환하면 빌드 실패** —
   slug 생성에는 draft 포함 헬퍼(`getAllPostSlugs`/`getAllProjectSlugs`)를 쓰고,
   렌더링에서 draft를 404 처리한다
-- AI 면접 UI는 이 Next 앱 안에 있고(`src/components/interview/`), 동적인 부분은 전부
+- AI 면접 UI는 이 Next 앱 안에 있고(`src/components/interview/`, 페이지는 `/interview`, owner 전용), 동적인 부분은 전부
   `/api/*` 호출로만 나간다 — 클라이언트 컴포넌트라 SSG를 깨지 않는다. 서버 로직은
   같은 오리진의 Worker(`workers/interview/`)가 맡는다
 - 면접 질문의 SSOT는 워커 도메인(`@interview-domain/interview/Question`)이다. 블로그는

@@ -8,7 +8,7 @@ import { parseSseStream } from "@/lib/sse";
 
 /**
  * loading   첫 조회 중
- * login     쿠키가 없다. /admin에서 로그인해야 한다
+ * login     쿠키가 없거나 owner 가 아니다. /admin에서 로그인해야 한다
  * closedDay 아직 안 열린 오늘. 직접 열 수 있다(아침 알림이 실패한 날)
  * chat      답하는 중
  * over      끝났다. 입력을 숨기고 "내일 다시"를 보여준다
@@ -111,7 +111,7 @@ export function useTodayQuestion(date: string, isToday: boolean): UseTodayQuesti
       setPhase("chat");
       if (entered.messages.length === 0) await turn(OPENER, false);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) setPhase("login");
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) setPhase("login");
       else if (e instanceof ApiError && e.code === "DRILL_NOT_FOUND" && isToday) setPhase("closedDay");
       else {
         setError(messageFor(e));

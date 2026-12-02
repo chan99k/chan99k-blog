@@ -29,7 +29,7 @@ const RAIL_OFFSET_CLASS: Record<Breakpoint, string> = {
  * 레일/사이드바/탭/바텀바를 한 경로 판단(getRouteInfo) 기준으로 조립한다 —
  * 각 조각이 pathname을 각자 또 파싱하지 않는다(src/lib/routeInfo.ts 참고).
  *
- * 면접 진입 화면(/)은 이 셸 안에서도 풀 높이를 유지해야 한다 — main에
+ * 면접 진입 화면(/interview)은 이 셸 안에서도 풀 높이를 유지해야 한다 — main에
  * flex:1 + flex-column을 그대로 걸어 기존 계약(flex-1 체인)을 잇는다.
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
