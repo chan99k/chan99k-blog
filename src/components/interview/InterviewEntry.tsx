@@ -47,6 +47,7 @@ export default function InterviewEntry({ pinned = null, unknownQuery = false }: 
     start,
     send,
     report,
+    recordFailed,
   } = useInterview({ seedText: pinned?.text });
 
   useEffect(() => {
@@ -103,7 +104,18 @@ export default function InterviewEntry({ pinned = null, unknownQuery = false }: 
               <Chat messages={messages} streaming={streaming} />
             </div>
             {phase === "ended" ? (
-              <ResultCard report={report} />
+              <ResultCard
+                report={report}
+                footer={
+                  recordFailed ? (
+                    "이 면접은 기록에 저장되지 않았습니다. 이 탭을 닫으면 대화가 사라집니다."
+                  ) : (
+                    <Link href="/interview/history" className="underline underline-offset-4">
+                      지난 기록 보기
+                    </Link>
+                  )
+                }
+              />
             ) : (
               // 컴포저는 하단 고정 — 대화가 길어져도 입력 자리가 움직이지 않는다
               <div className="sticky bottom-4">

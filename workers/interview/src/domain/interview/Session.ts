@@ -13,6 +13,12 @@ export interface Session {
   messages: Message[];
   startedAt: string;
   /**
+   * 시작할 때 서버가 확정한 질문의 id. 세션 기록(SessionRecord)이 주제를 셀 때 쓴다.
+   * 옵셔널인 이유는 `events` 와 같다. 이 필드 전에 저장된 세션과 질문 없이 시작한
+   * 세션(오늘의 질문)에는 없다.
+   */
+  questionId?: string;
+  /**
    * 생애주기 이벤트 로그(append-only). 옵셔널인 이유는 KV 호환 규칙이다 - 이
    * 필드를 도입하기 전에 저장된 세션은 `events`가 아예 없다. 그런 세션은
    * replaySession()이 open 상태 + 기존 turnCount로 재구성한다(아래 참고).
@@ -30,6 +36,7 @@ export function newSession(
   key: string,
   startedAt: string,
   seedQuestion?: string,
+  questionId?: string,
 ): Session {
   return {
     sessionId,
@@ -38,6 +45,8 @@ export function newSession(
     turnCount: 0,
     messages: seedQuestion ? [{ role: "assistant", content: seedQuestion }] : [],
     startedAt,
+    // 질문 문장과 id 는 한 쌍이다. 문장 없이 id 만 남기지 않는다
+    ...(seedQuestion && questionId ? { questionId } : {}),
     events: [{ type: "started", at: startedAt }],
   };
 }

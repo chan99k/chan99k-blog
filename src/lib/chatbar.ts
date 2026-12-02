@@ -29,6 +29,8 @@ const PUBLIC_TARGETS: NavTarget[] = [
 /** 면접은 소유자 전용 화면이라 소유자에게만 이동 줄로 뜬다(C9K-405 결정 5) */
 const OWNER_TARGETS: NavTarget[] = [
   { url: "/interview", label: "모의 면접", names: ["모의 면접", "면접", "interview"] },
+  // "면접"만 치면 위의 모의 면접이 먼저 온다. 순서가 곧 우선순위다
+  { url: "/interview/history", label: "면접 기록", names: ["면접 기록", "기록", "history"] },
 ];
 
 export function navTargets(owner: boolean): NavTarget[] {

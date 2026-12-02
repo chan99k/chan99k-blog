@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
 import type { ClosingReport } from "@interview-domain/interview/ClosingReport";
 import AssistantText from "./AssistantText";
 
 interface Props {
   report: ClosingReport | null;
+  /** 카드 맨 아래에 붙일 것. 면접 직후 화면이 "지난 기록 보기" 링크를 단다 */
+  footer?: ReactNode;
 }
 
 const SECTIONS: { label: string; key: keyof ClosingReport }[] = [
@@ -12,7 +15,7 @@ const SECTIONS: { label: string; key: keyof ClosingReport }[] = [
   { label: "다음 연습", key: "next" },
 ];
 
-export default function ResultCard({ report }: Props) {
+export default function ResultCard({ report, footer }: Props) {
   return (
     <section
       className="rounded-md p-6"
@@ -38,6 +41,7 @@ export default function ResultCard({ report }: Props) {
           리포트를 만들지 못했습니다. 위 마지막 피드백을 참고해 주세요.
         </p>
       )}
+      {footer ? <div className="mt-5 text-meta text-[var(--text-muted)]">{footer}</div> : null}
     </section>
   );
 }

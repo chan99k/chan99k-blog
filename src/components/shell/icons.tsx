@@ -186,3 +186,13 @@ export function InterviewIcon(props: SVGProps<SVGSVGElement>) {
     </Icon>
   );
 }
+
+/** 면접 기록. 시계 모양 */
+export function HistoryIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 8v4l3 2" />
+    </Icon>
+  );
+}

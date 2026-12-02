@@ -84,6 +84,17 @@ describe("buildSuggestions", () => {
     expect(owner[0]).toMatchObject({ kind: "nav", url: "/interview" });
   });
 
+  it("면접 기록 이동 줄도 소유자에게만 뜨고, \"면접\"에는 모의 면접 다음에 온다", () => {
+    for (const query of ["기록", "면접 기록", "history"]) {
+      const anonymous = buildSuggestions({ query, index: [], owner: false });
+      expect(anonymous.some((row) => row.kind === "nav"), query).toBe(false);
+      const owner = buildSuggestions({ query, index: [], owner: true });
+      expect(owner.find((row) => row.kind === "nav"), query).toMatchObject({ url: "/interview/history" });
+    }
+    const navs = buildSuggestions({ query: "면접", index: [], owner: true }).filter((row) => row.kind === "nav");
+    expect(navs.map((row) => row.url)).toEqual(["/interview", "/interview/history"]);
+  });
+
   it("검색 줄은 상한을 넘지 않는다", () => {
     const many = Array.from({ length: 30 }, (_, i) => doc({ slug: `p${i}`, title: `스프링 글 ${i}` }));
     const rows = buildSuggestions({ query: "스프링", index: many, owner: false });

@@ -7,7 +7,10 @@ export interface Env {
   SESSIONS: KVNamespace;
   COUNTERS: KVNamespace;
   CORPUS: KVNamespace;
-  /** 오늘의 질문과 막힘 기록. 만료 없는 영구 기록이다(P2) */
+  /**
+   * 오늘의 질문과 막힘 기록, 그리고 끝난 면접의 세션 기록(원문, 리포트 포함).
+   * 만료 없는 영구 기록이다(P2, ADR-045 결정 10). 소유자만 읽는다
+   */
   DRILLS: KVNamespace;
   TOKEN_SIGNING_SECRET: string;
   ANTHROPIC_API_KEY: string;

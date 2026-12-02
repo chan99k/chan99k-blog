@@ -12,6 +12,20 @@ const stuckKey = (r: Pick<StuckRecord, "keyId" | "date" | "turn">) =>
  * 월 목록은 접두사 list로 만든다. 인덱스 키를 두면 동시 쓰기에서 갱신이 유실된다(D5).
  */
 export function kvDrillStore(drills: KVNamespace): DrillStore {
+  async function listByPrefix(prefix: string): Promise<StuckRecord[]> {
+    const names: string[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await drills.list({ prefix, cursor });
+      names.push(...page.keys.map((k) => k.name));
+      if (page.list_complete) break;
+      cursor = page.cursor;
+    }
+    names.sort();
+    const records = await Promise.all(names.map((n) => drills.get<StuckRecord>(n, "json")));
+    return records.filter((r): r is StuckRecord => r !== null);
+  }
+
   return {
     findDrill: (keyId, date) => drills.get<Drill>(`drill:${keyId}:${date}`, "json"),
     saveDrill: async (drill) => {
@@ -21,19 +35,9 @@ export function kvDrillStore(drills: KVNamespace): DrillStore {
       await drills.put(stuckKey(record), JSON.stringify(record));
     },
     // NOTE KV list는 최종 일관성이라 몇 초 전에 쓴 기록이 export에서 빠질 수 있다. 받아들인다.
-    listStuck: async (keyId, yearMonth) => {
-      const names: string[] = [];
-      let cursor: string | undefined;
-      for (;;) {
-        const page = await drills.list({ prefix: `stuck:${keyId}:${yearMonth}`, cursor });
-        names.push(...page.keys.map((k) => k.name));
-        if (page.list_complete) break;
-        cursor = page.cursor;
-      }
-      names.sort();
-      const records = await Promise.all(names.map((n) => drills.get<StuckRecord>(n, "json")));
-      return records.filter((r): r is StuckRecord => r !== null);
-    },
+    listStuck: (keyId, yearMonth) => listByPrefix(`stuck:${keyId}:${yearMonth}`),
+    // 접두사 끝의 ":" 가 주체를 가른다. 없으면 "owner:a" 가 "owner:ab" 의 기록까지 읽는다
+    listAllStuck: (keyId) => listByPrefix(`stuck:${keyId}:`),
     findCursor: (keyId) => drills.get<DrillCursor>(`cursor:${keyId}`, "json"),
     saveCursor: async (keyId, cursor) => {
       await drills.put(`cursor:${keyId}`, JSON.stringify(cursor));

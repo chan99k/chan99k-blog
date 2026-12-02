@@ -46,6 +46,7 @@ export function memorySessionStore(): SessionStore {
   return {
     find: async (id) => sessions.get(id) ?? null,
     save: async (s) => void sessions.set(s.sessionId, s),
+    remove: async (id) => void sessions.delete(id),
   };
 }
 
@@ -127,6 +128,9 @@ export const unsupportedDrillStore: DrillStore = {
   saveDrill: unsupported,
   saveStuck: unsupported,
   listStuck: unsupported,
+  // 기록 화면의 "오늘의 질문 기록"이 부른다. 로컬에는 오늘의 질문이 없으니 기록도 없다.
+  // 던지면 기록 화면이 통째로 실패해 보여서, 이 메서드만 빈 목록을 돌려준다
+  listAllStuck: async () => [],
   findCursor: unsupported,
   saveCursor: unsupported,
 };

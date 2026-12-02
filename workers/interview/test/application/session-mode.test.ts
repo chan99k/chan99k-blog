@@ -14,6 +14,9 @@ function inMemorySessionStore(): SessionStore & { saveCalls: number } {
       this.saveCalls++;
       store.set(session.sessionId, session);
     },
+    async remove(sessionId) {
+      store.delete(sessionId);
+    },
   };
 }
 
