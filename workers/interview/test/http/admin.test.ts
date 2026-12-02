@@ -109,4 +109,35 @@ describe("GET /admin (owner 진입)", () => {
     expect(res.status).toBe(403);
     expect((await res.json() as { error: string }).error).toBe("ACCESS_FORBIDDEN");
   });
+
+  it("next 가 있으면 원래 가려던 주소로 돌려보낸다", async () => {
+    mockJwks();
+    const res = await SELF.fetch(
+      `https://example.com/admin?next=${encodeURIComponent("/interview?q=2026-12-02")}`,
+      { headers: { "cf-access-jwt-assertion": await makeJwt("me@example.com") }, redirect: "manual" },
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/interview?q=2026-12-02");
+    expect(res.headers.get("set-cookie") ?? "").toContain("trial_token=");
+  });
+
+  it.each(["https://evil.example/", "//evil.example/", "/\\evil.example", "interview"])(
+    "next=%j 처럼 밖으로 나가는 주소는 버리고 / 로 보낸다",
+    async (next) => {
+      mockJwks();
+      const res = await SELF.fetch(`https://example.com/admin?next=${encodeURIComponent(next)}`, {
+        headers: { "cf-access-jwt-assertion": await makeJwt("me@example.com") },
+        redirect: "manual",
+      });
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe("/");
+    },
+  );
+
+  it("인증에 실패하면 next 가 있어도 돌려보내지 않는다", async () => {
+    const res = await SELF.fetch("https://example.com/admin?next=/interview", { redirect: "manual" });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
 });

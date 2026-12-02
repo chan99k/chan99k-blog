@@ -3,6 +3,7 @@ import { authenticateOwner } from "../../../application/usecases/AuthenticateOwn
 import { sign } from "../../../infrastructure/crypto/token";
 import type { AppEnv } from "../app";
 import { sessionCookie } from "../cookie";
+import { safeReturnPath } from "../return-to";
 
 const OWNER_TOKEN_TTL_SEC = 86400;
 
@@ -11,7 +12,9 @@ const OWNER_TOKEN_TTL_SEC = 86400;
  *
  * 도메인 전체나 Worker 전체에 걸면 랜딩 페이지까지 막혀 채용 담당자가 로그인 화면을 본다 —
  * 이 라우트가 따로 존재하는 이유가 바로 그 사고를 구조적으로 못 내게 하는 것이다.
- * 여기서 쿠키만 받아 `/`로 돌아가므로 owner도 방문자와 같은 화면을 쓴다.
+ * 여기서 쿠키만 받고, 원래 가려던 주소(`?next=`)로 돌아간다. 면접 화면(`/interview`)은
+ * 정적 자산이라 워커를 거치지 않으므로, 쿠키가 없을 때 화면이 이 경로로 보내고 다시 받는다.
+ * `next` 가 없거나 같은 오리진의 경로가 아니면 `/`로 간다(return-to.ts).
  */
 const admin = new Hono<AppEnv>();
 
@@ -24,7 +27,7 @@ admin.get("/admin", async (c) => {
 
   const token = await sign(record.key, c.env.TOKEN_SIGNING_SECRET, OWNER_TOKEN_TTL_SEC);
   c.header("Set-Cookie", sessionCookie(token, OWNER_TOKEN_TTL_SEC));
-  return c.redirect("/", 302);
+  return c.redirect(safeReturnPath(c.req.query("next")), 302);
 });
 
 export default admin;
