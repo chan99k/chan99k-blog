@@ -88,6 +88,10 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - owner(/admin Cloudflare Access) + reviewer(초대 링크) 2-tier, 익명은 모델 호출 0.
           면접 API 는 `/api/admin/interview/*` 이고 초대 링크의 쿠키로는 부를 수 없다.
           초대 링크(`/?invite=`)는 안내만 보여 준다(질문 채팅은 뒤 조각)
+        - 면접 기록(ADR-045 결정 10, C9K-429). 면접을 끝내면 세션 기록, 대화 원문, 종료 리포트가
+          DRILLS KV 에 만료 없이 남고 `/interview/history` 에서 다시 읽는다. 세션별 지우기,
+          주별 세션 수와 주제 분포, 이전 기록(오늘의 질문 답변) 보기가 있다.
+          API 는 `/api/admin/interview/history*` 이고 owner 전용이다. 배포 전이다
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
         - 프로비저닝 완료 — KV×4, 시크릿 2종, 코퍼스(발행글 1건+페르소나), 커스텀 도메인
@@ -95,6 +99,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - Access 경로 게이팅 실측 — `/`는 200, `/admin`만 cloudflareaccess 로그인으로 302
       remaining:
         - 실측 미완: Claude 스트리밍 정상 경로 (초대 왕복 1회 필요)
+        - 면접 기록의 표현 후보와 승인(조각 7b, C9K-430), 리포트 내려받기, 객체 스토리지 이전
         - 발행글 3건이 draft — 발행 시 코퍼스 재업로드 필요
     - name: 오늘의 질문 (드릴 루틴, 면접 코치 하위 프로젝트 1)
       status: deployed  # 2026-09-28 라이브, 2026-11-28 owner 실사용 확인
