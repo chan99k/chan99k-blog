@@ -1,6 +1,5 @@
 import type { SessionRecordStore, SkippedRecord } from "../../application/ports";
 import type {
-  SessionRecord,
   SessionSummary,
 } from "../../domain/interview/SessionRecord";
 import {
@@ -11,6 +10,7 @@ import {
   readRecordTextForList,
   reportKey,
   sessionIdFromKey,
+  storedFromText,
   transcriptKey,
 } from "../kv/KvSessionRecordStore";
 
@@ -32,16 +32,13 @@ export function memorySessionRecordStore(): SessionRecordStore & {
   putRaw(key: string, value: string, metadata?: unknown): void;
 } {
   const entries = new Map<string, Entry>();
-  // 값이 JSON 이 아니면 던진다. KV 의 "json" 읽기와 같은 계약이다. null 로 돌려주면
-  // 유스케이스 테스트(이 어댑터로 돈다)가 KV 에서의 동작과 다른 것을 보게 된다
-  const read = <T>(key: string): T | null => {
-    const entry = entries.get(key);
-    return entry === undefined ? null : (JSON.parse(entry.value) as T);
-  };
+  // KV 어댑터와 같은 함수로 푼다. 깨진 값은 corrupt 이고 던지지 않는다
+  const read = (key: string) => storedFromText(entries.get(key)?.value ?? null);
+
   return {
     keys: () => [...entries.keys()].sort(),
     putRaw: (key, value, metadata) => void entries.set(key, { value, metadata }),
-    findRecord: async (keyId, sessionId) => read<SessionRecord>(recordKey(keyId, sessionId)),
+    findRecord: async (keyId, sessionId) => read(recordKey(keyId, sessionId)),
     saveRecord: async (record) => {
       entries.set(recordKey(record.keyId, record.sessionId), {
         value: JSON.stringify(record),
@@ -77,8 +74,8 @@ export function memorySessionRecordStore(): SessionRecordStore & {
     saveReport: async (keyId, report) => {
       entries.set(reportKey({ keyId, sessionId: report.sessionId }), { value: JSON.stringify(report) });
     },
-    readTranscript: async (of) => read<unknown>(transcriptKey(of)),
-    readReport: async (of) => read<unknown>(reportKey(of)),
+    readTranscript: async (of) => read(transcriptKey(of)),
+    readReport: async (of) => read(reportKey(of)),
     removeTranscript: async (of) => void entries.delete(transcriptKey(of)),
     removeReport: async (of) => void entries.delete(reportKey(of)),
   };

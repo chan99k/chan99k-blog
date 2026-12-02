@@ -7,7 +7,7 @@ import {
   type SessionSummary,
 } from "../../domain/interview/SessionRecord";
 import { isOwnedBy } from "../../domain/interview/Session";
-import { AppError } from "../../errors";
+import { AppError, CorruptRecordError } from "../../errors";
 import type { SessionRecordStore, SessionStore } from "../ports";
 
 export interface DeleteSessionHistoryInput {
@@ -28,10 +28,15 @@ export interface DeleteSessionHistoryInput {
  * 순서: 원문, 리포트, 진행 세션 사본을 지운 뒤에 기록을 고친다. 중간에 실패하면 기록이
  * 지워지지 않은 채로 남아 다시 누르면 처음부터 다시 지운다. 이미 지운 세션을 다시 지워도 성공한다.
  *
- * 기록을 읽다가 실패한 경우(본문이 JSON 이 아니거나 저장소가 실패)에도 원문과 리포트는
- * 지우고 나서 실패를 던진다. 소유자가 지우라고 한 글자가, 기록 본문이 깨졌다는 이유로 만료
- * 없이 남지 않게 하려는 것이다. 자리는 요청의 주체와 세션 id 로만 계산하므로 남의 것은
- * 지워지지 않는다.
+ * 기록 본문이 손상된 경우(JSON 이 아니다)에는 원문과 리포트를 지우고 나서 실패를 던진다.
+ * 소유자가 지우라고 한 글자가, 기록 본문이 깨졌다는 이유로 만료 없이 남지 않게 하려는
+ * 것이다. 자리는 요청의 주체와 세션 id 로만 계산하므로 남의 것은 지워지지 않는다.
+ *
+ * 저장소가 실패해 기록을 읽지 못한 경우에는 아무것도 지우지 않고 그대로 던진다. 기록이
+ * 멀쩡할 수 있고, 모르는 판일 수도 있다. 화면이 실패라고 답하는데 되돌릴 수 없는 삭제가
+ * 이미 일어나 있으면 안 된다. 둘을 가르는 것은 포트의 Stored 다(손상은 corrupt, 저장소의
+ * 실패는 예외).
+ *
  * 기록이 없거나, 읽을 줄 모르는 판이거나, 본문이 남의 것이면 아무것도 지우지 않고 404 다.
  * 읽을 줄 모르는 판은 이 코드보다 새 코드가 쓴 기록이다(롤백 중일 수 있다). 무엇이 딸려
  * 있는지 모르는 채로 지우지 않는다.
@@ -42,17 +47,17 @@ export async function deleteSessionHistory(
 ): Promise<SessionSummary> {
   const of = { keyId: input.keyId, sessionId: input.sessionId };
 
-  let record: unknown;
-  try {
-    record = await deps.records.findRecord(input.keyId, input.sessionId);
-  } catch (cause) {
+  // 저장소가 실패하면 여기서 던져지고 아무것도 지워지지 않는다
+  const found = await deps.records.findRecord(input.keyId, input.sessionId);
+  if (found.kind === "corrupt") {
     await Promise.allSettled([
       deps.records.removeTranscript(of),
       deps.records.removeReport(of),
       removeOwnLiveSession(deps.sessions, input),
     ]);
-    throw cause;
+    throw new CorruptRecordError("record");
   }
+  const record = found.kind === "value" ? found.value : null;
   // 기준은 기록 본문이 아니라 요청이다(ReadSessionHistory 와 같은 이유)
   if (!isKnownRecord(record) || !belongsTo(record, input)) {
     throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");

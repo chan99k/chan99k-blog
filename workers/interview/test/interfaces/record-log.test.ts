@@ -6,6 +6,7 @@ import {
   logRecordFailure,
   logUnreadableSections,
   recordFailureLine,
+  unavailableSectionsLine,
   unreadableSectionsLine,
 } from "../../src/interfaces/http/record-log";
 
@@ -111,6 +112,11 @@ describe("읽지 못한 구획의 로그", () => {
       `[history] unreadable session=${ID} sections=transcript,report`,
     );
     expect(unreadableSectionsLine(EMAIL, [`bad\n${EMAIL}`])).toBe("[history] unreadable session=other sections=other");
+  });
+
+  it("저장소의 실패로 못 내준 구획은 다른 줄로 남긴다", () => {
+    expect(unavailableSectionsLine(ID, [])).toBeNull();
+    expect(unavailableSectionsLine(ID, ["transcript"])).toBe(`[history] unavailable session=${ID} sections=transcript`);
   });
 
   it("한 줄을 console.error 로 남긴다", () => {

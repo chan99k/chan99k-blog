@@ -114,9 +114,9 @@ describe.each<[string, (tag: string) => Harness]>([
   it("기록을 저장하고 주체와 세션 id 로 찾는다", async () => {
     const { store, me, other } = make(tag("find"));
     await store.saveRecord(record(me, "s1"));
-    expect(await store.findRecord(me, "s1")).toEqual(record(me, "s1"));
-    expect(await store.findRecord(other, "s1")).toBeNull();
-    expect(await store.findRecord(me, "s2")).toBeNull();
+    expect(await store.findRecord(me, "s1")).toEqual({ kind: "value", value: record(me, "s1") });
+    expect(await store.findRecord(other, "s1")).toEqual({ kind: "missing" });
+    expect(await store.findRecord(me, "s2")).toEqual({ kind: "missing" });
   });
 
   it("목록은 그 주체의 요약만 돌려주고, 요약에 주체의 주소가 없다", async () => {
@@ -166,7 +166,7 @@ describe.each<[string, (tag: string) => Harness]>([
     const [summary] = await listOf(store, me);
     expect([...(summary.question ?? "")]).toHaveLength(LIST_QUESTION_CHARS);
     expect(summary.question?.endsWith("…")).toBe(true);
-    expect((await store.findRecord(me, "s1"))?.question).toBe(long);
+    expect(await store.findRecord(me, "s1")).toMatchObject({ kind: "value", value: { question: long } });
   });
 
   it("요약이 없는 기록은 그 키만 기록을 읽어 목록에 넣는다", async () => {
@@ -230,11 +230,24 @@ describe.each<[string, (tag: string) => Harness]>([
     expect((await listOf(store, ab)).map((s) => s.sessionId).sort()).toEqual(["s2", "s3"]);
   });
 
-  it("기록 자리의 값이 JSON 이 아니면 findRecord 가 던진다. 없음(null)으로 답하지 않는다", async () => {
-    const { store, me, putRaw } = make(tag("badjson"));
-    await putRaw(`session:${me}:s1`, "{깨진 값");
-    await expect(store.findRecord(me, "s1")).rejects.toThrow();
-    expect(await store.findRecord(me, "s2")).toBeNull();
+  it("값이 없음, JSON 으로 풀리는 값, JSON 이 아닌 값을 가르고 어느 것도 던지지 않는다", async () => {
+    const { store, me, putRaw } = make(tag("stored"));
+    const of = (sessionId: string) => ({ keyId: me, sessionId });
+    await putRaw(`session:${me}:bad`, "{깨진 값");
+    await putRaw(`transcript:${me}:bad`, "{깨진 값");
+    await putRaw(`report:${me}:bad`, "");
+    // JSON 으로는 풀리지만 기록의 모양이 아닌 값. 손상이 아니라 값이다. 모양은 호출부가 본다
+    await putRaw(`session:${me}:odd`, JSON.stringify({ schemaVersion: 2, shape: "new" }));
+    await putRaw(`transcript:${me}:odd`, "null");
+
+    expect(await store.findRecord(me, "bad")).toEqual({ kind: "corrupt" });
+    expect(await store.readTranscript(of("bad"))).toEqual({ kind: "corrupt" });
+    expect(await store.readReport(of("bad"))).toEqual({ kind: "corrupt" });
+    expect(await store.findRecord(me, "odd")).toEqual({ kind: "value", value: { schemaVersion: 2, shape: "new" } });
+    expect(await store.readTranscript(of("odd"))).toEqual({ kind: "value", value: null });
+    expect(await store.findRecord(me, "none")).toEqual({ kind: "missing" });
+    expect(await store.readTranscript(of("none"))).toEqual({ kind: "missing" });
+    expect(await store.readReport(of("none"))).toEqual({ kind: "missing" });
   });
 
   it("목록에서 뺀 기록을 세션 id 와 이유로 알려 준다", async () => {
@@ -273,7 +286,7 @@ describe.each<[string, (tag: string) => Harness]>([
     expect(skipped).toEqual([]);
     // 이 코드가 그 기록을 다시 써도(지우기) 저장된 주제는 바뀌지 않는다
     await store.saveRecord({ ...(fresh as SessionRecord), deletedAt: "2026-12-03T00:00:00.000Z" });
-    expect(((await store.findRecord(me, "s1")) as SessionRecord).topic).toBe("cooking");
+    expect(await store.findRecord(me, "s1")).toMatchObject({ kind: "value", value: { topic: "cooking" } });
     expect(listMetaOf(fresh as SessionRecord).topic).toBe("cooking");
   });
 
@@ -287,25 +300,20 @@ describe.each<[string, (tag: string) => Harness]>([
     expect(await listOf(store, me)).toEqual([expect.objectContaining({ sessionId: "s1", turnCount: 4 })]);
   });
 
-  it("원문과 리포트 자리의 값이 JSON 이 아니면 읽기가 던진다", async () => {
-    const { store, me, putRaw } = make(tag("badarchive"));
-    await putRaw(`transcript:${me}:s1`, "{깨진 값");
-    await putRaw(`report:${me}:s1`, "{깨진 값");
-    await expect(store.readTranscript({ keyId: me, sessionId: "s1" })).rejects.toThrow();
-    await expect(store.readReport({ keyId: me, sessionId: "s1" })).rejects.toThrow();
-  });
-
   it("원문과 리포트를 저장하고 주체와 세션 id 로 읽는다", async () => {
     const { store, me, other } = make(tag("archive"));
     const of = { keyId: me, sessionId: "s1" };
     const messages = [{ role: "assistant" as const, content: "질문" }];
     await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s1", messages });
     await store.saveReport(me, report("s1"));
-    expect(await store.readTranscript(of)).toEqual({ schemaVersion: 1, sessionId: "s1", messages });
-    expect(await store.readReport(of)).toEqual(report("s1"));
+    expect(await store.readTranscript(of)).toEqual({
+      kind: "value",
+      value: { schemaVersion: 1, sessionId: "s1", messages },
+    });
+    expect(await store.readReport(of)).toEqual({ kind: "value", value: report("s1") });
     // 다른 주체, 다른 세션으로는 읽히지 않는다
-    expect(await store.readTranscript({ keyId: other, sessionId: "s1" })).toBeNull();
-    expect(await store.readReport({ keyId: me, sessionId: "s2" })).toBeNull();
+    expect(await store.readTranscript({ keyId: other, sessionId: "s1" })).toEqual({ kind: "missing" });
+    expect(await store.readReport({ keyId: me, sessionId: "s2" })).toEqual({ kind: "missing" });
   });
 
   it("지우기는 그 주체의 그 세션의 그 종류 하나만 지우고, 없는 것에도 성공한다", async () => {
@@ -322,17 +330,17 @@ describe.each<[string, (tag: string) => Harness]>([
     await store.removeTranscript(s1);
     await store.removeTranscript(s1);
 
-    expect(await store.readTranscript(s1)).toBeNull();
-    expect(await store.readReport(s1)).not.toBeNull();
-    expect(await store.readTranscript(s2)).not.toBeNull();
-    expect(await store.readTranscript(theirs)).not.toBeNull();
+    expect(await store.readTranscript(s1)).toEqual({ kind: "missing" });
+    expect((await store.readReport(s1)).kind).toBe("value");
+    expect((await store.readTranscript(s2)).kind).toBe("value");
+    expect((await store.readTranscript(theirs)).kind).toBe("value");
     // 세션 기록은 이 길로 지워지지 않는다
-    expect(await store.findRecord(me, "s1")).not.toBeNull();
+    expect((await store.findRecord(me, "s1")).kind).toBe("value");
 
     await store.removeReport(s1);
-    expect(await store.readReport(s1)).toBeNull();
-    expect(await store.readReport(s2)).not.toBeNull();
-    expect(await store.readReport(theirs)).not.toBeNull();
+    expect(await store.readReport(s1)).toEqual({ kind: "missing" });
+    expect((await store.readReport(s2)).kind).toBe("value");
+    expect((await store.readReport(theirs)).kind).toBe("value");
   });
 });
 
@@ -387,6 +395,27 @@ describe("목록용 요약(metadata)", () => {
     expect(reading.kind === "summary" && reading.summary.sessionId).toBe("from-key");
     const fromRecord = readRecordForList(record("owner:x", "s1"), { keyId: "owner:x", sessionId: "s1" });
     expect(fromRecord.kind === "summary" && fromRecord.summary.sessionId).toBe("s1");
+  });
+});
+
+describe("KvSessionRecordStore 는 저장소의 실패를 손상으로 바꾸지 않는다", () => {
+  it("KV 의 get 이 던지면 읽기도 던진다. corrupt 나 missing 으로 답하지 않는다", async () => {
+    const failing = new Proxy(env.DRILLS, {
+      get(target, prop) {
+        if (prop === "get") {
+          return async () => {
+            throw new Error("KV 일시 오류");
+          };
+        }
+        const value = Reflect.get(target, prop);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as KVNamespace;
+    const store = kvSessionRecordStore(failing);
+    const of = { keyId: "owner:kv-fail", sessionId: "s1" };
+    await expect(store.findRecord(of.keyId, of.sessionId)).rejects.toThrow("KV 일시 오류");
+    await expect(store.readTranscript(of)).rejects.toThrow("KV 일시 오류");
+    await expect(store.readReport(of)).rejects.toThrow("KV 일시 오류");
   });
 });
 

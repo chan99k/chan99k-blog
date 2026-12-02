@@ -1,4 +1,9 @@
-import type { ArchiveRef, SessionRecordStore, SkippedRecord } from "../../application/ports";
+import type {
+  ArchiveRef,
+  SessionRecordStore,
+  SkippedRecord,
+  Stored,
+} from "../../application/ports";
 import {
   displayTopic,
   isCount,
@@ -143,6 +148,20 @@ export function sessionIdFromKey(name: string, prefix: string): string | null {
   return rest === "" || rest.includes(":") ? null : rest;
 }
 
+/**
+ * 글자로 받은 값을 Stored 로 푼다. 값을 "json" 으로 받지 않고 글자로 받아 여기서 푸는 이유:
+ * "json" 으로 받으면 깨진 값과 저장소의 실패가 같은 예외로 와서 가를 수 없다. 이 함수는
+ * 던지지 않는다. 그래서 어댑터의 읽기가 던졌다면 그것은 저장소의 실패다.
+ */
+export function storedFromText(text: string | null): Stored {
+  if (text === null) return { kind: "missing" };
+  try {
+    return { kind: "value", value: JSON.parse(text) as unknown };
+  } catch {
+    return { kind: "corrupt" };
+  }
+}
+
 /** 기록 본문을 읽은 결과. 목록에 넣을 한 줄이거나, 왜 뺐는지다 */
 export type RecordReading =
   | { kind: "summary"; summary: SessionSummary }
@@ -184,13 +203,9 @@ export function readRecordTextForList(
   text: string,
   who: { keyId: string; sessionId: string },
 ): RecordReading {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { kind: "skipped", reason: "unreadable" };
-  }
-  return readRecordForList(value, who);
+  const stored = storedFromText(text);
+  if (stored.kind !== "value") return { kind: "skipped", reason: "unreadable" };
+  return readRecordForList(stored.value, who);
 }
 
 /**
@@ -203,9 +218,9 @@ export function readRecordTextForList(
  */
 export function kvSessionRecordStore(kv: KVNamespace): SessionRecordStore {
   return {
-    // 값이 JSON 이 아니면 던진다(KV 의 "json" 읽기가 그렇다). 깨진 기록을 "없음"으로
-    // 돌려주면 recordSession 이 그 자리를 덮어쓴다. in-memory 어댑터도 같이 던진다
-    findRecord: (keyId, sessionId) => kv.get<SessionRecord>(recordKey(keyId, sessionId), "json"),
+    // 글자로 받아 직접 푼다(storedFromText). kv.get 이 던지면 저장소의 실패다
+    findRecord: async (keyId, sessionId) =>
+      storedFromText(await kv.get(recordKey(keyId, sessionId), "text")),
     saveRecord: async (record) => {
       await kv.put(recordKey(record.keyId, record.sessionId), JSON.stringify(record), {
         metadata: listMetaOf(record),
@@ -263,8 +278,8 @@ export function kvSessionRecordStore(kv: KVNamespace): SessionRecordStore {
     saveReport: async (keyId, report) => {
       await kv.put(reportKey({ keyId, sessionId: report.sessionId }), JSON.stringify(report));
     },
-    readTranscript: (of) => kv.get<unknown>(transcriptKey(of), "json"),
-    readReport: (of) => kv.get<unknown>(reportKey(of), "json"),
+    readTranscript: async (of) => storedFromText(await kv.get(transcriptKey(of), "text")),
+    readReport: async (of) => storedFromText(await kv.get(reportKey(of), "text")),
     removeTranscript: (of) => kv.delete(transcriptKey(of)),
     removeReport: (of) => kv.delete(reportKey(of)),
   };

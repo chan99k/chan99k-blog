@@ -8,17 +8,17 @@ import {
   type SessionSummary,
   type StoredReport,
 } from "../../domain/interview/SessionRecord";
-import { AppError } from "../../errors";
+import { AppError, CorruptRecordError } from "../../errors";
 import type { SessionRecordStore } from "../ports";
 
-/** 상세의 구획 가운데 저장된 값을 읽지 못한 것 */
-export type UnreadableSection = "transcript" | "report";
+/** 상세의 구획 가운데 기록은 있다고 하는데 내주지 못한 것 */
+export type HistorySection = "transcript" | "report";
 
 export interface ReadSessionHistoryResult {
   session: SessionSummary;
-  /** 대화 원문. 지웠거나 읽지 못했으면 null */
+  /** 대화 원문. 지웠거나 내주지 못했으면 null */
   messages: Message[] | null;
-  /** 종료 리포트. 만들지 못했거나 지웠거나 읽지 못했으면 null */
+  /** 종료 리포트. 만들지 못했거나 지웠거나 내주지 못했으면 null */
   report: StoredReport | null;
   /**
    * 이 세션에서 나온 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 빈 배열이다.
@@ -26,12 +26,16 @@ export interface ReadSessionHistoryResult {
    */
   candidates: never[];
   /**
-   * 기록은 있다고 하는데 읽지 못한 구획. 값이 JSON 이 아니거나, 읽을 줄 모르는 판이거나,
-   * 모양이 틀리거나, 저장소가 실패했다. 화면은 그 구획에 "읽지 못했습니다"를 보여 주고
-   * 라우트는 로그를 남긴다. 구획 하나 때문에 상세 전체를 실패시키지 않는 이유: 상세가 열려야
-   * 지우기 단추가 보이고, 읽지 못하는 원문도 지울 수는 있어야 한다
+   * 저장된 값이 손상된 구획. 값이 없거나, JSON 이 아니거나, 읽을 줄 모르는 판이거나, 모양이
+   * 틀리다. 다시 읽어도 같다. 화면은 "읽지 못했습니다"와 함께 지우기를 권한다.
+   * 구획 하나 때문에 상세 전체를 실패시키지 않는 이유: 상세가 열려야 지우기 단추가 보인다
    */
-  unreadable: UnreadableSection[];
+  unreadable: HistorySection[];
+  /**
+   * 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 화면은 "잠시 뒤 다시
+   * 시도"를 안내하고 지우기를 권하지 않는다
+   */
+  unavailable: HistorySection[];
 }
 
 /**
@@ -42,7 +46,9 @@ export async function readSessionHistory(
   deps: { records: SessionRecordStore },
   input: { keyId: string; sessionId: string },
 ): Promise<ReadSessionHistoryResult> {
-  const record: unknown = await deps.records.findRecord(input.keyId, input.sessionId);
+  const found = await deps.records.findRecord(input.keyId, input.sessionId);
+  if (found.kind === "corrupt") throw new CorruptRecordError("record");
+  const record = found.kind === "value" ? found.value : null;
   // 읽을 줄 모르는 판의 기록, 그리고 본문이 요청과 다른 주체나 세션의 것인 기록은 없는
   // 것으로 본다. 기준은 저장소가 돌려준 본문이 아니라 요청(인증된 주체)이다
   if (!isKnownRecord(record) || !belongsTo(record, input)) {
@@ -50,24 +56,27 @@ export async function readSessionHistory(
   }
 
   const of = { keyId: input.keyId, sessionId: input.sessionId };
-  const unreadable: UnreadableSection[] = [];
+  const unreadable: HistorySection[] = [];
+  const unavailable: HistorySection[] = [];
 
   let messages: Message[] | null = null;
   if (record.hasTranscript) {
-    const value = await deps.records.readTranscript(of).catch(() => undefined);
-    if (isKnownTranscript(value)) messages = value.messages;
-    // 기록은 있다고 하는데 값이 없는 경우(null)도 읽지 못한 것이다
+    const stored = await deps.records.readTranscript(of).catch(() => null);
+    if (stored === null) unavailable.push("transcript");
+    // 기록은 있다고 하는데 값이 없는 경우(missing)도 손상이다
+    else if (stored.kind === "value" && isKnownTranscript(stored.value)) messages = stored.value.messages;
     else unreadable.push("transcript");
   }
 
   let report: StoredReport | null = null;
   if (record.hasReport) {
-    const value = await deps.records.readReport(of).catch(() => undefined);
-    if (isKnownReport(value)) report = reportOf(value);
+    const stored = await deps.records.readReport(of).catch(() => null);
+    if (stored === null) unavailable.push("report");
+    else if (stored.kind === "value" && isKnownReport(stored.value)) report = reportOf(stored.value);
     else unreadable.push("report");
   }
 
-  return { session: summarize(record), messages, report, candidates: [], unreadable };
+  return { session: summarize(record), messages, report, candidates: [], unreadable, unavailable };
 }
 
 /** 아는 필드만 골라 내보낸다. 저장된 값에 더 있는 필드를 화면으로 흘리지 않는다 */

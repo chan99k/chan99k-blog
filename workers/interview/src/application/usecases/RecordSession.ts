@@ -10,6 +10,7 @@ import {
   transcriptOf,
   type SessionRecord,
 } from "../../domain/interview/SessionRecord";
+import { CorruptRecordError } from "../../errors";
 import type { KeyStore, SessionRecordStore } from "../ports";
 
 export interface RecordSessionInput {
@@ -75,10 +76,13 @@ export async function recordSession(
     if (!owner || !isOwner(owner)) return null;
 
     stage = "existing";
-    const existing: unknown = await deps.records.findRecord(keyId, session.sessionId);
-    if (existing !== null) {
-      const intact = isKnownRecord(existing) && belongsTo(existing, of) && !isDeleted(existing);
-      return intact ? existing : null;
+    const existing = await deps.records.findRecord(keyId, session.sessionId);
+    // 그 자리에 손상된 값이 있으면 덮어쓰지 않고 실패한다. 무엇이 있었는지 모른다
+    if (existing.kind === "corrupt") throw new CorruptRecordError("record");
+    if (existing.kind === "value") {
+      const found = existing.value;
+      const intact = isKnownRecord(found) && belongsTo(found, of) && !isDeleted(found);
+      return intact ? found : null;
     }
 
     stage = "transcript";

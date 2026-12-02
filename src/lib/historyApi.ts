@@ -30,8 +30,10 @@ export interface HistoryDetail {
   report: StoredReport | null;
   /** 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 비어 있다 */
   candidates: unknown[];
-  /** 저장된 값을 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
+  /** 저장된 값이 손상돼 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
   unreadable?: ("transcript" | "report")[];
+  /** 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 다시 시도하면 된다 */
+  unavailable?: ("transcript" | "report")[];
 }
 
 export async function listHistory(): Promise<HistoryList> {

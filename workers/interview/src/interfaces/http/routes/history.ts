@@ -5,7 +5,7 @@ import { listLegacyRecords } from "../../../application/usecases/ListLegacyRecor
 import { readSessionHistory } from "../../../application/usecases/ReadSessionHistory";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
-import { logListSkipped, logUnreadableSections } from "../record-log";
+import { logListSkipped, logUnavailableSections, logUnreadableSections } from "../record-log";
 
 // 세션 id 는 서버가 crypto.randomUUID() 로 만든다. 그 모양이 아니면 저장소를 읽지 않는다
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -49,6 +49,7 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
     const sessionId = validSessionId(c.req.param("sessionId"));
     const result = await readSessionHistory(c.get("container"), { keyId: c.get("key"), sessionId });
     logUnreadableSections(sessionId, result.unreadable);
+    logUnavailableSections(sessionId, result.unavailable);
     return c.json(result);
   });
 

@@ -67,3 +67,15 @@ export function logUnreadableSections(sessionId: string, sections: readonly stri
   const line = unreadableSectionsLine(sessionId, sections);
   if (line !== null) console.error(line);
 }
+
+/** 상세에서 저장소의 실패로 내주지 못한 구획의 로그. 손상(unreadable)과 줄을 달리해 가른다 */
+export function unavailableSectionsLine(sessionId: string, sections: readonly string[]): string | null {
+  if (sections.length === 0) return null;
+  const id = SESSION_ID.test(sessionId) ? sessionId : "other";
+  return `[history] unavailable session=${id} sections=${sections.map(safeWord).join(",")}`;
+}
+
+export function logUnavailableSections(sessionId: string, sections: readonly string[]): void {
+  const line = unavailableSectionsLine(sessionId, sections);
+  if (line !== null) console.error(line);
+}

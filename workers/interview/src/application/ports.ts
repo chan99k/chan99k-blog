@@ -38,6 +38,21 @@ export interface ArchiveRef {
   sessionId: string;
 }
 
+/**
+ * 저장소에서 값 하나를 읽은 결과. 셋 가운데 하나다.
+ * - missing: 그 자리에 값이 없다
+ * - value: 값이 있고 JSON 으로 풀렸다. 판과 모양은 호출부가 도메인의 함수로 확인한다
+ * - corrupt: 값이 있는데 JSON 이 아니다. 다시 읽어도 같은 결과인, 값 자체의 손상이다
+ *
+ * 저장소가 실패한 경우(네트워크, 한도)는 이 셋에 넣지 않고 던진다. 둘을 가르는 이유:
+ * 손상은 기다려도 낫지 않으니 치우는 쪽으로 가야 하고, 저장소의 실패는 잠시 뒤에 다시
+ * 하면 된다. 같은 예외로 받으면 일시적인 오류에 되돌릴 수 없는 삭제를 하게 된다.
+ */
+export type Stored =
+  | { kind: "missing" }
+  | { kind: "value"; value: unknown }
+  | { kind: "corrupt" };
+
 /** 목록에서 빠진 기록 하나. 세션 id 와 이유만 든다. 주체와 내용은 싣지 않는다 */
 export interface SkippedRecord {
   sessionId: string;
@@ -63,10 +78,10 @@ export interface RecordListing {
  */
 export interface SessionRecordStore {
   /**
-   * 저장된 값을 그대로 돌려준다. 판(schemaVersion)이나 주인을 확인하는 일은 호출부가
-   * 도메인의 isKnownRecord, belongsTo 로 한다
+   * 저장된 값을 Stored 로 돌려준다. 판(schemaVersion)이나 주인을 확인하는 일은 호출부가
+   * 도메인의 isKnownRecord, belongsTo 로 한다. 저장소가 실패했을 때만 던진다
    */
-  findRecord(keyId: string, sessionId: string): Promise<SessionRecord | null>;
+  findRecord(keyId: string, sessionId: string): Promise<Stored>;
   /** 기록을 쓰고, 목록이 기록을 하나씩 다시 읽지 않도록 목록용 요약도 함께 맞춘다 */
   saveRecord(record: SessionRecord): Promise<void>;
   /**
@@ -78,11 +93,11 @@ export interface SessionRecordStore {
   saveTranscript(keyId: string, transcript: SessionTranscript): Promise<void>;
   saveReport(keyId: string, report: StoredReport): Promise<void>;
   /**
-   * 저장된 값을 그대로 돌려준다(없으면 null, JSON 이 아니면 던진다). 판과 모양을 확인하는
-   * 일은 호출부가 도메인의 isKnownTranscript, isKnownReport 로 한다
+   * 저장된 값을 Stored 로 돌려준다. 판과 모양을 확인하는 일은 호출부가 도메인의
+   * isKnownTranscript, isKnownReport 로 한다. 저장소가 실패했을 때만 던진다
    */
-  readTranscript(of: ArchiveRef): Promise<unknown>;
-  readReport(of: ArchiveRef): Promise<unknown>;
+  readTranscript(of: ArchiveRef): Promise<Stored>;
+  readReport(of: ArchiveRef): Promise<Stored>;
   /** 그 세션의 원문을 지운다. 이미 없어도 조용히 성공한다 */
   removeTranscript(of: ArchiveRef): Promise<void>;
   /** 그 세션의 리포트를 지운다. 이미 없어도 조용히 성공한다 */
