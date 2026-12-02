@@ -18,6 +18,10 @@
  *   4. out/ 전체 텍스트 산출물에 preview의 본문(raw)이 등장하지 않는다
  *   5. sitemap.xml / feed.xml에 preview 슬러그가 없다
  *   6. preview 페이지에 noindex 메타가 있다
+ *
+ * FAQ 추가 (2026-12-02, C9K-428): 공개 경계는 FAQ 도 status: published 하나다.
+ *   7. out/ 전체 텍스트 산출물에 draft FAQ 의 질문과 답이 등장하지 않는다
+ *      (단, 같은 글자가 발행된 FAQ 에도 있으면 그 FAQ 의 것이므로 누출로 세지 않는다)
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -42,7 +46,13 @@ const previews = posts
   .filter((p) => p.status === 'preview')
   .map((p) => ({ title: p.title, summary: p.summary ?? '', slug: p.slug, permalink: p.permalink, raw: p.raw ?? '' }))
 
-if (drafts.length === 0 && previews.length === 0) {
+const faqs = existsSync('.velite/faq.json') ? JSON.parse(readFileSync('.velite/faq.json', 'utf8')) : []
+// 답은 문단별로 나눠 본다. 줄바꿈이 든 덩어리는 JSON 이나 HTML 에서 이스케이프되어 글자 비교가 맞지 않는다
+const faqPieces = (f) => [f.question, ...(f.answerText ?? '').split('\n\n')].filter((t) => t.length >= 8)
+const publishedFaqTexts = new Set(faqs.filter((f) => f.status === 'published').flatMap(faqPieces))
+const draftFaqs = faqs.filter((f) => f.status !== 'published')
+
+if (drafts.length === 0 && previews.length === 0 && draftFaqs.length === 0) {
   console.log('[draft-leak] draft/preview 콘텐츠 없음, 검사 스킵')
   process.exit(0)
 }
@@ -115,6 +125,18 @@ for (const p of previews) {
   }
 }
 
+for (const f of draftFaqs) {
+  // 7. 질문과 답 모두. 발행된 FAQ 가 같은 글자를 쓰면 그쪽 것이라 건너뛴다
+  for (const piece of faqPieces(f)) {
+    if (publishedFaqTexts.has(piece)) continue
+    for (const needle of needles(piece)) {
+      for (const file of files) {
+        if (file.body.includes(needle)) leaks.push(`[faq:${f.slug}] draft FAQ 글자 노출 "${piece.slice(0, 20)}": ${file.path}`)
+      }
+    }
+  }
+}
+
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)
   for (const l of [...new Set(leaks)]) console.error(`  - ${l}`)
@@ -122,5 +144,5 @@ if (leaks.length > 0) {
 }
 
 console.log(
-  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, 산출물 ${files.length}개 파일 검사 통과`
+  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, draft FAQ ${draftFaqs.length}건, 산출물 ${files.length}개 파일 검사 통과`
 )

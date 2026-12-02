@@ -5,16 +5,26 @@
 // 이미 올라가 있으면 지운다. draft 로 내린 글이 면접관 자료에 남는 사고를 막는다(C9K-264).
 
 const POST_PREFIX = "posts:";
+const FAQ_PREFIX = "faq:";
 
 /**
  * @param {Array<{slug: string, status: string, raw?: string}>} posts .velite/posts.json 의 내용
- * @param {string[]} existingKeys CORPUS KV 에 지금 있는 posts: 키
+ * @param {string[]} existingKeys CORPUS KV 에 지금 있는 posts: 와 faq: 키
+ * @param {Array<{slug: string, status: string, question: string, answerText?: string}>} [faqs] .velite/faq.json 의 내용
  * @returns {{put: Array<{key: string, body: string}>, del: string[]}}
+ *
+ * FAQ 는 질문과 답(번호 칩 없는 글자)을 한 본문으로 올린다. 키 접두사 `faq:` 는 이 조각의 임시 선택이고,
+ * 자료를 `public:` 접두사로 가르는 일은 모델이 자료를 읽기 시작하는 조각에서 한다(C9K-399 결정 7).
  */
-export function planCorpus(posts, existingKeys) {
-  const published = posts.filter((p) => p.status === "published");
-  const put = published.map((p) => ({ key: `${POST_PREFIX}${p.slug}`, body: p.raw ?? "" }));
+export function planCorpus(posts, existingKeys, faqs = []) {
+  const publishedPosts = posts.filter((p) => p.status === "published");
+  const publishedFaqs = faqs.filter((f) => f.status === "published");
+  const put = [
+    ...publishedPosts.map((p) => ({ key: `${POST_PREFIX}${p.slug}`, body: p.raw ?? "" })),
+    ...publishedFaqs.map((f) => ({ key: `${FAQ_PREFIX}${f.slug}`, body: `${f.question}\n\n${f.answerText ?? ""}` })),
+  ];
   const keep = new Set(put.map((p) => p.key));
-  const del = existingKeys.filter((k) => k.startsWith(POST_PREFIX) && !keep.has(k));
+  const managed = (k) => k.startsWith(POST_PREFIX) || k.startsWith(FAQ_PREFIX);
+  const del = existingKeys.filter((k) => managed(k) && !keep.has(k));
   return { put, del };
 }

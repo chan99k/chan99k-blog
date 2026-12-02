@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 발행글(status:published)의 raw 본문 + SOUL.md 페르소나를 CORPUS KV에 업로드한다.
+// 발행글(status:published)의 raw 본문 + 발행된 FAQ + SOUL.md 페르소나를 CORPUS KV에 업로드한다.
 // 사용: 보통은 레포 루트의 `npm run deploy` 가 배포 뒤에 이 스크립트를 실행한다(ADR-045 결정 2).
 //       따로 돌릴 때는 workers/interview/ 에서 node scripts/upload-corpus.mjs
 // 선행: 레포 루트에서 `npm run build`로 .velite 생성, SOUL.md 존재,
@@ -8,13 +8,17 @@
 // 발행글이 아닌 posts: 키는 지운다. draft로 내린 글이 면접관 자료에 남지 않게 하려는 것이다(C9K-264).
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { planCorpus } from "./corpus-plan.mjs";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 const POSTS = JSON.parse(readFileSync(join(REPO_ROOT, ".velite", "posts.json"), "utf8"));
+// FAQ 는 아직 없을 수도 있다(콘텐츠가 없으면 velite 가 빈 배열을 쓴다)
+const FAQS = existsSync(join(REPO_ROOT, ".velite", "faq.json"))
+  ? JSON.parse(readFileSync(join(REPO_ROOT, ".velite", "faq.json"), "utf8"))
+  : [];
 const SOUL = join(REPO_ROOT, "SOUL.md");
 const tmp = mkdtempSync(join(tmpdir(), "corpus-"));
 
@@ -57,10 +61,10 @@ function kvListKeys(prefix) {
   return JSON.parse(out).map((k) => k.name);
 }
 
-// 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행글만 올리고 나머지 posts: 키는 지운다).
-const plan = planCorpus(POSTS, kvListKeys("posts:"));
+// 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행글과 발행된 FAQ 만 올리고 나머지 posts:, faq: 키는 지운다).
+const plan = planCorpus(POSTS, [...kvListKeys("posts:"), ...kvListKeys("faq:")], FAQS);
 
-// 1) 발행글 본문
+// 1) 발행글 본문과 발행된 FAQ
 for (const { key, body } of plan.put) {
   const f = join(tmp, `${key.replace(":", "-")}.txt`);
   writeFileSync(f, body);
@@ -68,7 +72,7 @@ for (const { key, body } of plan.put) {
   console.log(`uploaded ${key}`);
 }
 
-// 2) 발행글이 아닌 글 키 삭제 (draft로 내렸거나 slug가 바뀐 글)
+// 2) 발행되지 않은 글과 FAQ 키 삭제 (draft로 내렸거나 slug가 바뀐 것)
 for (const key of plan.del) {
   kvDelete(key);
   console.log(`deleted ${key}`);
@@ -78,4 +82,4 @@ for (const key of plan.del) {
 kvPut("persona:default", SOUL);
 console.log("uploaded persona:default");
 
-console.log(`\n완료: 발행글 ${plan.put.length}건 + 페르소나 1건, 삭제 ${plan.del.length}건`);
+console.log(`\n완료: 발행글과 FAQ ${plan.put.length}건 + 페르소나 1건, 삭제 ${plan.del.length}건`);
