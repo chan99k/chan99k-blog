@@ -74,10 +74,15 @@ export default function RootLayout({
                 }
                 // 메뉴 패널을 접거나 편 선택. 첫 페인트 전에 심어 두면 CSS 가 그 선택대로 그린다.
                 // 하이드레이션 뒤에야 맞추면 패널 폭만큼 본문이 튄다(usePanelOpen.ts)
-                var panel = localStorage.getItem('shell-panel-open');
-                if (panel === '1' || panel === '0') root.setAttribute('data-panel', panel);
+                // 저장소가 막혀 읽기가 던져도 아래의 소유자 표시와 전환 효과 설정은 이어 간다
+                try {
+                  var panel = localStorage.getItem('shell-panel-open');
+                  if (panel === '1' || panel === '0') root.setAttribute('data-panel', panel);
+                } catch (e) {}
                 // 소유자 표시(owner_hint 쿠키). 첫 화면의 레일을 소유자에게는 펴 둔 채로 그린다(LandingRail.tsx)
-                if (document.cookie.split('; ').indexOf('owner_hint=1') !== -1) root.setAttribute('data-owner', '1');
+                try {
+                  if (document.cookie.split('; ').indexOf('owner_hint=1') !== -1) root.setAttribute('data-owner', '1');
+                } catch (e) {}
                 setTimeout(function() {
                   root.style.setProperty('--theme-transition', 'background 200ms ease, color 200ms ease, border-color 200ms ease');
                 }, 100);
