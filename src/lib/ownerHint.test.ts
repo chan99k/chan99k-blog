@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { hasOwnerHint } from "./ownerHint";
+import { describe, expect, it, afterEach, vi } from "vitest";
+import { hasOwnerHint, readOwnerHint } from "./ownerHint";
 
 describe("hasOwnerHint", () => {
   it("표시 쿠키가 있으면 true", () => {
@@ -11,5 +11,27 @@ describe("hasOwnerHint", () => {
     for (const cookie of ["", "theme=dark", "owner_hint=0", "owner_hint=", "not_owner_hint=1", "owner_hint=10"]) {
       expect(hasOwnerHint(cookie), JSON.stringify(cookie)).toBe(false);
     }
+  });
+});
+
+describe("readOwnerHint", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("이 브라우저의 쿠키에서 표시를 읽는다", () => {
+    vi.stubGlobal("document", { cookie: "theme=dark; owner_hint=1" });
+    expect(readOwnerHint()).toBe(true);
+    vi.stubGlobal("document", { cookie: "theme=dark" });
+    expect(readOwnerHint()).toBe(false);
+  });
+
+  it("쿠키 접근이 던지면 방문자로 본다", () => {
+    vi.stubGlobal("document", {
+      get cookie(): string {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    });
+    expect(readOwnerHint()).toBe(false);
   });
 });

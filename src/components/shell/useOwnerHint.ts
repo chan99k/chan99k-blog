@@ -1,10 +1,10 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { hasOwnerHint } from "@/lib/ownerHint";
+import { readOwnerHint } from "@/lib/ownerHint";
 
 const subscribeNothing = () => () => {};
-const getSnapshot = () => hasOwnerHint(document.cookie);
+const getSnapshot = () => readOwnerHint();
 // 정적 HTML 은 누구에게나 같은 것이 나간다. 소유자 메뉴는 하이드레이션 뒤에만 나타난다
 const getServerSnapshot = () => false;
 

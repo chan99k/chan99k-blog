@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { hasOwnerHint } from "@/lib/ownerHint";
+import { readOwnerHint } from "@/lib/ownerHint";
 import { MenuIcon } from "./icons";
 import LeftRail from "./LeftRail";
 import { useDismiss } from "./useDismiss";
@@ -35,7 +35,7 @@ export default function LandingRail() {
   // 인라인 스크립트가 심은 속성을 한 번 지우게 된다
   useEffect(() => {
     const root = document.documentElement;
-    if (hasOwnerHint(document.cookie)) root.setAttribute("data-owner", "1");
+    if (readOwnerHint()) root.setAttribute("data-owner", "1");
     else root.removeAttribute("data-owner");
   }, [owner]);
 

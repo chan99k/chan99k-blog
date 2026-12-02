@@ -134,4 +134,77 @@ describe("themeStore", () => {
     expect(dom.store.get("theme")).toBe("dark");
     expect((document as unknown as { cookie: string }).cookie).toContain("theme=dark");
   });
+
+  it("저장된 값이 테마가 아니면 system 으로 시작한다", async () => {
+    setupDom({ stored: "sepia", osDark: true });
+    const store = await loadStore();
+    store.subscribe(() => {});
+    expect(store.getSnapshot()).toBe("system");
+  });
+});
+
+/**
+ * 저장소가 막힌 브라우저(쿠키와 사이트 데이터 차단, 일부 비공개 모드, 임베드)에서는
+ * `localStorage` 라는 이름에 손대는 것만으로 SecurityError 가 난다. 그 예외가 새면 셸을 쓰는
+ * 모든 화면이 "This page couldn't load" 로 죽는다 (PR #16 리뷰에서 재현).
+ */
+describe("themeStore: 저장소가 막힌 환경", () => {
+  function blockStorage(opts: { cookieToo?: boolean } = {}) {
+    const deny = () => {
+      throw new DOMException("The operation is insecure.", "SecurityError");
+    };
+    // stubGlobal 이 원래 값을 기억해 두므로 beforeEach 의 unstubAllGlobals 가 되돌린다
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: deny });
+    if (opts.cookieToo) {
+      Object.defineProperty(document, "cookie", { configurable: true, get: deny, set: deny });
+    }
+  }
+
+  it("읽기가 던져도 구독이 죽지 않고 system 으로 시작해 OS 테마를 따른다", async () => {
+    const dom = setupDom({ osDark: true });
+    blockStorage();
+    const store = await loadStore();
+    expect(() => store.subscribe(() => {})).not.toThrow();
+    expect(store.getSnapshot()).toBe("system");
+    expect(dom.dataTheme()).toBe("dark");
+    dom.changeOs(false);
+    expect(dom.dataTheme()).toBe("light");
+  });
+
+  it("쓰기가 던져도 고른 테마를 이 탭의 메모리에 유지한다", async () => {
+    const dom = setupDom({ osDark: false });
+    blockStorage();
+    const store = await loadStore();
+    const listener = vi.fn();
+    store.subscribe(listener);
+    expect(() => store.setTheme("dark")).not.toThrow();
+    expect(store.getSnapshot()).toBe("dark");
+    expect(dom.dataTheme()).toBe("dark");
+    expect(listener).toHaveBeenCalledTimes(1);
+    dom.changeOs(false); // 직접 고른 값은 OS 전환에 덮이지 않는다
+    expect(dom.dataTheme()).toBe("dark");
+    store.cycleTheme(); // dark -> system
+    expect(store.getSnapshot()).toBe("system");
+    expect(dom.dataTheme()).toBe("light");
+  });
+
+  it("localStorage 만 막혔으면 cookie 의 값을 쓴다", async () => {
+    const dom = setupDom({ osDark: false });
+    (document as unknown as { cookie: string }).cookie = "theme=dark";
+    blockStorage();
+    const store = await loadStore();
+    store.subscribe(() => {});
+    expect(store.getSnapshot()).toBe("dark");
+    expect(dom.dataTheme()).toBe("dark");
+  });
+
+  it("cookie 까지 막혀도 읽기와 쓰기가 던지지 않는다", async () => {
+    const dom = setupDom({ osDark: true });
+    blockStorage({ cookieToo: true });
+    const store = await loadStore();
+    expect(() => store.subscribe(() => {})).not.toThrow();
+    expect(store.getSnapshot()).toBe("system");
+    expect(() => store.setTheme("light")).not.toThrow();
+    expect(dom.dataTheme()).toBe("light");
+  });
 });
