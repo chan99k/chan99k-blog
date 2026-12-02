@@ -2,9 +2,11 @@
  * 채팅바의 제안 줄을 만드는 순수 함수들(C9K-398 결정 1, C9K-412 결정 5).
  *
  * 채팅바는 입력 하나로 세 가지를 한다: 화면 이동, 글과 프로젝트 검색, 질문.
- * 이 조각에서 질문은 답하지 않는다. 질문 줄을 고르면 안내 문구를 돌려줄 뿐이고,
- * 이 모듈과 채팅바 컴포넌트는 `/api/*` 를 부르지 않는다(ADR-036, chatbar.test.ts 가 검사한다).
+ * 자유 질문은 답하지 않는다. 질문 줄을 고르면 안내 문구를 돌려줄 뿐이다. 미리 쓴 답(프리셋)은 글자 비교로
+ * 이어 줄로 내보내고, 고르면 빌드가 만든 JSON 의 답을 보여 준다. 이 모듈과 채팅바 컴포넌트는 `/api/*` 를
+ * 부르지 않는다(ADR-036, chatbar.test.ts 가 검사한다).
  */
+import { matchPresets, type FaqEntry } from "./faq";
 import { search, type SearchDoc, type SearchHit } from "./search";
 
 export const FREE_QUESTION_NOTICE = "자유 질문은 초대 링크가 있어야 합니다";
@@ -38,7 +40,9 @@ export function navTargets(owner: boolean): NavTarget[] {
 export type Suggestion =
   | { kind: "nav"; id: string; url: string; label: string }
   | { kind: "hit"; id: string; url: string; hit: SearchHit }
-  | { kind: "question"; id: "question"; text: string };
+  | { kind: "question"; id: "question"; text: string }
+  /** 입력과 글자가 겹치는 미리 쓴 답. 고르면 모델 없이 답과 출처가 뜬다(C9K-401 결정 8) */
+  | { kind: "preset"; id: string; faqId: string; text: string };
 
 /**
  * 입력이 문장 형태인가. 문장이면 질문 줄이 맨 위에 온다.
@@ -89,11 +93,14 @@ function matchesName(name: string, query: string): boolean {
  * - 화면 이름의 앞부분을 입력하면 이동 줄이 뜬다
  * - 검색 줄과 질문 줄이 한 목록에 나온다. 검색 결과가 0건이면 질문 줄만 남는다
  * - 입력이 문장 형태면 질문 줄이 맨 위에 와서 기본 선택이 된다
+ * - 글자가 겹치는 미리 쓴 답이 있으면 줄로 낸다. 문장 형태의 입력에서는 가장 위에 온다(모델 없이 답할 수
+ *   있는 쪽이 자유 질문 안내보다 쓸모 있다)
  */
 export function buildSuggestions(input: {
   query: string;
   index: readonly SearchDoc[];
   owner: boolean;
+  presets?: readonly FaqEntry[];
 }): Suggestion[] {
   const text = input.query.trim();
   if (text.length === 0) return [];
@@ -114,9 +121,18 @@ export function buildSuggestions(input: {
     hit,
   }));
 
+  const presets: Suggestion[] = matchPresets(text, input.presets ?? []).map((entry) => ({
+    kind: "preset",
+    id: `preset:${entry.id}`,
+    faqId: entry.id,
+    text: entry.question,
+  }));
+
   const question: Suggestion = { kind: "question", id: "question", text };
 
-  return looksLikeSentence(text) ? [question, ...nav, ...hits] : [...nav, ...hits, question];
+  return looksLikeSentence(text)
+    ? [...presets, question, ...nav, ...hits]
+    : [...nav, ...presets, ...hits, question];
 }
 
 export interface HitRow {
@@ -162,13 +178,18 @@ function cropAround(
   };
 }
 
-export type Activation = { type: "navigate"; url: string } | { type: "notice"; message: string };
+export type Activation =
+  | { type: "navigate"; url: string }
+  | { type: "notice"; message: string }
+  | { type: "answer"; faqId: string };
 
 /**
  * 제안 줄을 골랐을 때 일어나는 일. 이동이거나 안내 둘 중 하나다.
  * 질문 줄은 방문자가 누구든(초대 링크로 들어온 사람도) 같은 안내를 받는다. 모델 답은 다음 조각의 일이다.
+ * 미리 쓴 답 줄은 어느 방문자에게나 같은 답을 보여 준다(턴을 쓰지 않는다).
  */
 export function activate(suggestion: Suggestion): Activation {
+  if (suggestion.kind === "preset") return { type: "answer", faqId: suggestion.faqId };
   if (suggestion.kind === "question") return { type: "notice", message: FREE_QUESTION_NOTICE };
   if (!isInternalPath(suggestion.url)) return { type: "notice", message: EXTERNAL_TARGET_NOTICE };
   return { type: "navigate", url: suggestion.url };

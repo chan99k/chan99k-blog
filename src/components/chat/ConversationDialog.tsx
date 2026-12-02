@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { FaqEntry } from "@/lib/faq";
+import Answer from "./Answer";
+import type { ConversationMessage } from "./conversationStore";
+
+/**
+ * 대화창. 닫지 않고 접는다(C9K-407 결정 5). 접으면 hidden 으로만 감추고 지우지 않아서,
+ * "대화 이어 보기"로 펴면 읽던 위치 그대로다.
+ */
+export default function ConversationDialog({
+  messages,
+  faqs,
+  visible,
+  onCollapse,
+}: {
+  messages: ConversationMessage[];
+  faqs: ReadonlyMap<string, FaqEntry>;
+  visible: boolean;
+  onCollapse: () => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const shown = messages.flatMap((message) => {
+    const entry = faqs.get(message.faqId);
+    return entry ? [{ message, entry }] : [];
+  });
+
+  // 새 답이 붙으면 맨 아래로. 펼 때마다 내리지는 않는다(읽던 위치를 지킨다)
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [shown.length]);
+
+  return (
+    <>
+      <div className="chat-backdrop" hidden={!visible} onClick={onCollapse} aria-hidden="true" />
+      <section
+        className="chat-dialog"
+        hidden={!visible}
+        role="region"
+        aria-label="대화"
+        aria-live="polite"
+        aria-relevant="additions"
+      >
+        <div ref={scrollRef} className="chat-dialog-scroll">
+          {shown.map(({ message, entry }) => (
+            <div key={message.key} className="chat-turn">
+              <p className="chat-question">
+                <span className="sr-only">질문: </span>
+                {entry.question}
+              </p>
+              <Answer entry={entry} messageKey={message.key} />
+            </div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}

@@ -11,6 +11,7 @@ import {
   SEARCH_ROW_LIMIT,
   type Suggestion,
 } from "./chatbar";
+import type { FaqEntry } from "./faq";
 import type { SearchDoc } from "./search";
 
 function doc(partial: Partial<SearchDoc> & Pick<SearchDoc, "slug" | "title">): SearchDoc {
@@ -192,7 +193,7 @@ describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", (
     }
   });
 
-  it("채팅바 소스가 부르는 주소는 검색 인덱스뿐이다", () => {
+  it("채팅바 소스가 부르는 주소는 빌드가 만든 정적 JSON 둘뿐이다(FAQ, 검색 인덱스)", () => {
     const dir = join(process.cwd(), "src/components/chat");
     const sources = [
       ...readdirSync(dir).map((name) => join(dir, name)),
@@ -200,12 +201,43 @@ describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", (
     ].map((path) => ({ path, text: readFileSync(path, "utf8") }));
 
     const fetched = sources.flatMap(({ text }) => [...text.matchAll(/fetch\(\s*["'`]([^"'`]+)["'`]/g)].map((m) => m[1]));
-    expect(fetched).toEqual(["/search-index.json"]);
+    expect([...fetched].sort()).toEqual(["/faq.json", "/search-index.json"]);
     for (const { path, text } of sources) {
       // 주석에 적힌 설명은 빼고 본다. 코드가 API 주소를 문자열로 들고 있으면 안 된다
       const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       expect(code.includes("/api/"), path).toBe(false);
       expect(/XMLHttpRequest|EventSource|WebSocket|sendBeacon/.test(code), path).toBe(false);
     }
+  });
+});
+
+describe("미리 쓴 답 줄", () => {
+  const presets: FaqEntry[] = [
+    { id: "tech", question: "기술 선택의 이유는 무엇인가요?", scope: "all", project: null, order: 1, blocks: [], sources: [] },
+    { id: "role", question: "팀에서 맡은 역할은 무엇인가요?", scope: "all", project: null, order: 2, blocks: [], sources: [] },
+  ];
+
+  it("글자가 겹치면 프리셋 줄이 나온다", () => {
+    const rows = buildSuggestions({ query: "기술 선택", index: INDEX, owner: false, presets });
+    expect(rows.find((row) => row.kind === "preset")).toMatchObject({ faqId: "tech", text: "기술 선택의 이유는 무엇인가요?" });
+  });
+
+  it("문장 형태의 입력에서는 프리셋 줄이 맨 위에 온다", () => {
+    const rows = buildSuggestions({ query: "기술 선택의 이유가 무엇인가요?", index: INDEX, owner: false, presets });
+    expect(rows[0].kind).toBe("preset");
+  });
+
+  it("겹치지 않으면 프리셋 줄이 없다", () => {
+    const rows = buildSuggestions({ query: "k3s", index: INDEX, owner: false, presets });
+    expect(kinds(rows)).not.toContain("preset");
+  });
+
+  it("프리셋을 넘기지 않아도 기존대로 동작한다", () => {
+    expect(kinds(buildSuggestions({ query: "k3s", index: INDEX, owner: false }))).toEqual(["hit", "question"]);
+  });
+
+  it("프리셋 줄을 고르면 답을 보여 달라는 결과가 나오고, 이동도 안내도 아니다", () => {
+    const row = buildSuggestions({ query: "기술 선택", index: INDEX, owner: false, presets }).find((r) => r.kind === "preset")!;
+    expect(activate(row)).toEqual({ type: "answer", faqId: "tech" });
   });
 });

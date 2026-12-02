@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { activate, buildSuggestions, hitRow, type Suggestion } from "@/lib/chatbar";
+import { choosePresets, scopeForPath, type PresetScope } from "@/lib/faq";
+import { getRouteInfo } from "@/lib/routeInfo";
 import { ArrowUpIcon, SearchIcon } from "@/components/shell/icons";
 import { useOwnerHint } from "@/components/shell/useOwnerHint";
 import {
@@ -12,6 +14,17 @@ import {
   setChatBarHidden,
   useChatBarHidden,
 } from "./chatBarStore";
+import ConversationDialog from "./ConversationDialog";
+import ParagraphFocus from "./ParagraphFocus";
+import SourcePanel from "./SourcePanel";
+import {
+  askPreset,
+  closeSource,
+  readConversation,
+  setExpanded,
+  useConversation,
+} from "./conversationStore";
+import { useFaq } from "./useFaq";
 import { useSearchIndex } from "./useSearchIndex";
 
 const INPUT_ID = "chatbar-input";
@@ -48,6 +61,14 @@ function Row({ suggestion }: { suggestion: Suggestion }) {
       </>
     );
   }
+  if (suggestion.kind === "preset") {
+    return (
+      <>
+        <span className="chatbar-row-label">미리 쓴 답</span>
+        <span className="chatbar-row-text">{suggestion.text}</span>
+      </>
+    );
+  }
   if (suggestion.kind === "question") {
     return (
       <>
@@ -76,14 +97,19 @@ function Row({ suggestion }: { suggestion: Suggestion }) {
  * - `⌘K`(Ctrl+K)는 채팅바를 숨기고 보인다. 숨기면 그 자리에 `⌘K` 알약이 남는다
  * - `/` 는 입력 칸으로 포커스를 옮긴다(숨겨져 있으면 꺼낸다). Esc 는 포커스를 푼다
  * - 질문 줄을 고르면 초대 링크가 필요하다는 안내만 한다. 이 조각의 채팅바는 모델을 부르지 않는다
+ * - 포커스가 있으면 칩 줄이 보인다. 칩이나 글자가 겹치는 줄을 고르면 빌드가 만든 JSON 의 미리 쓴 답이
+ *   대화창에 뜬다(턴을 쓰지 않는다, C9K-401). 대화창은 닫지 않고 접는다(C9K-407)
+ * - Esc 는 출처 패널 닫기, 대화창 접기, 입력 칸 포커스 해제 순서로 한 단계씩 처리한다(C9K-407 결정 9)
  *
  * 입력 칸은 숨길 때도 지우지 않는다(hidden 속성). 한글을 조합하는 도중에 입력 칸이 다시
  * 만들어지면 자모가 풀리기 때문에, 입력 칸은 한 번만 만들고 주변만 다시 그린다.
  */
 export default function ChatBar() {
   const router = useRouter();
+  const pathname = usePathname() ?? "/";
   const hidden = useChatBarHidden();
   const owner = useOwnerHint();
+  const conversation = useConversation();
 
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
@@ -97,15 +123,41 @@ export default function ChatBar() {
   const focusWhenShown = useRef(false);
 
   const { index, failed } = useSearchIndex(engaged);
+  // 이어 볼 대화가 있으면 포커스 전에도 미리 쓴 답이 필요하다(새로 고친 뒤 "대화 이어 보기")
+  const faq = useFaq(engaged || conversation.messages.length > 0);
+  const faqMap = useMemo(() => new Map((faq?.faqs ?? []).map((entry) => [entry.id, entry])), [faq]);
+  const asked = useMemo(() => new Set(conversation.messages.map((m) => m.faqId)), [conversation.messages]);
+
+  // 칩의 범위: 대화창이 펴져 있으면 직전 답의 범위, 아니면 지금 보는 화면(C9K-401 결정 3, 12)
+  const lastEntry = conversation.expanded
+    ? faqMap.get(conversation.messages[conversation.messages.length - 1]?.faqId ?? "")
+    : undefined;
+  const scope: PresetScope = lastEntry
+    ? lastEntry.scope === "project" && lastEntry.project
+      ? { kind: "project", slug: lastEntry.project }
+      : { kind: "all" }
+    : scopeForPath(getRouteInfo(pathname), faq?.postProjects ?? {});
+  const chips = choosePresets(faq?.faqs ?? [], scope, asked);
+
   const suggestions = useMemo(
-    () => buildSuggestions({ query, index: index ?? [], owner }),
-    [query, index, owner],
+    () => buildSuggestions({ query, index: index ?? [], owner, presets: faq?.faqs }),
+    [query, index, owner, faq],
   );
   const active =
     selection.query === query ? Math.min(selection.index, Math.max(suggestions.length - 1, 0)) : 0;
   const open = focused && suggestions.length > 0;
   const activeSuggestion = open ? suggestions[active] : undefined;
   const noticeText = notice && notice.query === query ? notice.message : "";
+  const dialogVisible = conversation.expanded && !hidden;
+  const showChips = focused && query.trim().length === 0 && chips.length > 0;
+  const openMessage = conversation.source
+    ? conversation.messages.find((m) => m.key === conversation.source?.messageKey)
+    : undefined;
+  const placeholder = dialogVisible
+    ? "이어서 물어보세요"
+    : chips.length > 0
+      ? "눌러서 질문을 골라 보세요"
+      : "글과 프로젝트를 찾거나 이동할 곳을 입력하세요";
 
   // 숨겨진 동안에는 입력 칸이 display:none 이라 포커스를 받지 못한다. 보이게 된 다음에 준다
   useEffect(() => {
@@ -127,7 +179,26 @@ export default function ChatBar() {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (isChatBarHidden()) requestChatBarFocus();
-        else setChatBarHidden(true);
+        else {
+          // 숨기면 대화창과 패널도 함께 내린다. 보이지 않는 입력 칸 위에 대화창만 남지 않게 한다
+          setExpanded(false);
+          closeSource(false);
+          setChatBarHidden(true);
+        }
+        return;
+      }
+      if (e.key === "Escape") {
+        const current = readConversation();
+        if (current.source) {
+          e.preventDefault();
+          closeSource(true);
+        } else if (current.expanded) {
+          e.preventDefault();
+          setExpanded(false);
+          inputRef.current?.focus();
+        } else if (inputRef.current && document.activeElement === inputRef.current) {
+          inputRef.current.blur();
+        }
         return;
       }
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target)) {
@@ -139,10 +210,40 @@ export default function ChatBar() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // 다른 화면으로 가면 대화창은 접고 패널은 닫는다. 대화는 그대로 남는다(C9K-407 결정 5)
+  useEffect(() => {
+    setExpanded(false);
+    closeSource(false);
+  }, [pathname]);
+
+  // 대화창이 펴져 있는 동안 뒤 본문은 Tab 과 스크롤을 막는다. 레일, 왼쪽 패널, 출처 패널은 본문 밖이라 쓸 수 있다
+  useEffect(() => {
+    if (!dialogVisible) return;
+    const blocked = Array.from(document.querySelector(".shell-main")?.children ?? []).filter(
+      (el) => !el.classList.contains("chatbar-wrap"),
+    );
+    blocked.forEach((el) => el.setAttribute("inert", ""));
+    document.documentElement.setAttribute("data-chat-open", "");
+    return () => {
+      blocked.forEach((el) => el.removeAttribute("inert"));
+      document.documentElement.removeAttribute("data-chat-open");
+    };
+  }, [dialogVisible]);
+
+  const ask = useCallback((faqId: string) => {
+    askPreset(faqId);
+    setQuery("");
+    inputRef.current?.focus();
+  }, []);
+
   const run = useCallback(
     (suggestion: Suggestion | undefined) => {
       if (!suggestion) return;
       const result = activate(suggestion);
+      if (result.type === "answer") {
+        ask(result.faqId);
+        return;
+      }
       if (result.type === "notice") {
         setNotice({ query, message: result.message });
         return;
@@ -151,14 +252,11 @@ export default function ChatBar() {
       inputRef.current?.blur();
       router.push(result.url);
     },
-    [query, router],
+    [query, router, ask],
   );
 
   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Escape") {
-      e.currentTarget.blur();
-      return;
-    }
+    // Esc 는 창 전체의 keydown 이 한 곳에서 단계별로 처리한다
     if (suggestions.length === 0) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
@@ -177,6 +275,21 @@ export default function ChatBar() {
 
   return (
     <div className="chatbar-wrap">
+      <ParagraphFocus />
+      <ConversationDialog
+        messages={conversation.messages}
+        faqs={faqMap}
+        visible={dialogVisible}
+        onCollapse={() => setExpanded(false)}
+      />
+      <SourcePanel entry={openMessage ? faqMap.get(openMessage.faqId) : undefined} open={conversation.source} />
+
+      {!hidden && !conversation.expanded && conversation.messages.length > 0 && (
+        <button type="button" className="chat-resume" onClick={() => setExpanded(true)}>
+          대화 이어 보기
+        </button>
+      )}
+
       {hidden && (
         <button
           type="button"
@@ -225,6 +338,23 @@ export default function ChatBar() {
           <p className="chatbar-notice">검색 인덱스를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>
         )}
 
+        {showChips && (
+          <div className="chat-presets" role="group" aria-label="추천 질문">
+            {chips.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className="chat-preset"
+                // 눌러도 입력 칸의 포커스를 가져가지 않는다
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => ask(entry.id)}
+              >
+                {entry.question}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="chatbar-input-row">
           <SearchIcon aria-hidden="true" className="chatbar-icon" />
           <label htmlFor={INPUT_ID} className="sr-only">
@@ -241,7 +371,7 @@ export default function ChatBar() {
             aria-activedescendant={activeSuggestion ? rowId(activeSuggestion) : undefined}
             autoComplete="off"
             spellCheck={false}
-            placeholder="글과 프로젝트를 찾거나 이동할 곳을 입력하세요"
+            placeholder={placeholder}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onInputKeyDown}
