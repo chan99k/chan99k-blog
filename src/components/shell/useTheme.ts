@@ -13,7 +13,7 @@ export const THEME_LABELS: Record<Theme, string> = {
 /**
  * 셸의 테마 토글들(레일 아이콘, 폰 메뉴 행)이 함께 쓰는 테마 상태.
  *
- * ThemeToggle.tsx와 저장 키(localStorage "theme" + cookie)·순환 순서를 똑같이 맞춘다.
+ * 저장 키(localStorage "theme" + cookie)는 layout.tsx 의 인라인 스크립트가 읽는 것과 같다.
  *
  * 상태를 컴포넌트가 아니라 모듈에 둔다. 폰에서는 레일이 CSS로만 숨겨질 뿐 늘 마운트돼 있어
  * 레일 토글과 메뉴 행 토글이 동시에 살아 있다. 상태를 인스턴스마다 따로 두면 한쪽에서 바꾼 값이

@@ -61,6 +61,32 @@ describe("GET /admin (owner 진입)", () => {
     expect(cookie).toContain("HttpOnly");
   });
 
+  it("세션 쿠키 옆에 화면이 읽는 owner 표시를 심는다. 표시에는 토큰이 없다", async () => {
+    mockJwks();
+    const res = await SELF.fetch("https://example.com/admin", {
+      headers: { "cf-access-jwt-assertion": await makeJwt("me@example.com") },
+      redirect: "manual",
+    });
+    // 두 쿠키 모두 값에 쉼표가 없어, 합쳐진 헤더를 쉼표로 다시 나눌 수 있다
+    const cookies = (res.headers.get("set-cookie") ?? "").split(", ");
+    const session = cookies.find((c) => c.startsWith("trial_token="));
+    const hint = cookies.find((c) => c.startsWith("owner_hint="));
+    expect(session).toContain("HttpOnly");
+    expect(hint).toBe("owner_hint=1; Secure; SameSite=Strict; Path=/; Max-Age=86400");
+    // 화면이 읽어야 하므로 HttpOnly 가 아니다. 그래서 값에 아무것도 싣지 않는다
+    expect(hint).not.toContain("HttpOnly");
+  });
+
+  it("owner 가 아닌 이메일에는 표시도 심지 않는다", async () => {
+    mockJwks();
+    const res = await SELF.fetch("https://example.com/admin", {
+      headers: { "cf-access-jwt-assertion": await makeJwt("someone-else@example.com") },
+      redirect: "manual",
+    });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
   it("owner 레코드를 자동 생성한다 (수동 시딩 불필요)", async () => {
     mockJwks();
     await SELF.fetch("https://example.com/admin", {

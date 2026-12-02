@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getAllTagSlugs, getPostsByTag } from "@/lib/content";
 import { createMetadata } from "@/lib/metadata";
-import PostListClient from "@/components/PostListClient";
+import PostBoard from "@/components/board/PostBoard";
 
 type PageProps = {
   params: Promise<{ tag: string }>;
@@ -32,9 +32,10 @@ export default async function BlogTagPage({ params }: PageProps) {
   const posts = getPostsByTag(decoded);
 
   return (
-    <PostListClient
+    <PostBoard
       posts={posts}
       heading={`#${decoded}`}
+      allIsCurrent={false}
       emptyMessage={`아직 #${decoded} 태그가 달린 글이 없습니다.`}
     />
   );

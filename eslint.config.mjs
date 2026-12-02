@@ -44,6 +44,33 @@ const eslintConfig = defineConfig([
     },
   },
 
+  // 채팅바는 아직 모델을 부르지 않는다(C9K-427, ADR-036). API 를 부르는 도우미를 import 하는
+  // 순간 익명 방문자가 닿는 화면에 호출 경로가 생긴다. 초대 채팅을 만드는 조각이 이 블록을
+  // 의도적으로 풀게 된다. flat config 는 같은 규칙을 뒤 블록이 대체하므로, 위 블록의 워커 경계
+  // 그룹을 여기에도 되풀이해 넣는다.
+  {
+    files: ["src/components/chat/**/*.{ts,tsx}", "src/lib/chatbar.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/workers/**", "@interview-domain/**/../**"],
+              message:
+                "블로그는 워커의 순수 도메인만, @interview-domain/<모듈> 형태로만 참조한다.",
+            },
+            {
+              group: ["**/interviewApi", "**/drillApi", "**/adminApi", "**/sse", "**/interview/**", "**/today/**"],
+              message:
+                "채팅바는 API 를 부르는 모듈을 import 하지 않는다. 이 조각의 채팅바는 모델을 부르지 않는다(ADR-036).",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // 워커 번들에 Node 전용 모듈이 섞이면 `wrangler deploy`가 깨진다. 로컬 연습 런타임
   // (workers/interview/local/)이 node:child_process를 쓰므로, src/가 그것을 참조하는
   // 순간 두 세계가 합쳐진다.

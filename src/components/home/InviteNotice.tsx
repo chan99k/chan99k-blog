@@ -52,7 +52,8 @@ export default function InviteNotice() {
           <p className="font-bold text-[var(--text-primary)]">초대 링크를 확인했습니다.</p>
           <p className="mt-2">
             이 링크로 쓰실 질문 채팅을 준비하고 있습니다. 채팅이 열리면 같은 링크로 들어와
-            궁금한 점을 물어보실 수 있습니다. 그동안은 아래의 글과 프로젝트를 둘러봐 주세요.
+            궁금한 점을 물어보실 수 있습니다. 그동안은 아래의 프로젝트와 글을 둘러보시고,
+            화면 아래의 입력창에서 낱말로 찾아보실 수 있습니다.
           </p>
         </>
       ) : null}

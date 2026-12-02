@@ -8,7 +8,7 @@ import { SITE_URL } from '@/lib/metadata'
  * 사이트맵 생성 함수
  *
  * SSG 빌드 시점에 실행되어 sitemap.xml을 생성한다.
- * - 정적 페이지: /, /about-me, /blog, /projects
+ * - 정적 페이지: /, /blog, /projects
  * - 동적 페이지: 모든 발행된 블로그 포스트, 모든 프로젝트
  */
 export default function sitemap(): MetadataRoute.Sitemap {
@@ -22,12 +22,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date(),
       changeFrequency: 'daily',
       priority: 1.0,
-    },
-    {
-      url: `${SITE_URL}/about-me`,
-      lastModified: new Date(),
-      changeFrequency: 'monthly',
-      priority: 0.8,
     },
     {
       url: `${SITE_URL}/blog`,

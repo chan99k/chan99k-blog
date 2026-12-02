@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { authenticateOwner } from "../../../application/usecases/AuthenticateOwner";
 import { sign } from "../../../infrastructure/crypto/token";
 import type { AppEnv } from "../app";
-import { sessionCookie } from "../cookie";
+import { ownerHintCookie, sessionCookie } from "../cookie";
 import { safeReturnPath } from "../return-to";
 
 const OWNER_TOKEN_TTL_SEC = 86400;
@@ -27,6 +27,8 @@ admin.get("/admin", async (c) => {
 
   const token = await sign(record.key, c.env.TOKEN_SIGNING_SECRET, OWNER_TOKEN_TTL_SEC);
   c.header("Set-Cookie", sessionCookie(token, OWNER_TOKEN_TTL_SEC));
+  // 화면이 소유자 메뉴를 보여 줄지 정하는 표시(cookie.ts). 권한은 위의 세션 쿠키만 준다
+  c.header("Set-Cookie", ownerHintCookie(OWNER_TOKEN_TTL_SEC), { append: true });
   return c.redirect(safeReturnPath(c.req.query("next")), 302);
 });
 

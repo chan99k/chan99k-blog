@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { getAllProjectSlugs, getPostsByProject, getProjectBySlug } from '@/lib/content'
 import { generateProjectMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
-import TableOfContents from '@/components/TableOfContents'
-import PostListItem from '@/components/PostListItem'
+import CardRow from '@/components/board/CardRow'
+import PostCard from '@/components/board/PostCard'
 
 type PageProps = {
   params: Promise<{ slug: string }>
@@ -71,13 +71,13 @@ export default async function ProjectPage({ params }: PageProps) {
     notFound()
   }
 
-  const hasToc = project.toc && project.toc.length > 0
   const statusStyle = getStatusStyle(project.status)
   const projectPosts = getPostsByProject(project.slug)
 
   return (
     <div className="mx-auto w-full max-w-[var(--width-wide)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
-      <div className={`flex gap-12 ${hasToc ? 'lg:flex-row' : ''} flex-col`}>
+      {/* 목차는 왼쪽 메뉴 패널에 있다(C9K-412 결정 1) */}
+      <div>
         <article className="w-full max-w-[var(--width-content)]">
           <Link
             href="/projects"
@@ -258,22 +258,16 @@ export default async function ProjectPage({ params }: PageProps) {
                 className="mb-4 text-post font-bold leading-tight text-[var(--text-primary)]"
                 style={{ fontFamily: 'var(--font-heading)' }}
               >
-                이 프로젝트의 글 <span className="text-[var(--text-muted)]">({projectPosts.length})</span>
+                이 프로젝트의 글
               </h2>
-              <div>
+              <CardRow label="이 프로젝트의 글">
                 {projectPosts.map((post) => (
-                  <PostListItem key={post.slug} post={post} />
+                  <PostCard key={post.slug} post={post} as="h3" />
                 ))}
-              </div>
+              </CardRow>
             </section>
           )}
         </article>
-
-        {hasToc && (
-          <aside className="hidden w-[200px] flex-shrink-0 lg:block">
-            <TableOfContents toc={project.toc} />
-          </aside>
-        )}
       </div>
     </div>
   )

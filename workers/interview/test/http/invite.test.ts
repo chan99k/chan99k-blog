@@ -44,6 +44,8 @@ describe("POST /api/invite/verify", () => {
     expect(cookie).toContain("trial_token=");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=Strict");
+    // 세션 쿠키가 초대의 것으로 바뀌므로 owner 표시는 지운다
+    expect(cookie).toContain("owner_hint=; Secure; SameSite=Strict; Path=/; Max-Age=0");
 
     const body = await res.json() as { company: string; turnsRemaining: number; firstVisit: boolean };
     expect(body.company).toBe("우아한형제들");
