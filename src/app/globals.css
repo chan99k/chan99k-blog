@@ -1428,3 +1428,643 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   font-size: 13px;
   color: var(--text-secondary);
 }
+
+/* ============================================================
+   첫 화면의 장면, 자랑거리 카드, 실, 타임라인 — src/components/landing/
+   ============================================================
+   스크롤에 묶인 움직임은 JS 가 진행도(0 에서 1)를 인라인 transform 과 opacity 로 쓴다. 서버 렌더와
+   JS 가 없는 화면은 진행도 1(펼친 모습)이다. 움직임을 줄이는 설정은 이 아래 media 블록이 먼저 처리하고
+   JS 는 같은 결과를 보조한다. 장면의 색 두 개는 장면 요소의 --c1 과 --c2 로 온다. */
+
+.landing-story {
+  position: relative;
+  --landing-pad-x: clamp(16px, 5vw, 72px);
+}
+
+/* 배경 빛: 화면에 붙은 한 장. 색은 JS 가 --aurora-1/2 로 섞어 넘긴다 */
+.landing-aurora {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  margin-bottom: -100vh;
+  margin-bottom: -100dvh;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  background:
+    radial-gradient(42% 42% at 25% 30%, var(--aurora-1, var(--glow)), transparent 70%),
+    radial-gradient(46% 46% at 75% 70%, var(--aurora-2, var(--glow)), transparent 70%);
+}
+
+[data-theme="dark"] .landing-aurora {
+  opacity: 0.32;
+}
+
+/* 장면: 화면 높이의 2.6배 영역 안에서 무대가 화면에 붙어 있다. 채팅바가 아래에 떠 있어 무대 아래를 비운다 */
+.landing-scene {
+  position: relative;
+  z-index: 1;
+  height: calc(100vh * 2.6);
+  height: calc(100dvh * 2.6);
+}
+
+.landing-stage {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: center;
+  gap: 24px;
+  padding: 40px var(--landing-pad-x) 170px;
+}
+
+.landing-art-slot {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+}
+
+.landing-art {
+  height: min(360px, 44vh);
+  display: grid;
+  place-items: center;
+}
+
+/* 설명 카드는 편지지다. 그림 뒤에서 나와 펼쳐지고 카드 전체가 링크다 */
+.landing-letter {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  display: block;
+  padding: clamp(18px, 3vw, 30px);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 6px 22px 22px 22px;
+  color: var(--text-primary);
+  text-decoration: none;
+  transform-origin: left center;
+  box-shadow: 0 24px 60px -20px color-mix(in oklab, var(--c1) 70%, transparent);
+  transition:
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    translate 180ms ease;
+}
+
+.landing-letter::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px 0 8px 0;
+  background: linear-gradient(135deg, var(--bg-base) 50%, color-mix(in oklab, var(--c2) 45%, var(--bg-surface)) 50%);
+}
+
+.landing-letter h2 {
+  margin: 6px 0 10px;
+  font-family: var(--font-heading);
+  font-size: clamp(26px, 3.4vw, 44px);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: var(--letter-spacing-title);
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+.landing-letter p {
+  margin: 0 0 10px;
+  font-family: var(--font-body);
+  line-height: 1.8;
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+
+.landing-kick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 4px;
+}
+
+.landing-kick .code-label {
+  white-space: nowrap;
+}
+
+.landing-host {
+  max-width: 100%;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-base);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+/* 눌린다는 신호는 단추가 아니라 카드가 낸다. 올리면 떠오르고 테두리가 짙어지고 화살표가 나타난다 */
+.landing-go {
+  position: absolute;
+  right: 16px;
+  top: 14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--c1);
+  color: var(--color-code-bg);
+  font-size: 14px;
+  opacity: 0;
+  scale: 0.7;
+  transition:
+    opacity 180ms ease,
+    scale 180ms ease;
+}
+
+.landing-letter:hover,
+.landing-letter:focus-visible {
+  border-color: var(--c1);
+  box-shadow: 0 30px 70px -18px var(--c1);
+  translate: 0 -4px;
+  outline: none;
+}
+
+.landing-letter:focus-visible,
+.landing-brag-card[data-linked]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.landing-letter:hover .landing-go,
+.landing-letter:focus-visible .landing-go,
+.landing-brag-card[data-linked]:hover .landing-go,
+.landing-brag-card[data-linked]:focus-visible .landing-go {
+  opacity: 1;
+  scale: 1;
+}
+
+/* --- Giftify 그림(자리 표시 도형) --- */
+.landing-gift {
+  position: relative;
+  display: block;
+  width: 200px;
+  height: 190px;
+  margin-top: 120px;
+}
+
+.landing-gift > * {
+  position: absolute;
+}
+
+.landing-gift-box {
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 120px;
+  border-radius: 14px;
+  background: var(--c1);
+}
+
+.landing-gift-lid {
+  left: 0;
+  right: 0;
+  bottom: 112px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--c2);
+  transform-origin: left bottom;
+}
+
+.landing-gift-ribbon {
+  left: 88px;
+  width: 24px;
+  bottom: 0;
+  height: 152px;
+  background: var(--bg-surface);
+  transform-origin: bottom;
+}
+
+.landing-gift-bow {
+  left: 70px;
+  bottom: 146px;
+  width: 60px;
+  height: 30px;
+  border-radius: 30px 30px 6px 6px;
+  background: var(--bg-surface);
+  border: 4px solid var(--c2);
+}
+
+.landing-gift-item {
+  left: 76px;
+  bottom: 60px;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-code);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-code-bg);
+}
+
+.landing-gift-item[data-slot="0"] {
+  background: var(--accent);
+}
+
+.landing-gift-item[data-slot="1"] {
+  background: color-mix(in oklab, var(--c2) 85%, var(--bg-surface));
+}
+
+.landing-gift-item[data-slot="2"] {
+  background: color-mix(in oklab, var(--c1) 80%, var(--bg-surface));
+}
+
+/* --- 다른 장면의 자리 표시 그림 --- */
+.landing-ph {
+  position: relative;
+  width: 240px;
+}
+
+.landing-ph-tile {
+  width: 150px;
+  height: 150px;
+  padding: 12px;
+  border-radius: 36px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: linear-gradient(140deg, var(--c1), var(--c2));
+  color: var(--color-code-bg);
+  font-family: var(--font-heading);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  word-break: keep-all;
+}
+
+.landing-ph-chip {
+  position: absolute;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-surface);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.landing-ph-chip[data-slot="0"] {
+  left: 140px;
+  top: 0;
+}
+
+.landing-ph-chip[data-slot="1"] {
+  left: 150px;
+  top: 64px;
+}
+
+.landing-ph-chip[data-slot="2"] {
+  left: 120px;
+  top: 128px;
+}
+
+/* --- 자랑거리 카드와 근거 --- */
+.landing-brags {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: clamp(28px, 7vh, 72px);
+  max-width: 1040px;
+  margin-inline: auto;
+  padding: 60px var(--landing-pad-x) 120px;
+}
+
+.landing-brag {
+  position: relative;
+  width: min(460px, 100%);
+  transition:
+    opacity 500ms ease,
+    transform 500ms ease;
+}
+
+.landing-brag[data-side="left"] {
+  justify-self: start;
+}
+
+.landing-brag[data-side="right"] {
+  justify-self: end;
+}
+
+.landing-brag[data-shown="false"] {
+  opacity: 0.18;
+  transform: translateY(36px);
+}
+
+@media (max-width: 900px) {
+  .landing-brag {
+    justify-self: stretch !important;
+    width: auto;
+  }
+}
+
+.landing-brag-card {
+  position: relative;
+  display: block;
+  padding: 20px 22px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  color: var(--text-primary);
+  text-decoration: none;
+  box-shadow: 0 22px 54px -22px var(--c1);
+  transition:
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    translate 180ms ease;
+}
+
+.landing-brag-card .code-label {
+  color: var(--c1);
+}
+
+.landing-brag-title {
+  display: block;
+  margin: 4px 0 8px;
+  font-size: clamp(18px, 2vw, 22px);
+  line-height: 1.45;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+.landing-brag-card p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.75;
+  word-break: keep-all;
+}
+
+.landing-brag-card[data-linked]:hover,
+.landing-brag-card[data-linked]:focus-visible {
+  border-color: var(--c1);
+  box-shadow: 0 28px 64px -18px var(--c1);
+  translate: 0 -4px;
+}
+
+.landing-evidence {
+  margin: 12px 0 0 6%;
+  padding: 16px 18px;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  background: color-mix(in oklab, var(--bg-surface) 82%, transparent);
+  list-style: none;
+}
+
+.landing-brag[data-side="right"] .landing-evidence {
+  margin-left: 0;
+  margin-right: 6%;
+}
+
+.landing-bar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 10px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
+.landing-bar:last-child {
+  margin-bottom: 0;
+}
+
+.landing-bar span {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  word-break: keep-all;
+}
+
+.landing-bar i {
+  display: block;
+  height: 12px;
+  width: var(--w);
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--c1), color-mix(in oklab, var(--c1) 45%, var(--bg-surface)));
+  transition: width 1s cubic-bezier(0.2, 0.8, 0.2, 1) 250ms;
+}
+
+.landing-bar em {
+  min-width: 3.2em;
+  text-align: right;
+  white-space: nowrap;
+  font-family: var(--font-code);
+  font-size: 15px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.landing-brag[data-shown="false"] .landing-bar i {
+  width: 0;
+}
+
+.landing-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.landing-flow li {
+  padding: 8px 12px;
+  border: 1px solid var(--c1);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    opacity 400ms ease,
+    translate 400ms ease;
+  transition-delay: calc(var(--k) * 280ms + 200ms);
+}
+
+.landing-flow li + li::before {
+  content: "→";
+  position: absolute;
+  margin-left: -20px;
+  color: var(--c1);
+}
+
+.landing-flow li + li {
+  position: relative;
+  margin-left: 14px;
+}
+
+.landing-brag[data-shown="false"] .landing-flow li {
+  opacity: 0;
+  translate: -10px 0;
+}
+
+.landing-recording {
+  padding: 0;
+  overflow: hidden;
+}
+
+.landing-recording video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--bg-base);
+}
+
+.landing-recording figcaption {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* --- 실 --- */
+.landing-yarn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.landing-yarn path {
+  fill: none;
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+
+/* --- 타임라인: 오른쪽의 옅은 점. 이름은 올렸을 때만 보인다. 폰에서는 그리지 않는다 --- */
+.landing-timeline {
+  display: none;
+  position: fixed;
+  right: clamp(22px, 2.4vw, 40px);
+  top: 50%;
+  z-index: 19;
+  transform: translateY(-50%);
+  transition: opacity 200ms ease;
+}
+
+@media (min-width: 768px) {
+  .landing-timeline {
+    display: block;
+  }
+}
+
+.landing-timeline[data-idle="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.landing-timeline ul {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 8px 4px;
+  list-style: none;
+}
+
+.landing-timeline a {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+
+.landing-timeline a span {
+  opacity: 0;
+  white-space: nowrap;
+  transition: opacity 150ms ease;
+}
+
+.landing-timeline:hover a span,
+.landing-timeline a:focus-visible span {
+  opacity: 1;
+}
+
+.landing-timeline a i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  opacity: 0.28;
+}
+
+.landing-timeline a[aria-current="true"] {
+  color: var(--text-primary);
+}
+
+.landing-timeline a[aria-current="true"] i {
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+/* --- 움직임을 줄이는 설정: 스크롤에 묶인 움직임을 끄고 장면을 펼쳐진 모습으로 세로로 나열한다.
+   JS 가 같은 결과를 내지만(진행도 1) 이 규칙이 먼저라서 하이드레이션을 기다리지 않는다.
+   폰(767px 이하)은 범위 밖이라 같은 펼친 모습으로 세로로 읽히게만 한다 --- */
+@media (prefers-reduced-motion: reduce), (max-width: 767px) {
+  .landing-scene {
+    height: auto;
+  }
+
+  .landing-stage {
+    position: static;
+    height: auto;
+    padding-bottom: 56px;
+  }
+
+  .landing-letter,
+  .landing-brag,
+  .landing-brag-card,
+  .landing-go,
+  .landing-bar i,
+  .landing-flow li,
+  .landing-timeline,
+  .landing-timeline a span {
+    transition: none;
+  }
+
+  .landing-letter {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .landing-brag[data-shown="false"] {
+    opacity: 1;
+    transform: none;
+  }
+
+  .landing-brag[data-shown="false"] .landing-bar i {
+    width: var(--w);
+  }
+
+  .landing-brag[data-shown="false"] .landing-flow li {
+    opacity: 1;
+    translate: none;
+  }
+
+  .landing-timeline[data-idle="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
