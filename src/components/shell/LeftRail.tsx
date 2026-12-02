@@ -54,6 +54,8 @@ type Props = {
   /** 첫 화면처럼 레일 자체를 접을 수 있는 화면에서, 맨 위 버튼이 레일을 접는다 */
   onCollapse?: () => void;
   navRef?: React.RefObject<HTMLElement | null>;
+  /** 첫 화면의 레일이 펴졌는지. globals.css 가 이 값으로 레일을 보이고 감춘다(LandingRail.tsx) */
+  landingState?: "auto" | "open" | "closed";
 };
 
 /**
@@ -62,7 +64,7 @@ type Props = {
  * 순서(C9K-398 결정 7): 패널 여닫기, 검색(채팅바), 홈, 프로젝트, 글. 아래쪽에 RSS, 테마,
  * 그리고 소유자에게만 사용자 아이콘. 칠한 강조는 현재 화면에만 쓴다(C9K-407 결정 3).
  */
-export default function LeftRail({ panel, chatBar, onCollapse, navRef }: Props) {
+export default function LeftRail({ panel, chatBar, onCollapse, navRef, landingState }: Props) {
   const pathname = usePathname() ?? "/";
   const chatHidden = useChatBarHidden();
 
@@ -71,7 +73,7 @@ export default function LeftRail({ panel, chatBar, onCollapse, navRef }: Props) 
   const isProjects = pathname === "/projects" || pathname.startsWith("/projects/");
 
   return (
-    <nav ref={navRef} aria-label="주 메뉴" className="shell-rail hidden md:flex">
+    <nav ref={navRef} aria-label="주 메뉴" className="shell-rail hidden md:flex" data-landing={landingState}>
       <div className="shell-rail-group">
         {onCollapse ? (
           <button type="button" className="shell-rail-icon" aria-label="메뉴 접기" onClick={onCollapse}>

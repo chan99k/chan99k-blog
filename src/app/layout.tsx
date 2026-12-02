@@ -73,6 +73,8 @@ export default function RootLayout({
                 // 하이드레이션 뒤에야 맞추면 패널 폭만큼 본문이 튄다(usePanelOpen.ts)
                 var panel = localStorage.getItem('shell-panel-open');
                 if (panel === '1' || panel === '0') root.setAttribute('data-panel', panel);
+                // 소유자 표시(owner_hint 쿠키). 첫 화면의 레일을 소유자에게는 펴 둔 채로 그린다(LandingRail.tsx)
+                if (document.cookie.split('; ').indexOf('owner_hint=1') !== -1) root.setAttribute('data-owner', '1');
                 setTimeout(function() {
                   root.style.setProperty('--theme-transition', 'background 200ms ease, color 200ms ease, border-color 200ms ease');
                 }, 100);

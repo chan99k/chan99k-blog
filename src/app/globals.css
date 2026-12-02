@@ -751,6 +751,16 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   color: var(--text-primary);
 }
 
+/* 첫 화면의 레일과 손잡이는 늘 둘 다 그려져 있고, 여기서 하나만 보인다(LandingRail.tsx).
+   직접 고르기 전("auto")에는 소유자 표시가 있으면 레일, 없으면 손잡이다. 층 밖의 규칙이라
+   Tailwind 유틸리티(md:flex)를 이긴다 */
+.shell-rail[data-landing="closed"],
+html:not([data-owner="1"]) .shell-rail[data-landing="auto"],
+.shell-handle[data-landing="open"],
+html[data-owner="1"] .shell-handle[data-landing="auto"] {
+  display: none;
+}
+
 .shell-section-label {
   display: block;
   margin: 0 0 8px;
