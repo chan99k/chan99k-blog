@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import type { PanelView } from "@/lib/routeInfo";
 import TableOfContents from "@/components/TableOfContents";
 import { CATEGORIES, categoryLabel } from "@/components/editor/categories";
 import { useShellIndex, type ShellIndex, type ShellPost } from "./useShellIndex";
+import { useShellPathname } from "./useShellPathname";
 
 /** 화면마다 패널의 탭이 다르다(C9K-398 결정 6). 첫 탭이 그 화면의 기본이다 */
 const TABS: Record<PanelView["kind"], readonly string[]> = {
@@ -23,7 +23,7 @@ function Empty({ children }: { children: React.ReactNode }) {
 }
 
 function PostLinks({ posts, onNavigate }: { posts: ShellPost[]; onNavigate?: () => void }) {
-  const pathname = usePathname();
+  const pathname = useShellPathname();
   return (
     <ul className="space-y-1">
       {posts.map((post) => (
@@ -43,7 +43,7 @@ function PostLinks({ posts, onNavigate }: { posts: ShellPost[]; onNavigate?: () 
 }
 
 function CategoryList({ index, onNavigate }: BodyProps) {
-  const pathname = usePathname();
+  const pathname = useShellPathname();
   const entries = [
     { href: "/blog", label: "전체", count: index.posts.length },
     ...CATEGORIES.map((category) => ({
@@ -72,7 +72,7 @@ function CategoryList({ index, onNavigate }: BodyProps) {
 }
 
 function ProjectList({ index, onNavigate }: BodyProps) {
-  const pathname = usePathname();
+  const pathname = useShellPathname();
   if (index.projects.length === 0) return <Empty>아직 없음</Empty>;
   return (
     <ul className="space-y-1">
@@ -236,7 +236,7 @@ type Props = {
  * - hidden: 접힘. 내용은 지우지 않고 감추기만 해서, 다시 펼 때 탭과 스크롤이 그대로다
  */
 export default function MenuPanel({ view, mode, onCollapse, onMouseEnter, onMouseLeave, panelRef }: Props) {
-  const pathname = usePathname();
+  const pathname = useShellPathname();
   return (
     <aside
       ref={panelRef}

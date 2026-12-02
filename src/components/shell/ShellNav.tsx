@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
 import { panelOpenByDefault, type PanelView } from "@/lib/routeInfo";
 import LeftRail from "./LeftRail";
 import MenuPanel, { type PanelMode } from "./MenuPanel";
 import { useDismiss } from "./useDismiss";
 import { useMediaQuery } from "./useMediaQuery";
 import { usePanelOpen } from "./usePanelOpen";
+import { useShellPathname } from "./useShellPathname";
 
 /** 이 폭부터 패널이 본문을 옆으로 민다. 그 아래에서는 밀지 않고 겹친다(C9K-407 결정 2). globals.css 의 값과 같아야 한다 */
 const DOCK_QUERY = "(min-width: 1100px)";
@@ -26,7 +26,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
  * 접힌 채로 레일 버튼에 마우스를 올리면 패널이 본문 위에 잠깐 떠서 보이고, 누르면 고정된다.
  */
 export default function ShellNav({ view, chatBar }: { view: PanelView | null; chatBar: boolean }) {
-  const pathname = usePathname() ?? "/";
+  const pathname = useShellPathname();
   const wide = useMediaQuery(DOCK_QUERY, true);
   const [open, setOpen] = usePanelOpen(panelOpenByDefault(view));
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import ChatBar from "@/components/chat/ChatBar";
 import { getRouteInfo, hidesRail, panelView, showsChatBar } from "@/lib/routeInfo";
@@ -8,6 +7,7 @@ import LandingRail from "./LandingRail";
 import MobileTopBar from "./MobileTopBar";
 import ReadingProgress from "./ReadingProgress";
 import ShellNav from "./ShellNav";
+import { useShellPathname } from "./useShellPathname";
 
 /**
  * 앱 셸: 레일, 메뉴 패널, 본문, 그리고 본문 아래에 떠 있는 채팅바(C9K-412 결정 1).
@@ -19,7 +19,7 @@ import ShellNav from "./ShellNav";
  * 면접 화면(/interview)이 풀 높이를 차지해야 하는 계약은 main 의 flex 열로 잇는다.
  */
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() ?? "/";
+  const pathname = useShellPathname();
   const info = useMemo(() => getRouteInfo(pathname), [pathname]);
   const view = panelView(info);
   const chatBar = showsChatBar(info);
