@@ -58,6 +58,9 @@ function kvListKeys(prefix) {
 }
 
 // 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행글만 올리고 나머지 posts: 키는 지운다).
+// FAQ 는 올리지 않는다. planCorpus 는 FAQ 를 다룰 줄 알지만(draft 는 목록에 없다) 워커가 아직 읽지 않는 키를
+// 지금 올리면 조각 5 가 자료를 `public:` 접두사로 가를 때 이전 작업이 생긴다. 조각 5 가 FAQ 목록을
+// planCorpus 세 번째 인자로 넘기고 `faq:` 대신 정해진 접두사를 목록 조회에 넣어 켠다(C9K-399 결정 7).
 const plan = planCorpus(POSTS, kvListKeys("posts:"));
 
 // 1) 발행글 본문

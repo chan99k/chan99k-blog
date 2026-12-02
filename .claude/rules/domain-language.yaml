@@ -187,7 +187,7 @@ terms:
   Chat:
     ko: 채팅
     definition: 방문자가 채팅바로 묻고 대리인이 공개 자료를 근거로 답하는 기능
-    code: src/components/chat/ChatBar.tsx (채팅바. 지금은 검색과 이동만 한다), src/lib/chatbar.ts
+    code: src/components/chat/ChatBar.tsx (채팅바. 검색, 이동, 프리셋의 미리 쓴 답), src/lib/chatbar.ts
     note: >
       소유자 면접(Interview)과 구분한다. 익명 방문자는 프리셋의 미리 쓴 답만 받고,
       자유 질문은 초대 링크 소지자만 모델로 답을 받는다 (ADR-036, ADR-045).
@@ -201,6 +201,10 @@ terms:
   Faq:
     ko: FAQ
     definition: content/faq/ 의 질문 하나에 파일 하나. 소유자가 직접 쓴 답
+    code: velite.config.ts (faq 컬렉션), src/lib/faqBuild.ts (출처 풀이), src/lib/faqPayload.ts (/faq.json)
+    note: >
+      공개 경계는 status: published 하나다. 답 본문의 /blog/<slug>#<앵커>, /projects/<slug>#<앵커> 링크가
+      출처이고 빌드가 문단 id 로 푼다.
 
   Preset:
     ko: 프리셋
@@ -219,10 +223,20 @@ terms:
   Citation:
     ko: 인용
     definition: 답의 문장 끝에 붙는 번호 칩. 문단 id 를 가리키고 서버가 검증한다
+    code: src/components/chat/Answer.tsx
 
   SourcePanel:
     ko: 출처 패널
     definition: 인용 칩을 누르면 오른쪽에 열려 원문 섹션과 강조 문단을 보여 주는 패널
+    code: src/components/chat/SourcePanel.tsx
+
+  ParagraphId:
+    ko: 문단 id
+    definition: 글과 프로젝트 소개의 문단에 빌드가 붙이는 순번 id. `p-<섹션 id>-<섹션 안의 순번>`
+    code: src/lib/paragraphs.ts
+    note: >
+      HTML 의 문단 id 와 FAQ 출처가 같은 값이다. 문단을 끼우거나 지우면 그 뒤 순번이 밀리고 제목을 고치면
+      그 섹션 id 가 바뀐다. 오래 남는 기록은 인용할 때 문단 글자를 같이 저장한다 (C9K-406 결정 1).
 
   AvoidList:
     ko: 피할 표현 사전

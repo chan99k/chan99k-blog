@@ -34,3 +34,35 @@ describe('planCorpus (공개 경계는 status: published 하나)', () => {
     expect(planCorpus([{ slug: 'x', status: 'published' }], []).put).toEqual([{ key: 'posts:x', body: '' }])
   })
 })
+
+describe('planCorpus: FAQ (공개 경계는 status: published 하나)', () => {
+  const faqs = [
+    { slug: 'pub', status: 'published', question: '발행 질문?', answerText: '발행 답' },
+    { slug: 'dra', status: 'draft', question: '초안 질문?', answerText: '초안 답' },
+  ]
+
+  it('발행된 FAQ 만 올린다. 본문은 질문과 답이다', () => {
+    expect(planCorpus([], [], faqs).put).toEqual([{ key: 'faq:pub', body: '발행 질문?\n\n발행 답' }])
+  })
+
+  it('draft FAQ 는 업로드 목록에 없다', () => {
+    const keys = planCorpus(posts, [], faqs).put.map((p) => p.key)
+    expect(keys).not.toContain('faq:dra')
+    const bodies = planCorpus(posts, [], faqs).put.map((p) => p.body).join('\n')
+    expect(bodies).not.toContain('초안 질문')
+    expect(bodies).not.toContain('초안 답')
+  })
+
+  it('draft 로 내렸거나 없어진 FAQ 가 KV 에 남아 있으면 지운다', () => {
+    expect(planCorpus([], ['faq:pub', 'faq:dra', 'faq:gone'], faqs).del).toEqual(['faq:dra', 'faq:gone'])
+  })
+
+  it('글 키와 FAQ 키는 서로의 삭제 대상이 되지 않는다', () => {
+    const plan = planCorpus(posts, ['posts:pub', 'faq:pub'], faqs)
+    expect(plan.del).toEqual([])
+  })
+
+  it('FAQ 를 넘기지 않아도 글만 계획한다', () => {
+    expect(planCorpus(posts, ['faq:old']).del).toEqual(['faq:old'])
+  })
+})

@@ -953,6 +953,8 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   z-index: 40;
   margin-top: auto;
   display: grid;
+  /* 칸이 안의 글 길이만큼 늘지 않게 한다. 좁은 화면에서 대화창이 화면 밖으로 밀려난다 */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   padding: 24px 16px calc(10px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
@@ -1126,6 +1128,393 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
 
 .chatbar-notice:empty {
   display: none;
+}
+
+/* ============================================================
+   프리셋 칩, 대화창, 번호 칩, 출처 패널 — src/components/chat/*
+   ============================================================ */
+
+.chat-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 4px 8px;
+}
+
+.chat-preset {
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  word-break: keep-all;
+  cursor: pointer;
+}
+
+.chat-preset:hover,
+.chat-preset:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* 대화창이 펴져 있는 동안 뒤 화면을 흐리게 가린다. 레일(46)과 메뉴 패널(45)은 이 위에 있어 쓸 수 있다 */
+.chat-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  background: color-mix(in srgb, var(--bg-base) 62%, transparent);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.chat-backdrop[hidden],
+.chat-dialog[hidden] {
+  display: none;
+}
+
+/* 스크롤바가 사라지며 본문이 밀리는 것은 ChatBar 가 그 너비만큼 padding-right 를 대신 준다.
+   스크롤이 없는 짧은 화면에서 scrollbar-gutter 를 쓰면 없던 여백이 생겨 본문이 밀린다 */
+html[data-chat-open] {
+  overflow: hidden;
+}
+
+.chat-dialog {
+  pointer-events: auto;
+  position: relative;
+  width: min(720px, 100%);
+  min-width: 0;
+  margin-bottom: 8px;
+  border-radius: 22px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 10px 40px -6px var(--glow);
+}
+
+.chat-dialog-scroll {
+  max-height: min(60dvh, calc(100dvh - 190px));
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: grid;
+  gap: 20px;
+}
+
+.chat-question {
+  justify-self: end;
+  max-width: 85%;
+  margin: 0 0 10px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 14px;
+  word-break: keep-all;
+}
+
+.chat-turn {
+  display: grid;
+}
+
+.chat-answer {
+  display: grid;
+  gap: 10px;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--text-primary);
+}
+
+.chat-answer-label {
+  justify-self: start;
+  margin: 0;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+}
+
+.chat-answer-text {
+  margin: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.chat-resume {
+  pointer-events: auto;
+  margin-bottom: 8px;
+  padding: 6px 14px;
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chat-resume:hover,
+.chat-resume:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-code);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* 문장 끝의 번호 칩과 호버 카드 */
+.chat-cite-wrap {
+  position: relative;
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: baseline;
+}
+
+.chat-cite {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-code);
+  font-size: 11px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.chat-cite:hover,
+.chat-cite:focus-visible {
+  background: var(--accent);
+  color: var(--bg-surface);
+}
+
+.chat-cite-card {
+  position: fixed;
+  z-index: 70;
+  display: grid;
+  gap: 4px;
+  width: min(300px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: 0 8px 24px -8px var(--glow);
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.chat-cite-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-cite-card-title {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-cite-card-section {
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+}
+
+.chat-cite-card-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-secondary);
+}
+
+/* 답 아래의 출처 묶음 */
+.chat-sources {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--border-subtle);
+  list-style: none;
+}
+
+.chat-source-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-source-row:hover,
+.chat-source-row:focus-visible {
+  background: var(--accent-soft);
+}
+
+.chat-source-n {
+  flex: none;
+  width: 18px;
+  color: var(--accent);
+  font-family: var(--font-code);
+}
+
+.chat-source-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 오른쪽 출처 패널. 화면을 가두지 않는다 */
+.chat-source-panel {
+  pointer-events: auto;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(380px, 100vw);
+  padding: 16px;
+  border-left: 1px solid var(--border);
+  background: var(--bg-surface);
+  box-shadow: -12px 0 32px -16px var(--glow);
+  font-family: var(--font-body);
+  color: var(--text-primary);
+}
+
+.chat-source-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat-source-close {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chat-source-close:hover,
+.chat-source-close:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.chat-source-title-h {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  outline: none;
+}
+
+.chat-source-section {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.chat-source-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.chat-source-body p {
+  margin: 0;
+  word-break: keep-all;
+}
+
+.chat-source-hit {
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.chat-source-go {
+  align-self: flex-start;
+  color: var(--accent);
+  font-size: 14px;
+}
+
+@media (max-width: 767px) {
+  .chat-source-panel {
+    top: auto;
+    left: 0;
+    height: 72dvh;
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+}
+
+/* 원문 페이지의 문단. #p-... 로 들어오면 잠깐 강조한다 */
+.prose [id^="p-"] {
+  scroll-margin-top: 96px;
+}
+
+.prose [id^="p-"]:focus {
+  outline: none;
+}
+
+.prose .para-flash {
+  background: var(--accent-soft);
+  box-shadow: -8px 0 0 var(--accent-soft), 8px 0 0 var(--accent-soft);
+  border-radius: var(--radius-sm);
+  transition: background 600ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prose .para-flash {
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

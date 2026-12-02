@@ -44,3 +44,16 @@ paths:
 - **예외 — 시스템 프롬프트(SOUL.md)**: 면접 Worker의 페르소나 파일(`SOUL.md`)은
   발행 콘텐츠가 아니라 설정이다. AI가 초안을 작성한 뒤 사용자가 톤·날카로움·예시
   질문을 조정하는 방식을 허용한다 (대필 금지 비적용). 단, 인젝션 방어 지시를 포함한다.
+
+## FAQ (`content/faq/`)
+
+- 질문 하나에 파일 하나. frontmatter 는 `question`, `scope`(all/project), `project`, `chip`, `order`,
+  `status`(기본 draft), `updatedAt`. 본문이 미리 쓴 답이다. 스키마는 `velite.config.ts` 가 SSOT
+- **FAQ 의 실제 내용은 소유자가 쓴다.** AI 는 예시를 draft 로만 넣고 발행하지 않는다
+- 출처는 본문의 링크다: `[글자](/blog/<slug>#<문단 id 나 섹션 id>)`, `/projects/<slug>#...` 도 같다.
+  빌드가 문단 id 로 풀고, 없는 글이나 발행 전 글을 가리키면 `velite build` 가 실패한다.
+  가리킨 글이 `updatedAt` 보다 나중에 고쳐졌으면 경고한다
+- 문단 id 는 `p-<섹션 id>-<순번>` 이다(`src/lib/paragraphs.ts`). 글을 고치면 id 가 밀릴 수 있으므로
+  FAQ 를 쓴 뒤 글을 고쳤다면 링크가 아직 같은 문단을 가리키는지 본다
+- **FAQ 파일명은 식별자다.** 바꾸면 방문자의 저장된 대화(sessionStorage)와 KV 키가 함께 끊긴다
+- 칩으로 내보내려면 `chip: true`. 출처가 아직 없는 질문(대처 방식 두 질문)은 `chip: false` 로 둔다
