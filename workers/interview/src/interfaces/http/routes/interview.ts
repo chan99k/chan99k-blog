@@ -71,12 +71,27 @@ interview.post(
       content,
       now: new Date(),
       turnsRemaining: c.get("turnsRemaining"),
+      onRecordFailure: (cause) => logRecordFailure(cause, c.get("key")),
     });
 
     const visible = withoutClosingTail(stream);
     return streamResponse(visible.stream, async (raw) => ({ ...(await onComplete(raw)) }), visible.raw);
   },
 );
+
+/**
+ * 세션 기록을 남기지 못한 원인을 로그에 남긴다. 화면에는 `recorded: false` 만 가므로
+ * 이 줄이 운영에서 원인을 볼 유일한 자리다. 대화 내용은 싣지 않는다. 오류 문구에 저장소
+ * 키가 섞여 나올 수 있어 주체(이메일이 들어 있다)는 가리고 길이도 자른다.
+ */
+export function logRecordFailure(cause: unknown, key: string): void {
+  const name = cause instanceof Error ? cause.name : typeof cause;
+  const message = (cause instanceof Error ? cause.message : String(cause))
+    .split(key)
+    .join("<key>")
+    .slice(0, 200);
+  console.error(`[history] record failed name=${name} message=${message}`);
+}
 
 // 기록 다시 보기와 지우기. 위의 use 가 건 인증과 owner 확인을 같은 인스턴스에서 그대로 받는다
 registerHistoryRoutes(interview);

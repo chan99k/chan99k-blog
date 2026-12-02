@@ -9,16 +9,37 @@ import type {
   BudgetLedger,
   CorpusReader,
   InterviewerModel,
+  KeyStore,
   SessionRecordStore,
   SessionStore,
 } from "../../src/application/ports";
+import type { KeyRecord } from "../../src/domain/access/KeyRecord";
 import type { Session } from "../../src/domain/interview/Session";
 import { AppError } from "../../src/errors";
 import { memorySessionRecordStore } from "../../src/infrastructure/memory/MemorySessionRecordStore";
 
 const ME = "owner:me@example.com";
 const OTHER = "owner:other@example.com";
+const REVIEWER = "invite:acme";
 const NOW = new Date("2026-12-02T03:00:00.000Z");
+
+// 역할의 원본은 KEYS 의 레코드다. 이름이 owner: 로 시작해도 레코드가 없으면 owner 가 아니다
+const KEY_RECORDS: KeyRecord[] = [
+  ...[ME, OTHER, "owner:a", "owner:ab"].map((key): KeyRecord => ({ role: "owner", key, tier: "sonnet" })),
+  {
+    role: "reviewer",
+    key: REVIEWER,
+    tier: "sonnet",
+    company: "acme",
+    totalLimit: 15,
+    expiresAt: "2999-01-01T00:00:00.000Z",
+    issuedAt: "2026-12-01T00:00:00.000Z",
+  },
+];
+const keys: KeyStore = {
+  find: async (key) => KEY_RECORDS.find((r) => r.key === key) ?? null,
+  save: async () => undefined,
+};
 const REPORT =
   "<report><summary>총평</summary><strengths>강점</strengths><weaknesses>약점</weaknesses><next>다음</next></report>";
 
@@ -49,7 +70,7 @@ const scripted = (reply: string): InterviewerModel => ({
 function world() {
   const sessions = memorySessions();
   const records = memorySessionRecordStore();
-  return { sessions, records, budget, corpus };
+  return { sessions, records, budget, corpus, keys };
 }
 
 /** 세션을 열고 한 턴 답한다. reply 에 리포트 꼬리가 있으면 그 턴으로 면접이 끝난다 */
@@ -112,20 +133,23 @@ describe("면접을 끝내면 세션 기록이 생긴다", () => {
     expect(JSON.stringify(detail)).not.toContain(ME);
   });
 
-  it("리포트 없이 끝난 면접(마지막 턴)도 대화는 기록한다", async () => {
+  // 방문자의 글자를 만료 없는 저장소에 남기지 않는다(backend.md). HTTP 에서는 ownerOnly 가
+  // 먼저 막지만, 이 유스케이스를 다른 경로가 다시 쓰더라도 열리지 않아야 한다
+  it.each([
+    ["마지막 턴으로 닫힌 reviewer", REVIEWER, "리포트를 빠뜨린 마무리", 0],
+    ["리포트로 닫힌 reviewer", REVIEWER, `끝 ${REPORT}`, 3],
+    ["KEYS 에 레코드가 없는 owner: 이름의 키", "owner:ghost@example.com", `끝 ${REPORT}`, null],
+  ])("owner 가 아닌 키는 기록하지 않는다: %s", async (_name, key, reply, turnsRemaining) => {
     const w = world();
-    await startSession(w, { key: ME, now: NOW, sessionId: "s1", questionId: "java-gc-pause" });
+    await startSession(w, { key, now: NOW, sessionId: "s1", questionId: "java-gc-pause" });
     const turn = await answerInterviewTurn(
-      { ...w, model: scripted("리포트를 빠뜨린 마무리") },
-      { key: ME, sessionId: "s1", content: "내 답변", now: NOW, turnsRemaining: 0 },
+      { ...w, model: scripted(reply) },
+      { key, sessionId: "s1", content: "방문자가 쓴 글자", now: NOW, turnsRemaining },
     );
-    const finish = await turn.onComplete("리포트를 빠뜨린 마무리");
-    expect(finish).toEqual({ ended: true, report: null, recorded: true });
-    expect(w.records.keys()).toEqual([`session:${ME}:s1`, `transcript:${ME}:s1`]);
-    const detail = await readSessionHistory(w, { keyId: ME, sessionId: "s1" });
-    expect(detail.session.hasReport).toBe(false);
-    expect(detail.report).toBeNull();
-    expect(detail.messages).toHaveLength(3);
+    const finish = await turn.onComplete(reply);
+    expect(finish.ended).toBe(true);
+    expect(finish.recorded).toBe(false);
+    expect(w.records.keys()).toEqual([]);
   });
 
   it("기록 저장이 실패해도 턴은 끝나고 recorded 가 false 다", async () => {
@@ -145,6 +169,37 @@ describe("면접을 끝내면 세션 기록이 생긴다", () => {
     expect(finish.ended).toBe(true);
     expect(finish.report).not.toBeNull();
     expect(finish.recorded).toBe(false);
+  });
+
+  it("기록 저장이 실패하면 원인을 onRecordFailure 로 넘긴다. 성공한 턴에서는 부르지 않는다", async () => {
+    const w = world();
+    const failing: SessionRecordStore = {
+      ...w.records,
+      saveRecord: async () => {
+        throw new Error("KV down");
+      },
+    };
+    const causes: unknown[] = [];
+    const onRecordFailure = (cause: unknown) => void causes.push(cause);
+
+    await startSession(w, { key: ME, now: NOW, sessionId: "ok" });
+    const ok = await answerInterviewTurn(
+      { ...w, model: scripted(`끝 ${REPORT}`) },
+      { key: ME, sessionId: "ok", content: "내 답변", now: NOW, onRecordFailure },
+    );
+    await ok.onComplete(`끝 ${REPORT}`);
+    expect(causes).toEqual([]);
+
+    await startSession(w, { key: ME, now: NOW, sessionId: "bad" });
+    const bad = await answerInterviewTurn(
+      { ...w, records: failing, model: scripted(`끝 ${REPORT}`) },
+      { key: ME, sessionId: "bad", content: "내 답변", now: NOW, onRecordFailure },
+    );
+    expect((await bad.onComplete(`끝 ${REPORT}`)).recorded).toBe(false);
+    expect(causes).toHaveLength(1);
+    expect((causes[0] as Error).message).toBe("KV down");
+    // 실패한 세션의 키는 남지 않는다
+    expect(w.records.keys().filter((k) => k.endsWith(":bad"))).toEqual([]);
   });
 });
 
@@ -262,9 +317,9 @@ describe("지우기", () => {
     let fail = true;
     const flaky: SessionRecordStore = {
       ...w.records,
-      remove: async (key) => {
+      remove: async (of, key) => {
         if (fail && key.startsWith("report:")) throw new Error("KV down");
-        await w.records.remove(key);
+        await w.records.remove(of, key);
       },
     };
     await expect(deleteSessionHistory({ ...w, records: flaky }, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toThrow("KV down");
@@ -275,12 +330,76 @@ describe("지우기", () => {
     expect(w.records.keys()).toEqual([`session:${ME}:s1`]);
   });
 
-  it("세션 기록이나 다른 종류의 키는 remove 로 지울 수 없다", async () => {
+  it("기록에 남의 키가 적혀 있으면 읽지도 지우지도 않는다", async () => {
     const w = world();
     await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
-    await expect(w.records.remove(`session:${ME}:s1`)).rejects.toThrow();
-    await expect(w.records.remove(`stuck:${ME}:2026-09-23:02`)).rejects.toThrow();
-    expect(w.records.keys()).toHaveLength(3);
+    await playTurn(w, { key: OTHER, sessionId: "s9", reply: `남의 면접 ${REPORT}` });
+    // 손상된 기록: 내 세션 기록이 남의 원문과 리포트를 가리킨다
+    const mine = await w.records.findRecord(ME, "s1");
+    await w.records.saveRecord({
+      ...mine!,
+      transcriptKey: `transcript:${OTHER}:s9`,
+      reportKey: `report:${OTHER}:s9`,
+    });
+    const before = w.records.keys();
+
+    await expect(readSessionHistory(w, { keyId: ME, sessionId: "s1" })).rejects.toThrow();
+    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toThrow();
+    expect(w.records.keys()).toEqual(before);
+    expect((await readSessionHistory(w, { keyId: OTHER, sessionId: "s9" })).messages).toHaveLength(3);
+  });
+});
+
+describe("recordSession 이 중간에 실패하면 아무 키도 남기지 않는다", () => {
+  const REPORT_VALUE = { summary: "a", strengths: "b", weaknesses: "c", next: "d" };
+
+  it.each(["saveTranscript", "saveReport", "saveRecord"] as const)("%s 가 실패한 경우", async (failing) => {
+    const w = world();
+    const { session } = await startSession(w, { key: ME, now: NOW, sessionId: "s1" });
+    const broken: SessionRecordStore = {
+      ...w.records,
+      [failing]: async () => {
+        throw new Error("KV down");
+      },
+    };
+    await expect(
+      recordSession({ ...w, records: broken }, { session, report: REPORT_VALUE, now: NOW }),
+    ).rejects.toThrow("KV down");
+    expect(w.records.keys()).toEqual([]);
+  });
+
+  it("다른 세션의 기록은 그대로다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s0", reply: `끝 ${REPORT}` });
+    const before = w.records.keys();
+    const { session } = await startSession(w, { key: ME, now: NOW, sessionId: "s1" });
+    const broken: SessionRecordStore = {
+      ...w.records,
+      saveRecord: async () => {
+        throw new Error("KV down");
+      },
+    };
+    await expect(
+      recordSession({ ...w, records: broken }, { session, report: REPORT_VALUE, now: NOW }),
+    ).rejects.toThrow("KV down");
+    expect(w.records.keys()).toEqual(before);
+  });
+
+  it("되돌리는 삭제까지 실패해도 처음의 실패를 던진다", async () => {
+    const w = world();
+    const { session } = await startSession(w, { key: ME, now: NOW, sessionId: "s1" });
+    const broken: SessionRecordStore = {
+      ...w.records,
+      saveRecord: async () => {
+        throw new Error("KV down");
+      },
+      remove: async () => {
+        throw new Error("remove down");
+      },
+    };
+    await expect(
+      recordSession({ ...w, records: broken }, { session, report: null, now: NOW }),
+    ).rejects.toThrow("KV down");
   });
 });
 

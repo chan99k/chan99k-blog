@@ -31,10 +31,11 @@ export async function readSessionHistory(
   const record = await deps.records.findRecord(input.keyId, input.sessionId);
   if (!record) throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
 
+  const of = { keyId: record.keyId, sessionId: record.sessionId };
   const transcript = record.transcriptKey
-    ? await deps.records.readTranscript(record.transcriptKey)
+    ? await deps.records.readTranscript(of, record.transcriptKey)
     : null;
-  const stored = record.reportKey ? await deps.records.readReport(record.reportKey) : null;
+  const stored = record.reportKey ? await deps.records.readReport(of, record.reportKey) : null;
 
   return {
     session: summarize(record),

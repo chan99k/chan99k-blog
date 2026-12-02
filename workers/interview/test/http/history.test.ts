@@ -1,8 +1,9 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
+import { logRecordFailure } from "../../src/interfaces/http/routes/interview";
 
 const ME = "owner:history@example.com";
 const OTHER = "owner:history-other@example.com";
@@ -309,5 +310,23 @@ describe("이전 기록", () => {
 
     const theirs = await SELF.fetch(`${BASE}/history/legacy`, { headers: { cookie: otherCookie } });
     expect(((await theirs.json()) as { records: unknown[] }).records).toEqual([]);
+  });
+});
+
+describe("기록 실패 로그", () => {
+  it("원인의 이름과 문구를 남기고, 주체의 주소는 가리고, 길이를 자른다", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      logRecordFailure(new TypeError(`put failed for transcript:${ME}:abc ${"x".repeat(500)}`), ME);
+      logRecordFailure("문자열로 던진 것", ME);
+      const lines = spy.mock.calls.map((call) => String(call[0]));
+      expect(lines[0]).toContain("[history] record failed name=TypeError");
+      expect(lines[0]).toContain("transcript:<key>:abc");
+      expect(lines[0]).not.toContain(ME);
+      expect(lines[0].length).toBeLessThan(260);
+      expect(lines[1]).toContain("name=string");
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

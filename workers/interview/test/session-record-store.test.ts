@@ -59,38 +59,58 @@ describe.each<[string, (tag: string) => { store: SessionRecordStore; me: string;
 
   it("원문과 리포트를 저장하면 키를 돌려주고 그 키로 읽는다", async () => {
     const { store, me } = make("archive");
+    const of = { keyId: me, sessionId: "s1" };
     const messages = [{ role: "assistant" as const, content: "질문" }];
     const tKey = await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s1", messages });
     const rKey = await store.saveReport(me, report("s1"));
     expect(tKey).not.toBe(rKey);
-    expect((await store.readTranscript(tKey))?.messages).toEqual(messages);
-    expect(await store.readReport(rKey)).toEqual(report("s1"));
+    expect((await store.readTranscript(of, tKey))?.messages).toEqual(messages);
+    expect(await store.readReport(of, rKey)).toEqual(report("s1"));
   });
 
   it("remove 는 그 키 하나만 지우고, 없는 키에도 성공한다", async () => {
     const { store, me, other } = make("remove");
+    const s1 = { keyId: me, sessionId: "s1" };
     const mine = await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s1", messages: [] });
     const mine2 = await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s2", messages: [] });
     const theirs = await store.saveTranscript(other, { schemaVersion: 1, sessionId: "s1", messages: [] });
     const mineReport = await store.saveReport(me, report("s1"));
 
-    await store.remove(mine);
-    await store.remove(mine);
+    await store.remove(s1, mine);
+    await store.remove(s1, mine);
 
-    expect(await store.readTranscript(mine)).toBeNull();
-    expect(await store.readTranscript(mine2)).not.toBeNull();
-    expect(await store.readTranscript(theirs)).not.toBeNull();
-    expect(await store.readReport(mineReport)).not.toBeNull();
+    expect(await store.readTranscript(s1, mine)).toBeNull();
+    expect(await store.readTranscript({ keyId: me, sessionId: "s2" }, mine2)).not.toBeNull();
+    expect(await store.readTranscript({ keyId: other, sessionId: "s1" }, theirs)).not.toBeNull();
+    expect(await store.readReport(s1, mineReport)).not.toBeNull();
   });
 
-  it("remove 는 원문과 리포트가 아닌 키를 거부한다", async () => {
-    const { store, me } = make("guard");
+  it("그 세션의 원문이나 리포트가 아닌 키는 읽기도 지우기도 거부한다", async () => {
+    const { store, me, other } = make("guard");
+    const s1 = { keyId: me, sessionId: "s1" };
     await store.saveRecord(record(me, "s1"));
-    await expect(store.remove(`session:${me}:s1`)).rejects.toThrow();
-    await expect(store.remove(`drill:${me}:2026-09-23`)).rejects.toThrow();
-    await expect(store.remove(`stuck:${me}:2026-09-23:02`)).rejects.toThrow();
-    await expect(store.remove("")).rejects.toThrow();
+    const mine = await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s1", messages: [] });
+    const mineReport = await store.saveReport(me, report("s1"));
+    const mine2 = await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s2", messages: [] });
+    const theirs = await store.saveTranscript(other, { schemaVersion: 1, sessionId: "s1", messages: [] });
+
+    // 다른 종류의 키
+    await expect(store.remove(s1, `session:${me}:s1`)).rejects.toThrow();
+    await expect(store.remove(s1, `drill:${me}:2026-09-23`)).rejects.toThrow();
+    await expect(store.remove(s1, `stuck:${me}:2026-09-23:02`)).rejects.toThrow();
+    await expect(store.remove(s1, "")).rejects.toThrow();
+    // 접두사는 맞지만 다른 세션, 다른 주체의 것
+    await expect(store.remove(s1, mine2)).rejects.toThrow();
+    await expect(store.remove(s1, theirs)).rejects.toThrow();
+    await expect(store.readTranscript(s1, mine2)).rejects.toThrow();
+    await expect(store.readTranscript(s1, theirs)).rejects.toThrow();
+    // 종류가 엇갈린 키
+    await expect(store.readTranscript(s1, mineReport)).rejects.toThrow();
+    await expect(store.readReport(s1, mine)).rejects.toThrow();
+
     expect(await store.findRecord(me, "s1")).not.toBeNull();
+    expect(await store.readTranscript({ keyId: me, sessionId: "s2" }, mine2)).not.toBeNull();
+    expect(await store.readTranscript({ keyId: other, sessionId: "s1" }, theirs)).not.toBeNull();
   });
 });
 

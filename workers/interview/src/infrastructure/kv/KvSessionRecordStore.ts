@@ -1,4 +1,4 @@
-import type { ArchiveKey, SessionRecordStore } from "../../application/ports";
+import type { ArchiveKey, ArchiveRef, SessionRecordStore } from "../../application/ports";
 import type {
   SessionRecord,
   SessionTranscript,
@@ -22,9 +22,22 @@ export const transcriptKey = (keyId: string, sessionId: string): ArchiveKey =>
 export const reportKey = (keyId: string, sessionId: string): ArchiveKey =>
   `report:${keyId}:${sessionId}`;
 
-/** remove 가 받는 키인가. 세션 기록이나 오늘의 질문 기록을 이 길로 지우지 못하게 한다 */
-export function isRemovableKey(key: string): boolean {
-  return key.startsWith("transcript:") || key.startsWith("report:");
+const MISMATCH = "그 세션의 원문이나 리포트의 키가 아닙니다";
+
+/**
+ * 받은 키가 그 주체와 세션으로 계산한 키와 같은지 대조한다. 접두사만 보면 기록에 남의
+ * 키가 적혔을 때 그대로 읽거나 지운다. 세션 기록이나 오늘의 질문 기록의 키도 여기서 걸린다.
+ */
+export function assertTranscriptKey(of: ArchiveRef, key: string): void {
+  if (key !== transcriptKey(of.keyId, of.sessionId)) throw new Error(MISMATCH);
+}
+export function assertReportKey(of: ArchiveRef, key: string): void {
+  if (key !== reportKey(of.keyId, of.sessionId)) throw new Error(MISMATCH);
+}
+export function assertRemovableKey(of: ArchiveRef, key: string): void {
+  if (key !== transcriptKey(of.keyId, of.sessionId) && key !== reportKey(of.keyId, of.sessionId)) {
+    throw new Error(MISMATCH);
+  }
 }
 
 /**
@@ -63,10 +76,16 @@ export function kvSessionRecordStore(kv: KVNamespace): SessionRecordStore {
       await kv.put(key, JSON.stringify(report));
       return key;
     },
-    readTranscript: (key) => kv.get<SessionTranscript>(key, "json"),
-    readReport: (key) => kv.get<StoredReport>(key, "json"),
-    remove: async (key) => {
-      if (!isRemovableKey(key)) throw new Error("원문과 리포트의 키만 지울 수 있습니다");
+    readTranscript: async (of, key) => {
+      assertTranscriptKey(of, key);
+      return kv.get<SessionTranscript>(key, "json");
+    },
+    readReport: async (of, key) => {
+      assertReportKey(of, key);
+      return kv.get<StoredReport>(key, "json");
+    },
+    remove: async (of, key) => {
+      assertRemovableKey(of, key);
       await kv.delete(key);
     },
   };

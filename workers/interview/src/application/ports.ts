@@ -41,9 +41,16 @@ export type ArchiveKey = string;
  * 끝난 면접의 보관소 (ADR-045 결정 10). 세션 기록과, 기록이 가리키는 대화 원문과 종료
  * 리포트를 담는다. 만료를 걸지 않는다. 지우는 것은 소유자가 누른 "지우기"뿐이다.
  *
- * 원문과 리포트를 읽고 지우는 메서드는 키를 받는다. 그 키는 항상 세션 기록에서 꺼낸
- * 것이어야 하고, 요청에 실려 온 문자열을 넘기지 않는다.
+ * 원문과 리포트를 읽고 지우는 메서드는 "누구의 어느 세션인가"(ArchiveRef)와 키를 함께
+ * 받는다. 키는 항상 세션 기록에서 꺼낸 것이어야 하고, 요청에 실려 온 문자열을 넘기지
+ * 않는다. 어댑터는 그 키가 그 주체와 세션의 것인지 대조하고 아니면 거부한다. 기록이
+ * 잘못 쓰였거나 손상돼도 남의 원문을 읽거나 지우는 데까지 가지 않게 하려는 것이다.
  */
+export interface ArchiveRef {
+  keyId: string;
+  sessionId: string;
+}
+
 export interface SessionRecordStore {
   findRecord(keyId: string, sessionId: string): Promise<SessionRecord | null>;
   saveRecord(record: SessionRecord): Promise<void>;
@@ -51,13 +58,16 @@ export interface SessionRecordStore {
   listRecords(keyId: string): Promise<SessionRecord[]>;
   saveTranscript(keyId: string, transcript: SessionTranscript): Promise<ArchiveKey>;
   saveReport(keyId: string, report: StoredReport): Promise<ArchiveKey>;
-  readTranscript(key: ArchiveKey): Promise<SessionTranscript | null>;
-  readReport(key: ArchiveKey): Promise<StoredReport | null>;
+  /** 키가 그 세션의 원문 키가 아니면 던진다 */
+  readTranscript(of: ArchiveRef, key: ArchiveKey): Promise<SessionTranscript | null>;
+  /** 키가 그 세션의 리포트 키가 아니면 던진다 */
+  readReport(of: ArchiveRef, key: ArchiveKey): Promise<StoredReport | null>;
   /**
-   * 원문이나 리포트 하나를 지운다. 이미 없는 키에도 조용히 성공한다.
-   * 원문과 리포트의 키가 아닌 것(세션 기록, 다른 종류의 기록)은 거부한다.
+   * 그 세션의 원문이나 리포트 하나를 지운다. 이미 없는 키에도 조용히 성공한다.
+   * 그 세션의 원문 키도 리포트 키도 아닌 것(세션 기록, 다른 세션이나 다른 주체의 것,
+   * 다른 종류의 기록)은 던진다.
    */
-  remove(key: ArchiveKey): Promise<void>;
+  remove(of: ArchiveRef, key: ArchiveKey): Promise<void>;
 }
 
 /**

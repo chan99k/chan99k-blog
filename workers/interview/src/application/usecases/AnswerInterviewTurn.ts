@@ -1,5 +1,5 @@
 import type { ClosingReport } from "../../domain/interview/ClosingReport";
-import type { SessionRecordStore } from "../ports";
+import type { KeyStore, SessionRecordStore } from "../ports";
 import { answerTurn, type AnswerTurnDeps } from "./AnswerTurn";
 import { recordSession } from "./RecordSession";
 
@@ -10,6 +10,12 @@ export interface AnswerInterviewTurnInput {
   now: Date;
   /** AnswerTurnInput.turnsRemaining 과 같다. owner 는 null */
   turnsRemaining?: number | null;
+  /**
+   * 세션 기록을 남기다 실패했을 때 원인을 받는다. 턴은 실패로 끝나지 않으므로(아래 주석)
+   * 이 통로가 없으면 `recorded: false` 의 원인을 볼 방법이 없다. 로그로 남기는 일은
+   * 호출부(라우트)가 한다. application 은 로그를 모른다
+   */
+  onRecordFailure?: (cause: unknown) => void;
 }
 
 export interface InterviewTurnFinish {
@@ -17,7 +23,7 @@ export interface InterviewTurnFinish {
   report: ClosingReport | null;
   /**
    * 이번 턴으로 면접이 끝났을 때만 뜻이 있다. 세션 기록을 남겼으면 true.
-   * 끝나지 않은 턴은 기록할 것이 없어 false 다.
+   * 끝나지 않은 턴은 기록할 것이 없어 false 다. owner 가 아닌 키의 세션도 false 다.
    */
   recorded: boolean;
 }
@@ -34,7 +40,7 @@ export interface AnswerInterviewTurnResult {
  * 비용 게이트는 AnswerTurn 안에 있다. 이 함수는 모델 호출 앞에 아무것도 더하지 않는다.
  */
 export async function answerInterviewTurn(
-  deps: AnswerTurnDeps & { records: SessionRecordStore },
+  deps: AnswerTurnDeps & { records: SessionRecordStore; keys: KeyStore },
   input: AnswerInterviewTurnInput,
 ): Promise<AnswerInterviewTurnResult> {
   const turn = await answerTurn(deps, input);
@@ -47,11 +53,13 @@ export async function answerInterviewTurn(
 
       // 기록에 실패해도 면접은 이미 끝났고 리포트도 만들어졌다. 여기서 던지면 화면이
       // 리포트 대신 "스트림 처리 실패"를 본다. 실패를 finish 프레임으로 알려 화면이
-      // "기록되지 않았다"고 말하게 한다. 원문은 이 턴의 세션에 한 시간 동안 남아 있다
+      // "기록되지 않았다"고 말하게 하고, 원인은 onRecordFailure 로 넘긴다.
+      // recordSession 이 그때까지 쓴 키를 지우고 던지므로 여기서 치울 것은 없다
       try {
-        await recordSession(deps, { session, report, now: input.now });
-        return { ended, report, recorded: true };
-      } catch {
+        const record = await recordSession(deps, { session, report, now: input.now });
+        return { ended, report, recorded: record !== null };
+      } catch (cause) {
+        input.onRecordFailure?.(cause);
         return { ended, report, recorded: false };
       }
     },

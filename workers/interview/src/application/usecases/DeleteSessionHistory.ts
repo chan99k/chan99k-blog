@@ -32,8 +32,9 @@ export async function deleteSessionHistory(
   if (!record) throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
   if (isDeleted(record)) return summarize(record);
 
-  if (record.transcriptKey) await deps.records.remove(record.transcriptKey);
-  if (record.reportKey) await deps.records.remove(record.reportKey);
+  const of = { keyId: record.keyId, sessionId: record.sessionId };
+  if (record.transcriptKey) await deps.records.remove(of, record.transcriptKey);
+  if (record.reportKey) await deps.records.remove(of, record.reportKey);
   // 기록의 주인을 위에서 확인했으므로 이 세션 id 는 이 주체의 것이다
   await deps.sessions.remove(record.sessionId);
 

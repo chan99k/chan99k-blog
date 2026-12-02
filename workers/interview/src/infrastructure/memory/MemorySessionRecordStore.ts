@@ -4,7 +4,14 @@ import type {
   SessionTranscript,
   StoredReport,
 } from "../../domain/interview/SessionRecord";
-import { isRemovableKey, recordKey, reportKey, transcriptKey } from "../kv/KvSessionRecordStore";
+import {
+  assertRemovableKey,
+  assertReportKey,
+  assertTranscriptKey,
+  recordKey,
+  reportKey,
+  transcriptKey,
+} from "../kv/KvSessionRecordStore";
 
 /**
  * 세션 기록의 in-memory 어댑터. 유스케이스 테스트와 로컬 연습 런타임이 쓴다.
@@ -43,10 +50,16 @@ export function memorySessionRecordStore(): SessionRecordStore & { keys(): strin
       values.set(key, JSON.stringify(report));
       return key;
     },
-    readTranscript: async (key) => read<SessionTranscript>(key),
-    readReport: async (key) => read<StoredReport>(key),
-    remove: async (key) => {
-      if (!isRemovableKey(key)) throw new Error("원문과 리포트의 키만 지울 수 있습니다");
+    readTranscript: async (of, key) => {
+      assertTranscriptKey(of, key);
+      return read<SessionTranscript>(key);
+    },
+    readReport: async (of, key) => {
+      assertReportKey(of, key);
+      return read<StoredReport>(key);
+    },
+    remove: async (of, key) => {
+      assertRemovableKey(of, key);
       values.delete(key);
     },
   };
