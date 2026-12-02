@@ -16,6 +16,7 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number];
 
+/** 화면에 보이는 분류 이름. 카드, 거르기 칩, 메뉴 패널, 분류별 목록의 제목이 모두 여기서 가져온다 */
 export const CATEGORY_LABELS: Record<Category, string> = {
   infra: "인프라",
   backend: "백엔드",

@@ -13,6 +13,7 @@ import {
 import { generatePostMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import Giscus from '@/components/Giscus'
+import { categoryLabel } from '@/components/editor/categories'
 import CardRow from '@/components/board/CardRow'
 import PostCard from '@/components/board/PostCard'
 
@@ -85,7 +86,7 @@ function PreviewNotice({ post }: { post: Post }) {
           className="mb-4 text-meta uppercase tracking-label text-[var(--text-muted)]"
           style={{ fontFamily: 'var(--font-code)' }}
         >
-          {`// ${post.category}`}
+          {`// ${categoryLabel(post.category)}`}
         </div>
 
         <h1
@@ -146,7 +147,7 @@ export default async function BlogPostPage({ params }: PageProps) {
             className="text-meta uppercase tracking-label text-[var(--text-muted)] transition-colors hover:text-[var(--accent)]"
             style={{ fontFamily: 'var(--font-code)' }}
           >
-            {`// ${post.category}`}
+            {`// ${categoryLabel(post.category)}`}
           </Link>
           {post.status !== 'published' && (
             <span

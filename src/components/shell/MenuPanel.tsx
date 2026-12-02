@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { PanelView } from "@/lib/routeInfo";
 import TableOfContents from "@/components/TableOfContents";
-import { CATEGORIES } from "@/components/editor/categories";
+import { CATEGORIES, categoryLabel } from "@/components/editor/categories";
 import { useShellIndex, type ShellIndex, type ShellPost } from "./useShellIndex";
 
 /** 화면마다 패널의 탭이 다르다(C9K-398 결정 6). 첫 탭이 그 화면의 기본이다 */
@@ -48,7 +48,7 @@ function CategoryList({ index, onNavigate }: BodyProps) {
     { href: "/blog", label: "전체", count: index.posts.length },
     ...CATEGORIES.map((category) => ({
       href: `/blog/category/${category}`,
-      label: category,
+      label: categoryLabel(category),
       count: index.posts.filter((post) => post.category === category).length,
     })),
   ];
@@ -136,7 +136,7 @@ function RelatedPosts({ index, slug, onNavigate }: BodyProps & { slug: string })
       )}
       {sameCategory.length > 0 && (
         <section>
-          <span className="shell-section-label">{`// ${post.category}`}</span>
+          <span className="shell-section-label">{`// ${categoryLabel(post.category)}`}</span>
           <PostLinks posts={sameCategory} onNavigate={onNavigate} />
         </section>
       )}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CATEGORIES, type Category, type Post } from "@/lib/content";
+import { categoryLabel } from "@/components/editor/categories";
 import PostCard from "./PostCard";
 
 type Props = {
@@ -21,7 +22,7 @@ export default function PostBoard({ posts, heading, activeCategory, allIsCurrent
     { href: "/blog", label: "전체", current: allIsCurrent && !activeCategory },
     ...CATEGORIES.map((category) => ({
       href: `/blog/category/${category}`,
-      label: category as string,
+      label: categoryLabel(category),
       current: category === activeCategory,
     })),
   ];

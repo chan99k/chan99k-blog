@@ -3,15 +3,7 @@ import { notFound } from "next/navigation";
 import { CATEGORIES, getPostsByCategory, type Category } from "@/lib/content";
 import { createMetadata } from "@/lib/metadata";
 import PostBoard from "@/components/board/PostBoard";
-
-const CATEGORY_LABELS: Record<Category, string> = {
-  infra: "인프라",
-  backend: "백엔드",
-  frontend: "프론트엔드",
-  cs: "CS 기초",
-  security: "보안",
-  retro: "회고",
-};
+import { categoryLabel } from "@/components/editor/categories";
 
 type PageProps = {
   params: Promise<{ category: string }>;
@@ -27,7 +19,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!CATEGORIES.includes(category as Category)) {
     return createMetadata({ title: "blog", description: "", path: "/blog" });
   }
-  const label = CATEGORY_LABELS[category as Category];
+  const label = categoryLabel(category);
   return createMetadata({
     title: `${label} 글`,
     description: `${label} 관련 기술 글 모아보기`,
@@ -42,7 +34,7 @@ export default async function BlogCategoryPage({ params }: PageProps) {
   }
 
   const posts = getPostsByCategory(category as Category);
-  const label = CATEGORY_LABELS[category as Category];
+  const label = categoryLabel(category);
 
   return (
     <PostBoard
