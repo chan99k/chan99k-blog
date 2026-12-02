@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { RouteInfo } from "@/lib/routeInfo";
 import { showsLeftSidebar, topBarHiddenFrom, type Breakpoint } from "@/lib/routeInfo";
-import { CloseIcon, HomeIcon, MenuIcon, PostIcon, ProfileIcon, ProjectIcon, SearchIcon, TocIcon, TodayIcon } from "./icons";
+import { CloseIcon, HomeIcon, MenuIcon, PostIcon, ProfileIcon, ProjectIcon, SearchIcon, TocIcon } from "./icons";
 import MenuThemeRow from "./MenuThemeRow";
 import SidebarContent from "./SidebarContent";
 import { PostPageContent } from "./RightSidebar";
@@ -67,7 +67,7 @@ function Sheet({
 
 /**
  * 전역 메뉴 목록 — 레일(md 이상)이 없는 폰에서만 쓴다. LeftRail과 같은 경로 판정을 쓴다.
- * 홈, 소개, 면접 연습처럼 좌측 사이드바가 없는 페이지에서도 사이트 안을 오갈 수 있게 한다.
+ * 홈, 소개처럼 좌측 사이드바가 없는 페이지에서도 사이트 안을 오갈 수 있게 한다.
  */
 function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname() ?? "/";
@@ -75,7 +75,6 @@ function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
     { href: "/", label: "홈", icon: <HomeIcon />, active: pathname === "/" },
     { href: "/blog", label: "글", icon: <PostIcon />, active: pathname === "/blog" || pathname.startsWith("/blog/") },
     { href: "/projects", label: "프로젝트", icon: <ProjectIcon />, active: pathname === "/projects" || pathname.startsWith("/projects/") },
-    { href: "/interview", label: "면접 연습", icon: <TodayIcon />, active: pathname === "/interview" },
     { href: "/about-me", label: "프로필", icon: <ProfileIcon />, active: pathname === "/about-me" },
   ];
   return (

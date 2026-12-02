@@ -7,7 +7,6 @@ import {
   PostIcon,
   ProjectIcon,
   SearchIcon,
-  TodayIcon,
   WriteIcon,
   ProfileIcon,
 } from "./icons";
@@ -47,7 +46,6 @@ export default function LeftRail() {
   const isHome = pathname === "/";
   const isBlog = pathname === "/blog" || pathname.startsWith("/blog/");
   const isProjects = pathname === "/projects" || pathname.startsWith("/projects/");
-  const isInterview = pathname === "/interview";
   const isWrite = pathname === "/write";
   const isAbout = pathname === "/about-me";
 
@@ -113,10 +111,9 @@ export default function LeftRail() {
             검색 ⌘K
           </span>
         </button>
-        {/* owner 전용 화면이다. 방문자가 누르면 로그인 안내를 본다(Access 를 걸면 로그인 화면) */}
-        <RailLink href="/interview" label="면접 연습" active={isInterview}>
-          <TodayIcon />
-        </RailLink>
+        {/* 면접 연습(/interview)은 여기 두지 않는다. 소유자 면접 메뉴는 로그인한 소유자에게만
+            보여야 하는데(C9K-405 결정 5), 정적 페이지가 그것을 알려면 방문자마다 API 를 불러야
+            한다. 소유자는 알림 링크나 주소로 들어간다 */}
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
