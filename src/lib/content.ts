@@ -22,16 +22,11 @@ export type { Post, Project }
  * 블로그 카테고리 (velite.config.ts CATEGORIES와 동기화)
  */
 export const CATEGORIES = [
-  'spring',
-  'kotlin',
-  'java',
-  'architecture',
-  'payment',
-  'security',
   'infra',
+  'backend',
   'frontend',
   'cs',
-  'algorithm',
+  'security',
   'retro',
 ] as const
 
@@ -97,7 +92,7 @@ export function getAllPostSlugs() {
 /**
  * 카테고리별 포스트 목록 (발행된 것만, publishedAt 내림차순)
  *
- * @param category - 카테고리 (spring/kotlin/java/infra/algorithm/retro)
+ * @param category - 카테고리 (infra/backend/frontend/cs/security/retro)
  * @returns 해당 카테고리의 발행된 포스트 배열
  */
 export function getPostsByCategory(category: Category) {

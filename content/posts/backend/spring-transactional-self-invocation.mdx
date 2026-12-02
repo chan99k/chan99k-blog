@@ -1,0 +1,131 @@
+---
+title: "Spring @Transactional self-invocation과 프록시의 한계"
+summary: "PR 리뷰의 '한 클래스로 합치자' 제안을 어떻게 정합적으로 실현하는가 — @Transactional private fun이 트랜잭션을 조용히 무효화하는 self-invocation 원리와 빈 분리·TransactionTemplate의 트레이드오프"
+publishedAt: "2026-07-10"
+category: backend
+tags: ["spring", "transactional", "aop", "proxy"]
+status: "draft"
+---
+
+`@Transactional`은 붙이기만 하면 동작하는 것처럼 보인다. 그러나 붙이는 **위치**에 따라, 컴파일도 되고 실행도 되는데 트랜잭션만 조용히 빠지는 코드가 만들어진다. 에러가 나지 않는다는 점이 가장 위험하다.
+
+이 글은 실제 PR 리뷰에서 받은 "클래스를 나누지 말고 한 곳에 합치자"는 제안이 왜 트랜잭션을 무효화하는지, 그 원리(self-invocation과 프록시)를 짚고, 해법 스펙트럼과 각 트레이드오프를 정리한다.
+
+## "나누니까 오히려 복잡하다" — 리뷰 코멘트에서 시작
+
+카탈로그와 아이템을 함께 등록하는 기능을 만들면서, 나는 두 클래스로 나눴다. 흐름 제어와 외부 스토리지 업로드를 담당하는 UseCase, 그리고 DB 저장만 `@Transactional`로 감싸는 별도 서비스 빈. 파일 업로드 같은 외부 I/O는 트랜잭션 밖, DB 저장만 트랜잭션 안에 두기 위한 분리였다.
+
+PR 리뷰에서 "나누면서 오히려 복잡해진 것 같다"는 피드백과 함께, 한 클래스로 합치는 수도코드를 제안받았다.
+
+```kotlin
+class RegisterCatalogWithItemsUseCase(...) {
+    fun execute(request: RegisterItemsRequest): Long {
+        this.uploadArtifact()                 // 외부 스토리지 업로드
+        this.registerCatalog(catalog, items)  // ← 프록시를 안 탐!
+    }
+
+    @Transactional
+    private fun registerCatalog(...) { ... }
+}
+```
+
+라인 수만 보면 확실히 더 깔끔하다. 그러나 이 형태는 **컴파일도 되고 실행도 되는데 트랜잭션만 조용히 빠진다**. `execute()`가 같은 객체의 `this.registerCatalog()`를 부르는 순간 self-invocation이 되어 `@Transactional`이 무효화되기 때문이다. 예외가 터지면 롤백될 거라 믿지만, 애초에 트랜잭션이 시작조차 되지 않는다. 에러가 나지 않아 리뷰에서도, 해피 패스 테스트에서도 드러나지 않는다는 점이 가장 위험하다.
+
+여기서 짚어둘 게 있다. 내가 원래 쓰던 분리 버전은 **정상 작동하고 있었다** — DB 저장을 다른 빈의 public 메서드로 호출했으므로 그 호출은 프록시를 경유했다. 리뷰어의 지적은 "틀렸다"가 아니라 "복잡하다"였고, 합치자는 제안 자체는 합리적이다. 문제는 합치는 **방식**에 있다. 그래서 이 글의 질문은 "분리냐 합침이냐"가 아니라 **"한 클래스로 합칠 때 트랜잭션을 어떻게 정합적으로 유지하는가"**다.
+
+## 왜 `this`는 배신하는가 — 프록시 동작 원리
+
+Spring의 `@Transactional`은 **위임(delegate) 프록시**로 동작한다. 컨테이너가 원본 객체를 감싼 프록시를 만들고, 다른 빈이 주입받는 참조는 이 프록시다. 프록시가 메서드 호출을 가로채(intercept) 트랜잭션을 열고 닫는다.
+
+여기서 핵심은, **객체 내부의 `this`는 프록시가 아니라 원본 타깃 객체를 가리킨다**는 점이다. `execute()`가 `this.registerCatalog()`를 부르면 그 호출은 프록시를 경유하지 않고 타깃 내부에서 직접 이뤄진다. 가로챌 프록시가 그 경로엔 없으므로 트랜잭션 어드바이스도 실행되지 않는다.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant P as Proxy
+    participant T as Target
+    C->>P: execute()
+    P->>T: execute() 위임 — 트랜잭션 시작/커밋
+    T->>T: this.registerCatalog() — 프록시 미경유, 트랜잭션 없음
+```
+
+CGLIB 서브클래싱 모드에서도 마찬가지다. 공식 문서는 CGLIB 프록시가 "타깃의 서브클래스를 런타임에 만들어 **원본 타깃으로 호출을 위임**한다"고 명시한다([Proxying Classes](https://docs.spring.io/spring-framework/reference/core/aop-api/pfb.html)). 서브클래스를 만들고도 내부적으로 원본 인스턴스에 위임하는 구조라, `this` 우회 구멍은 그대로 남는다.
+
+## 공식 문서로 못박기
+
+이 문제는 Spring의 알려진 동작이고, 레퍼런스 문서가 두 가지를 명시한다.
+
+**1) Self-invocation은 프록시를 우회한다:**
+
+> In the proxy mode (which is the default), only external method calls coming in through the proxy are intercepted. This means that self-invocation (in effect, a method within the target object calling another method of the target object) does not lead to an actual transaction at runtime even if the invoked method is marked with `@Transactional`.
+>
+> — [Spring Framework Reference — Using @Transactional](https://docs.spring.io/spring-framework/reference/data-access/transaction/declarative/annotations.html)
+
+**2) `private` 메서드는 프록시 적용 대상이 아니다:**
+
+> The `@Transactional` annotation is typically used on methods with `public` visibility. As of 6.0, `protected` or package-visible methods can also be made transactional for class-based proxies by default.
+>
+> — 같은 문서, "Method visibility and @Transactional" 단락.
+
+즉 리뷰 제안 형태는 트랜잭션이 **이중으로** 무효화된다. self-invocation이라 프록시를 안 타고, 게다가 `private`이라 CGLIB이 오버라이드할 수도 없다. 어느 한쪽만 고쳐서는(예: `public`으로 바꿔도) self-invocation 문제가 남는다.
+
+## 해법 스펙트럼과 트레이드오프
+
+self-invocation을 피하는 방법은 여럿이고, 각각 비용이 다르다.
+
+### 1. 빈 분리 (원래 형태 — 이미 정상 작동)
+
+트랜잭션 경계를 **다른 빈의 public 메서드**로 둔다. `RegisterCatalogWithItemsUseCase`는 업로드 오케스트레이션(트랜잭션 밖)을 맡고, `CatalogRegistrationService.saveBundle`(`@Transactional`)이 DB 저장만 담당한다. 다른 빈을 주입받아 호출하므로 그 호출은 프록시를 경유하고, 트랜잭션은 정상 작동한다. 내가 처음 택한 형태이자, 리뷰에서 "복잡하다"고 지적받은 바로 그 형태다.
+
+부수 효과가 오히려 이점이다. 파일 업로드 같은 외부 I/O가 DB 트랜잭션 밖으로 나가면서, **DB 커넥션을 잡고 있는 시간이 외부 I/O 지연만큼 줄어든다**. 실제 리뷰에서도 이 점이 먼저 지적됐다 — 업로드가 느릴 때 트랜잭션을 오래 쥐고 있으면 PostgreSQL의 `idle_in_transaction_session_timeout`에 걸려 세션이 강제 종료될 수 있다. 그래서 업로드는 트랜잭션 밖에서 처리하고, DB 저장 실패 시 업로드된 파일은 별도 보상 로직으로 정리한다.
+
+**실측** (PostgreSQL 16, 업로드 300ms 시뮬레이션, raw JDBC): 업로드를 트랜잭션 **안**에 두면 커넥션 점유가 평균 **329ms**(업로드 지연 포함), **밖**에 두면 평균 **25ms**(DB 작업만) — 분리만으로 커넥션 점유가 업로드 지연만큼 짧아진다. 그리고 `idle_in_transaction_session_timeout`을 500ms로 두고 tx를 연 채 업로드가 그보다 길어지면, 다음 statement/commit 시점에 PG가 세션을 강제 종료한다: `PSQLException`(SQLState `25P03`, *"FATAL: terminating connection due to idle-in-transaction timeout"*). 정성적 메커니즘이 수치와 실제 예외로 확인된다.
+
+### 2. `TransactionTemplate` (최종 채택 — 합침을 정합적으로 실현)
+
+리뷰 제안대로 **한 클래스로 합치되**, self-invocation 함정을 피하는 유일한 방법이 프로그래매틱 트랜잭션이다. `TransactionTemplate`은 프록시가 아니라 **콜백 패턴**이라 self-invocation 제약이 원천적으로 없다. 나는 별도 서비스 빈을 제거하고 저장 로직을 `private fun`으로 UseCase에 병합한 뒤, 그 호출을 `transactionTemplate.execute { ... }`로 감쌌다.
+
+```kotlin
+fun execute(request: RegisterItemsRequest): Long {
+    val uploadResults = uploadArtifacts(request)                   // 트랜잭션 밖
+    return requireNotNull(
+        transactionTemplate.execute { saveBundle(uploadResults) }, // 트랜잭션 안
+    )
+}
+```
+
+공식 문서도 소수의 트랜잭션 연산에는 이 방식을 정식 옵션으로 안내한다([Choosing Between Programmatic and Declarative Transaction Management](https://docs.spring.io/spring-framework/reference/data-access/transaction/tx-decl-vs-prog.html)). 오히려 이점도 있다 — `@Transactional`이 애너테이션 뒤로 숨기던 트랜잭션 경계가 `execute {}` 블록으로 **코드에 드러난다**. 어디서 트랜잭션이 열리고 닫히는지가 호출 지점에 명시되므로, "이 메서드에 트랜잭션이 걸려 있나"를 애너테이션과 프록시 규칙을 되짚어 추론할 필요가 없다.
+
+비용도 명확하다 — 트랜잭션 관리 코드가 비즈니스 로직에 섞이고, `execute`의 nullable 반환을 처리해야 하며, 테스트에서 mock이 람다를 실제로 실행하도록 스텁을 잡아줘야 한다.
+
+### 3. AspectJ 위빙
+
+바이트코드에 트랜잭션 로직을 직접 심어(compile-time/load-time weaving) `this` 호출까지 가로챈다. 근본 해결이지만 빌드/설정 비용이 크고, 이 문제 하나 때문에 도입하기엔 과하다.
+
+### 4. `AopContext.currentProxy()`
+
+`this` 대신 현재 프록시를 명시적으로 꺼내 호출한다. 그러나 공식 문서 스스로 "avoided if possible"이라 비권장한다. 코드가 프레임워크 내부에 강하게 결합되기 때문이다.
+
+## 어노테이션이 아니라 구현 방식의 죄
+
+이 문제의 조건은 단 하나다 — "장식된 코드(트랜잭션 어드바이스)"와 "원본 객체"가 분리돼 있고 `this`가 원본을 가리키는 구조. 그래서 이건 `@Transactional`이라는 어노테이션의 결함이 아니라, **런타임 위임 프록시라는 구현 메커니즘**의 특성이다. 같은 기능을 다른 방식으로 구현한 생태계에서는 문제가 아예 나타나지 않는다.
+
+| 메커니즘 | 예시 | self-invocation |
+| --- | --- | --- |
+| 런타임 위임 프록시 | Spring(기본), CDI/EJB | 문제 있음 |
+| 바이트코드 위빙 | AspectJ 모드 | 문제 없음 |
+| 빌드 타임 서브클래싱 | Quarkus(ArC), Micronaut | 문제 없음 — 빈 인스턴스 자체가 생성된 서브클래스 |
+| 함수 데코레이션 | Python `@transaction.atomic`, TS 데코레이터 | 문제 없음 — 함수 자체를 교체 |
+| 명시적 블록 | Rails `transaction do`, Go GORM, .NET `TransactionScope` | 해당 없음 |
+
+- Spring이 런타임 프록시를 고수하는 건 트레이드오프다. 특수 컴파일러 없이 순수 JVM만으로 동작하는 이식성을 얻는 대신, `this` 우회 구멍을 감수한다.
+- Quarkus/Micronaut가 이 문제에서 자유로운 건 리플렉션을 빌드 타임으로 옮긴 설계의 부산물이고, 이는 GraalVM 네이티브 지원과 같은 뿌리다.
+- 그래서 "트랜잭션 빈 분리" 패턴은 Spring 생태계 특유의 관용구다 — **프레임워크의 구현 메커니즘이 애플리케이션 아키텍처까지 역류한 사례**다.
+
+## 결론
+
+리뷰어의 제안은 합당했다 — 두 클래스로 나눈 원래 코드보다 한 클래스가 읽기 쉽다. 만약 프록시 동작 원리를 몰랐다면 선택지는 둘뿐이었을 것이다. 제안을 그대로 받아 `@Transactional private fun`으로 합쳤다가 트랜잭션이 조용히 사라진 걸 배포 후에 발견하거나, "합치면 깨진다"며 리뷰를 거부하고 합당한 단순화를 놓치거나.
+
+self-invocation을 알고 있었기에 세 번째 길이 보였다. **제안의 의도(한 클래스, 단순함)는 받아들이되, 메커니즘은 `TransactionTemplate`으로 교정하는 것**. 리뷰를 수용하면서도 함정을 피하는 선택은 프레임워크 내부를 알 때만 가능했다.
+
+프레임워크 내부를 아는 것은 트리비아가 아니라 **리뷰 테이블에서 옳은 판단을 내리는 근거**가 된다. "왜 애너테이션 대신 `TransactionTemplate`을 썼는가"에 "self-invocation 때문"이라고 답할 수 있는 것과, 관례를 따르다 트랜잭션을 잃는 것의 차이다.

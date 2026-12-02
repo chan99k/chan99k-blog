@@ -117,7 +117,7 @@ describe('search — 기본 동작', () => {
         title: 'Spring 결제 멱등성 처리',
         summary: '중복 요청을 막는 방법',
         tags: ['spring', 'payment'],
-        category: 'payment',
+        category: 'backend',
         raw: '결제 재시도 시 중복 결제를 막기 위해 idempotency key를 사용했다',
       }),
       makePost({
@@ -125,7 +125,7 @@ describe('search — 기본 동작', () => {
         title: '전혀 다른 글',
         summary: '상관없는 요약',
         tags: ['kotlin'],
-        category: 'kotlin',
+        category: 'frontend',
         raw: '이 글은 검색어와 무관한 내용을 담고 있다',
       }),
     ],

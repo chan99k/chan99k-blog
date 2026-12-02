@@ -7,11 +7,14 @@
  * 깨끗하지 않으면 여기서 멈춘다.
  *
  * 사용:
- *   npm run deploy            가드 -> npm run build -> wrangler deploy
+ *   npm run deploy            가드 -> npm run build -> wrangler deploy -> CORPUS KV 업로드
  *   node scripts/deploy.mjs --check   가드만 돌린다 (빌드, 배포 없음)
  *
  * 가드는 빌드 입력(BUILD_INPUT_PREFIXES) 아래의 변경만 본다. 규칙 문서나 지도 같은
  * 배포물이 아닌 파일의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
+ *
+ * 배포 뒤에는 CORPUS KV 업로드를 이어서 실행한다(ADR-045 결정 2). 페이지와 면접관, 채팅의
+ * 근거 자료가 따로 갱신되면 draft 로 내린 글이 자료에 남는다(2026-12-01 에 실제로 2편).
  */
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -44,12 +47,56 @@ export function findDirtyPaths(porcelain) {
   return dirty
 }
 
-function run(cmd, args, options = {}) {
-  const result = spawnSync(cmd, args, { stdio: 'inherit', ...options })
-  if (result.status !== 0) {
-    console.error(`\n실패: ${cmd} ${args.join(' ')} (exit ${result.status ?? 'signal'})`)
-    process.exit(result.status ?? 1)
+/**
+ * 가드를 통과한 뒤 실행하는 단계. 순서가 계약이다: 빌드가 .velite 를 만들어야 업로드가
+ * 발행글 목록을 읽을 수 있고, 업로드는 페이지가 나간 뒤에 실행한다.
+ * afterLive 는 "이 단계가 실패해도 페이지는 이미 라이브에 나가 있다"는 표시다.
+ */
+export const DEPLOY_STEPS = [
+  { name: 'build', cmd: 'npm', args: ['run', 'build'] },
+  {
+    name: 'deploy',
+    cmd: 'npx',
+    args: ['wrangler', 'deploy', '-c', 'wrangler.deploy.toml'],
+    cwd: 'workers/interview',
+  },
+  {
+    name: 'corpus',
+    cmd: 'node',
+    args: ['scripts/upload-corpus.mjs'],
+    cwd: 'workers/interview',
+    afterLive: true,
+  },
+]
+
+/** 실패한 단계에 맞는 안내문. 업로드 실패는 "배포 실패"로 읽히면 안 된다. */
+export function failureMessage(step, status) {
+  const head = `실패: ${step.cmd} ${step.args.join(' ')} (exit ${status ?? 'signal'})`
+  if (!step.afterLive) return head
+  return [
+    head,
+    '',
+    '페이지는 이미 배포됐고 CORPUS KV 업로드만 실패했습니다.',
+    '지금 면접관과 채팅의 근거 자료는 이전 상태입니다. draft 로 내린 글이 남아 있을 수 있습니다.',
+    `다시 실행: cd ${step.cwd} && ${step.cmd} ${step.args.join(' ')}`,
+  ].join('\n')
+}
+
+/**
+ * 단계를 순서대로 실행하고 처음 실패한 단계에서 멈춘다.
+ * exec 를 주입받아 테스트가 실제 명령 없이 순서와 실패 처리를 검사한다.
+ * @returns {{ok: true} | {ok: false, step: object, status: number | null}}
+ */
+export function runSteps(steps, exec) {
+  for (const step of steps) {
+    const status = exec(step)
+    if (status !== 0) return { ok: false, step, status }
   }
+  return { ok: true }
+}
+
+function execStep(step) {
+  return spawnSync(step.cmd, step.args, { stdio: 'inherit', cwd: step.cwd }).status
 }
 
 function main() {
@@ -69,12 +116,12 @@ function main() {
     console.log('가드 통과: 빌드 입력이 깨끗합니다. (--check 이므로 빌드, 배포는 하지 않음)')
     return
   }
-  run('npm', ['run', 'build'])
-  run('npx', ['wrangler', 'deploy', '-c', 'wrangler.deploy.toml'], { cwd: 'workers/interview' })
-  console.log(
-    '\n배포 완료. 글의 발행 상태(published, preview, draft)를 바꿨다면 ' +
-      '`cd workers/interview && node scripts/upload-corpus.mjs` 도 실행한다 (CORPUS KV 는 deploy 로 갱신되지 않는다).',
-  )
+  const result = runSteps(DEPLOY_STEPS, execStep)
+  if (!result.ok) {
+    console.error(`\n${failureMessage(result.step, result.status)}`)
+    process.exit(result.status ?? 1)
+  }
+  console.log('\n배포 완료. 페이지와 CORPUS KV 를 함께 갱신했습니다.')
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main()

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 발행글(status:published)의 raw 본문 + SOUL.md 페르소나를 CORPUS KV에 업로드한다.
-// 사용: node scripts/upload-corpus.mjs   (workers/interview/ 에서 실행)
+// 사용: 보통은 레포 루트의 `npm run deploy` 가 배포 뒤에 이 스크립트를 실행한다(ADR-045 결정 2).
+//       따로 돌릴 때는 workers/interview/ 에서 node scripts/upload-corpus.mjs
 // 선행: 레포 루트에서 `npm run build`로 .velite 생성, SOUL.md 존재,
 //       terraform apply로 wrangler.deploy.toml 생성(실 KV ID가 여기 있다).
 // 멱등: 기존 키 덮어쓰기. posts:index 미사용(Worker는 KV.list로 조회).
@@ -10,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { planCorpus } from "./corpus-plan.mjs";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 const POSTS = JSON.parse(readFileSync(join(REPO_ROOT, ".velite", "posts.json"), "utf8"));
@@ -55,19 +57,19 @@ function kvListKeys(prefix) {
   return JSON.parse(out).map((k) => k.name);
 }
 
+// 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행글만 올리고 나머지 posts: 키는 지운다).
+const plan = planCorpus(POSTS, kvListKeys("posts:"));
+
 // 1) 발행글 본문
-const published = POSTS.filter((p) => p.status === "published");
-for (const post of published) {
-  const f = join(tmp, `post-${post.slug}.txt`);
-  writeFileSync(f, post.raw ?? "");
-  kvPut(`posts:${post.slug}`, f);
-  console.log(`uploaded posts:${post.slug}`);
+for (const { key, body } of plan.put) {
+  const f = join(tmp, `${key.replace(":", "-")}.txt`);
+  writeFileSync(f, body);
+  kvPut(key, f);
+  console.log(`uploaded ${key}`);
 }
 
 // 2) 발행글이 아닌 글 키 삭제 (draft로 내렸거나 slug가 바뀐 글)
-const keep = new Set(published.map((p) => `posts:${p.slug}`));
-const stale = kvListKeys("posts:").filter((k) => !keep.has(k));
-for (const key of stale) {
+for (const key of plan.del) {
   kvDelete(key);
   console.log(`deleted ${key}`);
 }
@@ -76,4 +78,4 @@ for (const key of stale) {
 kvPut("persona:default", SOUL);
 console.log("uploaded persona:default");
 
-console.log(`\n완료: 발행글 ${published.length}건 + 페르소나 1건, 삭제 ${stale.length}건`);
+console.log(`\n완료: 발행글 ${plan.put.length}건 + 페르소나 1건, 삭제 ${plan.del.length}건`);

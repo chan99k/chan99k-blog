@@ -45,7 +45,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   const [slug, setSlug] = useState(initialSlug ?? "");
   const [slugLocked, setSlugLocked] = useState(!isNew);
   const [slugTouched, setSlugTouched] = useState(!isNew);
-  const [category, setCategory] = useState<Category>("spring");
+  const [category, setCategory] = useState<Category>("backend");
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [tags, setTags] = useState<string[]>([]);
