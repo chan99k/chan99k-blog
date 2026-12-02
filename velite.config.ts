@@ -22,16 +22,11 @@ const computedSlug = s
   })
 
 const CATEGORIES = [
-  'spring',
-  'kotlin',
-  'java',
-  'architecture',
-  'payment',
-  'security',
   'infra',
+  'backend',
   'frontend',
   'cs',
-  'algorithm',
+  'security',
   'retro',
 ] as const
 

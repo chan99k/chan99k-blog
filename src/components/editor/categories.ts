@@ -6,32 +6,22 @@
  * import하면 draft 포함 원본 .velite 배열이 번들에 박힌다).
  */
 export const CATEGORIES = [
-  "spring",
-  "kotlin",
-  "java",
-  "architecture",
-  "payment",
-  "security",
   "infra",
+  "backend",
   "frontend",
   "cs",
-  "algorithm",
+  "security",
   "retro",
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number];
 
 export const CATEGORY_LABELS: Record<Category, string> = {
-  spring: "스프링",
-  kotlin: "코틀린",
-  java: "자바",
-  architecture: "아키텍처",
-  payment: "결제",
-  security: "보안",
   infra: "인프라",
+  backend: "백엔드",
   frontend: "프론트엔드",
   cs: "CS 기초",
-  algorithm: "알고리즘",
+  security: "보안",
   retro: "회고",
 };
 

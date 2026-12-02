@@ -15,9 +15,9 @@ vi.mock('../../.velite', () => ({
   posts: [
     makePost({ slug: 'published-old', status: 'published', publishedAt: '2026-01-01' }),
     makePost({ slug: 'published-new', status: 'published', publishedAt: '2026-06-01', featured: true }),
-    makePost({ slug: 'draft-post', status: 'draft', publishedAt: '2026-07-01', featured: true, category: 'kotlin' }),
-    makePost({ slug: 'published-kotlin', status: 'published', publishedAt: '2026-03-01', category: 'kotlin' }),
-    makePost({ slug: 'preview-post', status: 'preview', publishedAt: '2026-08-01', featured: true, category: 'kotlin' }),
+    makePost({ slug: 'draft-post', status: 'draft', publishedAt: '2026-07-01', featured: true, category: 'backend' }),
+    makePost({ slug: 'published-kotlin', status: 'published', publishedAt: '2026-03-01', category: 'backend' }),
+    makePost({ slug: 'preview-post', status: 'preview', publishedAt: '2026-08-01', featured: true, category: 'backend' }),
   ],
   projects: [
     makeProject({ slug: 'live-project', draft: false, startDate: '2026-01-01', featured: true }),
@@ -31,7 +31,7 @@ function makePost(overrides: Record<string, unknown>) {
     title: `title of ${overrides.slug}`,
     summary: 'summary',
     publishedAt: '2026-01-01',
-    category: 'spring',
+    category: 'infra',
     tags: ['tag'],
     status: 'published',
     featured: false,
@@ -83,7 +83,7 @@ describe('Post 헬퍼 — published 필터링', () => {
   })
 
   it('getPostsByCategory는 해당 카테고리의 published만 반환한다 (preview 제외)', () => {
-    const result = getPostsByCategory('kotlin')
+    const result = getPostsByCategory('backend')
     expect(result.map((p) => p.slug)).toEqual(['published-kotlin'])
   })
 

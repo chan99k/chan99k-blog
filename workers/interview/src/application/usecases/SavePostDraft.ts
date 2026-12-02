@@ -9,16 +9,11 @@ import type { PostEventLog, PostFrontmatter, PostRecord, PostStore } from "../po
  * no-restricted-imports) 복사가 유일한 선택이다.
  */
 const CATEGORIES = [
-  "spring",
-  "kotlin",
-  "java",
-  "architecture",
-  "payment",
-  "security",
   "infra",
+  "backend",
   "frontend",
   "cs",
-  "algorithm",
+  "security",
   "retro",
 ] as const;
 

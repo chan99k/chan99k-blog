@@ -10,30 +10,20 @@ import { useShellIndex } from "./useShellIndex";
  * 번들에 박힌다(useShellIndex.ts 주석 참고). 11개뿐이라 여기 그대로 둔다.
  */
 const CATEGORIES = [
-  "spring",
-  "kotlin",
-  "java",
-  "architecture",
-  "payment",
-  "security",
   "infra",
+  "backend",
   "frontend",
   "cs",
-  "algorithm",
+  "security",
   "retro",
 ] as const;
 
 const CATEGORY_LABELS: Record<string, string> = {
-  spring: "스프링",
-  kotlin: "코틀린",
-  java: "자바",
-  architecture: "아키텍처",
-  payment: "결제",
-  security: "보안",
   infra: "인프라",
+  backend: "백엔드",
   frontend: "프론트엔드",
   cs: "CS 기초",
-  algorithm: "알고리즘",
+  security: "보안",
   retro: "회고",
 };
 
