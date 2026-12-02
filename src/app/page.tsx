@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllPosts, getAllProjects } from "@/lib/content";
-import { featuredFirst, highlightPosts } from "@/lib/landing";
+import { highlightPosts, landingProjects } from "@/lib/landing";
 import { createMetadata } from "@/lib/metadata";
 import { CONTACTS, INTRO, MOTTO, POSTS_SECTION, ROLE, STACK } from "@/lib/profile";
 import CardRow from "@/components/board/CardRow";
@@ -30,7 +30,7 @@ const SECTION_TITLE =
  * 않았으면 그 문단도 없다. 문구는 src/lib/profile.ts 에서만 온다.
  */
 export default function HomePage() {
-  const projects = featuredFirst(getAllProjects());
+  const projects = landingProjects(getAllProjects());
   const posts = highlightPosts(getAllPosts());
 
   return (

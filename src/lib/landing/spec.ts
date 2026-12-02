@@ -1,0 +1,97 @@
+import type { ReactElement } from "react";
+
+/**
+ * 장면의 규격(C9K-419 결정 12). 장면 하나는 이름, 색 두 개, 그림 부품, 설명 글, 자랑거리 목록을 받는다.
+ *
+ * 그림 부품이 받는 입력은 스크롤 진행도(0 에서 1) 하나뿐이다. 다른 값을 요구하는 컴포넌트는
+ * SceneArt 에 대입되지 않으므로, 선물 상자 그림을 다른 구현으로 바꿀 때 바꿀 곳은 그 부품 하나다.
+ * 랜딩의 나머지(무대, 실, 배경 빛, 타임라인)는 이 파일의 타입만 안다.
+ */
+
+/** 그림 부품이 받는 입력. 이 객체에 필드를 더하면 모든 그림 부품이 영향을 받는다. 더하지 않는다 */
+export type SceneArtProps = { readonly progress: number };
+
+/** 그림 부품. 스크롤 진행도 하나로 모습이 정해지는 순수한 함수형 컴포넌트다 */
+export type SceneArt = (props: SceneArtProps) => ReactElement | null;
+
+/** 숫자 막대. value 는 막대 길이(0 에서 100)이고 display 는 오른쪽에 적는 값이다. 측정한 값만 싣는다 */
+export type EvidenceBars = {
+  kind: "bars";
+  rows: ReadonlyArray<{ label: string; value: number; display: string }>;
+};
+
+/** 흐름 그림. 노드가 차례로 나타난다 */
+export type EvidenceFlow = { kind: "flow"; nodes: readonly string[] };
+
+/**
+ * 화면 녹화. 파일(src)이 없으면 그 카드를 내보내지 않는다(visibleBrags). 자리만 있는 상자를
+ * 방문자에게 보이지 않기 위해서다. 사람이 파일을 public/ 에 넣고 src 를 채우면 카드가 나타난다
+ */
+export type EvidenceRecording = {
+  kind: "recording";
+  src?: string;
+  poster?: string;
+  /** 영상이 보여 주는 것을 글로 적는다. 접근성 이름과 영상이 안 뜰 때의 설명이다 */
+  caption: string;
+};
+
+export type Evidence = EvidenceBars | EvidenceFlow | EvidenceRecording;
+
+/** 자랑거리 카드 하나 */
+export type Brag = {
+  id: string;
+  /** 카드 위의 작은 분류 이름(예: "구조", "부하") */
+  tag: string;
+  /** 질문 모양의 제목 */
+  title: string;
+  body: string;
+  /** 연결된 글의 slug. 발행된 글이면 카드 전체가 그 글로 가는 링크가 된다 */
+  postSlug?: string;
+  evidence?: Evidence;
+};
+
+export type SceneSpec = {
+  /** 프로젝트 slug. content/projects 의 파일 이름과 같다 */
+  slug: string;
+  /** 타임라인과 접근성 이름에 쓰는 이름 */
+  name: string;
+  /** 배경 빛과 강조에 쓰는 색 두 개(#rrggbb) */
+  colors: readonly [string, string];
+  Art: SceneArt;
+  /** 교육 기관이나 기업 이름. "주관" 같은 낱말 없이 이름만 적는다(C9K-419 결정 8) */
+  host?: string;
+  /** 공식 과정 기간(결정 9). 없으면 프로젝트 파일의 날짜를 쓴다 */
+  period?: string;
+  /** 설명 글. 문단마다 한 항목. 첫 문단 앞의 제목은 이름이다 */
+  paragraphs: readonly string[];
+  /** 자랑거리. 비어 있어도 된다(확인되지 않은 프로젝트) */
+  brags: readonly Brag[];
+};
+
+/** 내보낼 수 있는 자랑거리. 파일이 없는 화면 녹화 카드는 뺀다 */
+export function visibleBrags(brags: readonly Brag[]): Brag[] {
+  return brags.filter((brag) => !(brag.evidence?.kind === "recording" && !brag.evidence.src));
+}
+
+/** 카드가 가는 글의 주소. 발행된 글이 아니면 undefined 라서 눌리지 않는 카드가 된다 */
+export function bragHref(brag: Pick<Brag, "postSlug">, publishedSlugs: ReadonlySet<string>): string | undefined {
+  return brag.postSlug && publishedSlugs.has(brag.postSlug) ? `/blog/${brag.postSlug}` : undefined;
+}
+
+export type SceneRegistry = Readonly<Record<string, SceneSpec>>;
+
+/**
+ * 랜딩에 올릴 프로젝트와 장면 규격을 짝짓는다. 프로젝트의 순서를 그대로 지키고, 규격이 없는
+ * 프로젝트는 건너뛴다(그릴 장면이 없다). 순서와 노출은 프로젝트 데이터가 정하고 장면 쪽은 모른다.
+ */
+export function resolveScenes<P extends { slug: string }>(
+  projects: readonly P[],
+  registry: SceneRegistry,
+): Array<{ project: P; spec: SceneSpec }> {
+  const out: Array<{ project: P; spec: SceneSpec }> = [];
+  for (const project of projects) {
+    const spec = registry[project.slug];
+    if (spec) out.push({ project, spec });
+  }
+  return out;
+}
