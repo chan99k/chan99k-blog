@@ -1,15 +1,13 @@
-import type { ArchiveRef, SessionRecordStore } from "../../application/ports";
+import type { ArchiveRef, SessionRecordStore, SkippedRecord } from "../../application/ports";
 import {
+  displayTopic,
   isCount,
   isIsoTime,
   isKnownRecord,
   isReadableRecordVersion,
-  isTopic,
   summarize,
   type SessionRecord,
   type SessionSummary,
-  type SessionTranscript,
-  type StoredReport,
 } from "../../domain/interview/SessionRecord";
 
 /**
@@ -47,6 +45,11 @@ export const reportKey = (of: ArchiveRef) => `report:${of.keyId}:${of.sessionId}
  * - rv: 함께 쓴 기록 본문의 판(schemaVersion). 목록이 본문을 읽지 않고도 읽을 줄 모르는
  *   판의 기록을 거를 수 있게 한다.
  *
+ * 선택 필드를 요약에 더할 때의 주의: 지우기처럼 기록을 다시 쓰는 길은 요약을 새로 만든다.
+ * 예전 코드가 다시 쓰면 그 코드가 모르는 필드는 요약에서 빠진다. 그래서 요약에 선택 필드를
+ * 더하는 코드는, 그 필드가 없는 요약을 못 쓰는 것으로 보고 본문을 읽어야 한다.
+ * topic 은 저장된 값 그대로 넣는다(모르는 값도 문자열이면 받는다). 화면용으로 바꾸는 것은 읽을 때다.
+ *
  * 요약이 멀쩡하면 본문은 보지 않는다. 요약과 본문은 put 한 번으로 함께 쓰이므로 어긋나려면
  * 누군가 이 어댑터를 거치지 않고 값을 고쳐야 한다. 그런 기록은 목록에는 나오고 상세에서 걸린다.
  */
@@ -57,9 +60,11 @@ export const KV_METADATA_LIMIT_BYTES = 1024;
 /** 요약을 쓸 수 없어 기록을 읽어야 할 때 한 번에 내는 get 의 수 */
 export const FALLBACK_BATCH = 20;
 
-export interface ListMeta extends Omit<SessionSummary, "sessionId"> {
+export interface ListMeta extends Omit<SessionSummary, "sessionId" | "topic"> {
   v: 1;
   rv: number;
+  /** 저장된 주제 값 그대로 */
+  topic: string;
 }
 
 /** 글자(코드 포인트) 단위로 자른다. 잘렸으면 끝에 말줄임표를 붙인다 */
@@ -76,6 +81,7 @@ export function listMetaOf(record: SessionRecord): ListMeta {
     v: LIST_META_VERSION,
     rv: record.schemaVersion,
     ...summary,
+    topic: record.topic,
     question: summary.question === null ? null : truncateQuestion(summary.question),
   };
 }
@@ -94,11 +100,14 @@ export function readMeta(meta: unknown, sessionId: string): MetaReading {
   if (typeof meta !== "object" || meta === null) return { kind: "unusable" };
   const m = meta as Record<string, unknown>;
   if (!READABLE_META_VERSIONS.has(m.v)) return { kind: "unusable" };
+  // 본문의 판을 모양보다 먼저 본다. 모르는 판의 기록이 쓴 요약은 모양이 달라도 이상하지 않고,
+  // 그때 본문을 읽어 봐야 어차피 읽지 못한다
+  if (typeof m.rv !== "number") return { kind: "unusable" };
+  if (!isReadableRecordVersion(m.rv)) return { kind: "skip" };
   const ok =
-    typeof m.rv === "number" &&
     (m.questionId === null || typeof m.questionId === "string") &&
     (m.question === null || typeof m.question === "string") &&
-    isTopic(m.topic) &&
+    typeof m.topic === "string" &&
     isIsoTime(m.startedAt) &&
     isIsoTime(m.endedAt) &&
     isCount(m.turnCount) &&
@@ -106,14 +115,13 @@ export function readMeta(meta: unknown, sessionId: string): MetaReading {
     typeof m.hasReport === "boolean" &&
     (m.deletedAt === null || isIsoTime(m.deletedAt));
   if (!ok) return { kind: "unusable" };
-  if (!isReadableRecordVersion(m.rv)) return { kind: "skip" };
   return {
     kind: "summary",
     summary: {
       sessionId,
       questionId: m.questionId as string | null,
       question: m.question as string | null,
-      topic: m.topic as SessionSummary["topic"],
+      topic: displayTopic(m.topic as string),
       startedAt: m.startedAt as string,
       endedAt: m.endedAt as string,
       turnCount: m.turnCount as number,
@@ -135,24 +143,54 @@ export function sessionIdFromKey(name: string, prefix: string): string | null {
   return rest === "" || rest.includes(":") ? null : rest;
 }
 
+/** 기록 본문을 읽은 결과. 목록에 넣을 한 줄이거나, 왜 뺐는지다 */
+export type RecordReading =
+  | { kind: "summary"; summary: SessionSummary }
+  | { kind: "skipped"; reason: SkippedRecord["reason"] };
+
 /**
- * metadata 를 쓸 수 없는 키의 목록 한 줄을 기록 본문에서 만든다. 읽을 줄 모르는 판이거나
- * 키와 본문의 주인이 다르면 null 이다(목록에서 뺀다). 질문은 metadata 와 같은 길이로 자른다.
+ * metadata 를 쓸 수 없는 키의 목록 한 줄을 기록 본문에서 만든다. 질문은 metadata 와 같은
+ * 길이로 자른다. 읽을 줄 모르는 판이면 version, 그 밖에 모양이 틀리거나 본문의 주인이 자리와
+ * 다르면 unreadable 로 뺀다.
  */
-export function summaryFromRecord(
+export function readRecordForList(
   value: unknown,
   who: { keyId: string; sessionId: string },
-): SessionSummary | null {
-  if (!isKnownRecord(value)) return null;
-  if (value.keyId !== who.keyId || value.sessionId !== who.sessionId) return null;
-  return { sessionId: who.sessionId, ...listMetaOfSummary(value) };
+): RecordReading {
+  if (!isKnownRecord(value)) {
+    const version =
+      typeof value === "object" && value !== null
+        ? (value as Record<string, unknown>).schemaVersion
+        : undefined;
+    const future = version !== undefined && !isReadableRecordVersion(version);
+    return { kind: "skipped", reason: future ? "version" : "unreadable" };
+  }
+  if (value.keyId !== who.keyId || value.sessionId !== who.sessionId) {
+    return { kind: "skipped", reason: "unreadable" };
+  }
+  const summary = summarize(value);
+  return {
+    kind: "summary",
+    summary: {
+      ...summary,
+      sessionId: who.sessionId,
+      question: summary.question === null ? null : truncateQuestion(summary.question),
+    },
+  };
 }
 
-function listMetaOfSummary(record: SessionRecord): Omit<SessionSummary, "sessionId"> {
-  const { v: _v, rv: _rv, ...rest } = listMetaOf(record);
-  void _v;
-  void _rv;
-  return rest;
+/** 글자로 받은 기록 본문을 풀어 목록 한 줄로 읽는다. JSON 이 아니면 unreadable 이다 */
+export function readRecordTextForList(
+  text: string,
+  who: { keyId: string; sessionId: string },
+): RecordReading {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { kind: "skipped", reason: "unreadable" };
+  }
+  return readRecordForList(value, who);
 }
 
 /**
@@ -185,25 +223,39 @@ export function kvSessionRecordStore(kv: KVNamespace): SessionRecordStore {
       }
 
       const summaries: SessionSummary[] = [];
+      const skipped: SkippedRecord[] = [];
       const unread: string[] = [];
       for (const entry of entries) {
         const sessionId = sessionIdFromKey(entry.name, prefix);
         if (sessionId === null) continue;
         const reading = readMeta(entry.metadata, sessionId);
         if (reading.kind === "summary") summaries.push(reading.summary);
-        else if (reading.kind === "unusable") unread.push(sessionId);
+        else if (reading.kind === "skip") skipped.push({ sessionId, reason: "version" });
+        else unread.push(sessionId);
       }
-      // 요약을 쓸 수 없는 키만 기록을 읽는다. 읽을 수 없는 기록(깨진 JSON 포함)은 뺀다
+      // 요약을 쓸 수 없는 키만 기록을 읽는다. 글자로 받아 직접 푼다. "json" 으로 받으면
+      // 저장소의 실패와 깨진 값이 같은 예외로 와서 가를 수 없다
+      const readOne = async (sessionId: string): Promise<RecordReading | null> => {
+        let text: string | null;
+        try {
+          text = await kv.get(recordKey(keyId, sessionId), "text");
+        } catch {
+          return { kind: "skipped", reason: "error" };
+        }
+        // list 와 get 사이에 사라진 키. 없는 기록이라 건너뛴 것으로 세지 않는다
+        if (text === null) return null;
+        return readRecordTextForList(text, { keyId, sessionId });
+      };
       for (let i = 0; i < unread.length; i += FALLBACK_BATCH) {
-        const batch = await Promise.all(
-          unread.slice(i, i + FALLBACK_BATCH).map(async (sessionId) => {
-            const value = await kv.get<unknown>(recordKey(keyId, sessionId), "json").catch(() => null);
-            return summaryFromRecord(value, { keyId, sessionId });
-          }),
-        );
-        summaries.push(...batch.filter((s): s is SessionSummary => s !== null));
+        const ids = unread.slice(i, i + FALLBACK_BATCH);
+        const readings = await Promise.all(ids.map(readOne));
+        readings.forEach((reading, index) => {
+          if (reading === null) return;
+          if (reading.kind === "summary") summaries.push(reading.summary);
+          else skipped.push({ sessionId: ids[index], reason: reading.reason });
+        });
       }
-      return summaries;
+      return { summaries, skipped };
     },
     saveTranscript: async (keyId, transcript) => {
       await kv.put(transcriptKey({ keyId, sessionId: transcript.sessionId }), JSON.stringify(transcript));
@@ -211,8 +263,8 @@ export function kvSessionRecordStore(kv: KVNamespace): SessionRecordStore {
     saveReport: async (keyId, report) => {
       await kv.put(reportKey({ keyId, sessionId: report.sessionId }), JSON.stringify(report));
     },
-    readTranscript: (of) => kv.get<SessionTranscript>(transcriptKey(of), "json"),
-    readReport: (of) => kv.get<StoredReport>(reportKey(of), "json"),
+    readTranscript: (of) => kv.get<unknown>(transcriptKey(of), "json"),
+    readReport: (of) => kv.get<unknown>(reportKey(of), "json"),
     removeTranscript: (of) => kv.delete(transcriptKey(of)),
     removeReport: (of) => kv.delete(reportKey(of)),
   };

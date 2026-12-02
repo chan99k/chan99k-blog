@@ -12,7 +12,7 @@ import {
   kvSessionRecordStore,
   listMetaOf,
   readMeta,
-  summaryFromRecord,
+  readRecordForList,
   truncateQuestion,
 } from "../src/infrastructure/kv/KvSessionRecordStore";
 import { kvSessionStore } from "../src/infrastructure/kv/KvSessionStore";
@@ -44,6 +44,9 @@ const report = (sessionId: string): StoredReport => ({
   weaknesses: "c",
   next: "d",
 });
+
+/** 목록의 요약만 꺼낸다. 건너뛴 기록은 따로 보는 테스트가 있다 */
+const listOf = async (store: SessionRecordStore, keyId: string) => (await store.listSummaries(keyId)).summaries;
 
 interface Harness {
   store: SessionRecordStore;
@@ -121,7 +124,7 @@ describe.each<[string, (tag: string) => Harness]>([
     await store.saveRecord(record(me, "s1"));
     await store.saveRecord(record(me, "s2", { turnCount: 7, hasReport: false, topic: "infra" }));
     await store.saveRecord(record(other, "s3"));
-    const list = (await store.listSummaries(me)).sort((a, b) => a.sessionId.localeCompare(b.sessionId));
+    const list = (await listOf(store, me)).sort((a, b) => a.sessionId.localeCompare(b.sessionId));
     expect(list).toEqual([
       {
         sessionId: "s1",
@@ -146,7 +149,7 @@ describe.each<[string, (tag: string) => Harness]>([
     await store.saveRecord(
       record(me, "s1", { hasTranscript: false, hasReport: false, deletedAt: "2026-12-03T00:00:00.000Z" }),
     );
-    expect(await store.listSummaries(me)).toEqual([
+    expect(await listOf(store, me)).toEqual([
       expect.objectContaining({
         sessionId: "s1",
         hasTranscript: false,
@@ -160,7 +163,7 @@ describe.each<[string, (tag: string) => Harness]>([
     const { store, me } = make(tag("long"));
     const long = "가".repeat(500);
     await store.saveRecord(record(me, "s1", { question: long }));
-    const [summary] = await store.listSummaries(me);
+    const [summary] = await listOf(store, me);
     expect([...(summary.question ?? "")]).toHaveLength(LIST_QUESTION_CHARS);
     expect(summary.question?.endsWith("…")).toBe(true);
     expect((await store.findRecord(me, "s1"))?.question).toBe(long);
@@ -171,7 +174,7 @@ describe.each<[string, (tag: string) => Harness]>([
     await h.store.saveRecord(record(h.me, "s1"));
     await h.putRaw(`session:${h.me}:s2`, JSON.stringify(record(h.me, "s2", { turnCount: 9, question: "나".repeat(200) })));
     const before = h.recordGets();
-    const list = (await h.store.listSummaries(h.me)).sort((a, b) => a.sessionId.localeCompare(b.sessionId));
+    const list = (await listOf(h.store, h.me)).sort((a, b) => a.sessionId.localeCompare(b.sessionId));
     expect(list.map((s) => [s.sessionId, s.turnCount])).toEqual([["s1", 3], ["s2", 9]]);
     // 기록에서 만든 요약도 같은 길이로 자른다
     expect([...(list[1].question ?? "")]).toHaveLength(LIST_QUESTION_CHARS);
@@ -188,7 +191,7 @@ describe.each<[string, (tag: string) => Harness]>([
   ])("%s 은 버리고 기록을 읽어 목록에 넣는다", async (_case, metadata) => {
     const { store, me, putRaw } = make(tag(`badmeta-${_case}`));
     await putRaw(`session:${me}:s1`, JSON.stringify(record(me, "s1", { turnCount: 4 })), metadata);
-    expect(await store.listSummaries(me)).toEqual([expect.objectContaining({ sessionId: "s1", turnCount: 4 })]);
+    expect(await listOf(store, me)).toEqual([expect.objectContaining({ sessionId: "s1", turnCount: 4 })]);
   });
 
   it.each([
@@ -200,7 +203,7 @@ describe.each<[string, (tag: string) => Harness]>([
     const { store, me, other, putRaw } = make(tag(`skip-${_case}`));
     await store.saveRecord(record(me, "s0"));
     await putRaw(`session:${me}:s1`, raw(me, other));
-    expect((await store.listSummaries(me)).map((s) => s.sessionId)).toEqual(["s0"]);
+    expect((await listOf(store, me)).map((s) => s.sessionId)).toEqual(["s0"]);
   });
 
   it("요약이 본문의 판을 모르는 판이라고 말하면 본문을 읽지 않고 목록에서 뺀다", async () => {
@@ -208,8 +211,10 @@ describe.each<[string, (tag: string) => Harness]>([
     await h.store.saveRecord(record(h.me, "s0"));
     const future = { ...listMetaOf(record(h.me, "s1")), rv: 2 };
     await h.putRaw(`session:${h.me}:s1`, JSON.stringify({ ...record(h.me, "s1"), schemaVersion: 2 }), future);
+    // 본문의 판을 모양보다 먼저 본다. 모르는 판의 요약은 모양이 달라도 본문을 읽지 않는다
+    await h.putRaw(`session:${h.me}:s2`, JSON.stringify({ schemaVersion: 2, shape: "new" }), { v: 1, rv: 2, shape: "new" });
     const before = h.recordGets();
-    expect((await h.store.listSummaries(h.me)).map((s) => s.sessionId)).toEqual(["s0"]);
+    expect((await listOf(h.store, h.me)).map((s) => s.sessionId)).toEqual(["s0"]);
     if (name === "KvSessionRecordStore") expect(h.recordGets()).toBe(before);
   });
 
@@ -221,8 +226,8 @@ describe.each<[string, (tag: string) => Harness]>([
     // "owner:…-a:b" 의 기록은 "owner:…-a" 의 접두사에 걸린다. 요약이 있는 것과 없는 것 둘 다 본다
     await store.saveRecord(record(ab, "s2"));
     await putRaw(`session:${ab}:s3`, JSON.stringify(record(ab, "s3")));
-    expect((await store.listSummaries(a)).map((s) => s.sessionId)).toEqual(["s1"]);
-    expect((await store.listSummaries(ab)).map((s) => s.sessionId).sort()).toEqual(["s2", "s3"]);
+    expect((await listOf(store, a)).map((s) => s.sessionId)).toEqual(["s1"]);
+    expect((await listOf(store, ab)).map((s) => s.sessionId).sort()).toEqual(["s2", "s3"]);
   });
 
   it("기록 자리의 값이 JSON 이 아니면 findRecord 가 던진다. 없음(null)으로 답하지 않는다", async () => {
@@ -232,13 +237,71 @@ describe.each<[string, (tag: string) => Harness]>([
     expect(await store.findRecord(me, "s2")).toBeNull();
   });
 
+  it("목록에서 뺀 기록을 세션 id 와 이유로 알려 준다", async () => {
+    const { store, me, other, putRaw } = make(tag("skipped"));
+    await store.saveRecord(record(me, "ok"));
+    await putRaw(`session:${me}:broken`, "{깨진 값");
+    await putRaw(`session:${me}:future`, JSON.stringify({ ...record(me, "future"), schemaVersion: 2 }));
+    await putRaw(`session:${me}:foreign`, JSON.stringify(record(other, "foreign")));
+    await putRaw(`session:${me}:shape`, JSON.stringify({ ...record(me, "shape"), turnCount: "3" }));
+    // 요약이 본문의 판을 모르는 판이라고 말하는 경우
+    await putRaw(
+      `session:${me}:rv`,
+      JSON.stringify({ ...record(me, "rv"), schemaVersion: 2 }),
+      { ...listMetaOf(record(me, "rv")), rv: 2 },
+    );
+    const { summaries, skipped } = await store.listSummaries(me);
+    expect(summaries.map((s) => s.sessionId)).toEqual(["ok"]);
+    expect([...skipped].sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
+      { sessionId: "broken", reason: "unreadable" },
+      { sessionId: "foreign", reason: "unreadable" },
+      { sessionId: "future", reason: "version" },
+      { sessionId: "rv", reason: "version" },
+      { sessionId: "shape", reason: "unreadable" },
+    ]);
+  });
+
+  it("이 코드가 모르는 주제의 기록도 목록에 나오고 기타로 보인다. 저장된 값은 요약에도 그대로다", async () => {
+    const { store, me, putRaw } = make(tag("topic"));
+    // 요약이 있는 길: 새 코드가 쓴 기록과 요약
+    const fresh = { ...record(me, "s1"), topic: "cooking" };
+    await putRaw(`session:${me}:s1`, JSON.stringify(fresh), { ...listMetaOf(record(me, "s1")), topic: "cooking" });
+    // 요약이 없는 길
+    await putRaw(`session:${me}:s2`, JSON.stringify({ ...record(me, "s2"), topic: "baking" }));
+    const { summaries, skipped } = await store.listSummaries(me);
+    expect(summaries.map((s) => [s.sessionId, s.topic]).sort()).toEqual([["s1", "unknown"], ["s2", "unknown"]]);
+    expect(skipped).toEqual([]);
+    // 이 코드가 그 기록을 다시 써도(지우기) 저장된 주제는 바뀌지 않는다
+    await store.saveRecord({ ...(fresh as SessionRecord), deletedAt: "2026-12-03T00:00:00.000Z" });
+    expect(((await store.findRecord(me, "s1")) as SessionRecord).topic).toBe("cooking");
+    expect(listMetaOf(fresh as SessionRecord).topic).toBe("cooking");
+  });
+
+  it("요약의 시각이 toISOString 꼴이 아니면 요약을 버리고 기록을 읽는다", async () => {
+    const { store, me, putRaw } = make(tag("isotime"));
+    await putRaw(`session:${me}:s1`, JSON.stringify(record(me, "s1", { turnCount: 4 })), {
+      ...listMetaOf(record(me, "s1")),
+      startedAt: "2026-12-02T10:00:00.000+09:00",
+      turnCount: 99,
+    });
+    expect(await listOf(store, me)).toEqual([expect.objectContaining({ sessionId: "s1", turnCount: 4 })]);
+  });
+
+  it("원문과 리포트 자리의 값이 JSON 이 아니면 읽기가 던진다", async () => {
+    const { store, me, putRaw } = make(tag("badarchive"));
+    await putRaw(`transcript:${me}:s1`, "{깨진 값");
+    await putRaw(`report:${me}:s1`, "{깨진 값");
+    await expect(store.readTranscript({ keyId: me, sessionId: "s1" })).rejects.toThrow();
+    await expect(store.readReport({ keyId: me, sessionId: "s1" })).rejects.toThrow();
+  });
+
   it("원문과 리포트를 저장하고 주체와 세션 id 로 읽는다", async () => {
     const { store, me, other } = make(tag("archive"));
     const of = { keyId: me, sessionId: "s1" };
     const messages = [{ role: "assistant" as const, content: "질문" }];
     await store.saveTranscript(me, { schemaVersion: 1, sessionId: "s1", messages });
     await store.saveReport(me, report("s1"));
-    expect((await store.readTranscript(of))?.messages).toEqual(messages);
+    expect(await store.readTranscript(of)).toEqual({ schemaVersion: 1, sessionId: "s1", messages });
     expect(await store.readReport(of)).toEqual(report("s1"));
     // 다른 주체, 다른 세션으로는 읽히지 않는다
     expect(await store.readTranscript({ keyId: other, sessionId: "s1" })).toBeNull();
@@ -322,7 +385,8 @@ describe("목록용 요약(metadata)", () => {
     const meta = { ...listMetaOf(record("owner:x", "s1")), sessionId: "forged" };
     const reading = readMeta(meta, "from-key");
     expect(reading.kind === "summary" && reading.summary.sessionId).toBe("from-key");
-    expect(summaryFromRecord(record("owner:x", "s1"), { keyId: "owner:x", sessionId: "s1" })?.sessionId).toBe("s1");
+    const fromRecord = readRecordForList(record("owner:x", "s1"), { keyId: "owner:x", sessionId: "s1" });
+    expect(fromRecord.kind === "summary" && fromRecord.summary.sessionId).toBe("s1");
   });
 });
 
@@ -331,7 +395,7 @@ describe("KvSessionRecordStore 의 목록이 기록을 읽는 횟수", () => {
     const h = kvHarness("kv-noget");
     for (const id of ["s1", "s2", "s3"]) await h.store.saveRecord(record(h.me, id));
     const before = h.recordGets();
-    expect(await h.store.listSummaries(h.me)).toHaveLength(3);
+    expect(await listOf(h.store, h.me)).toHaveLength(3);
     expect(h.recordGets()).toBe(before);
   });
 
@@ -360,7 +424,7 @@ describe("KvSessionRecordStore 의 목록이 기록을 읽는 횟수", () => {
         return typeof value === "function" ? value.bind(target) : value;
       },
     }) as KVNamespace;
-    expect(await kvSessionRecordStore(slow).listSummaries(me)).toHaveLength(total);
+    expect(await listOf(kvSessionRecordStore(slow), me)).toHaveLength(total);
     expect(peak).toBeLessThanOrEqual(FALLBACK_BATCH);
     expect(peak).toBeGreaterThan(1);
   });
@@ -401,7 +465,7 @@ describe("KvSessionRecordStore 와 같은 네임스페이스의 다른 기록", 
       modelReason: null,
       createdAt: "2026-09-23T00:00:00Z",
     });
-    expect(await store.listSummaries(me)).toHaveLength(1);
+    expect(await listOf(store, me)).toHaveLength(1);
     expect((await drills.listAllStuck(me)).map((s) => s.date)).toEqual(["2026-09-23"]);
   });
 
@@ -409,7 +473,7 @@ describe("KvSessionRecordStore 와 같은 네임스페이스의 다른 기록", 
     const store = kvSessionRecordStore(env.DRILLS);
     await store.saveRecord(record("owner:pre", "s1"));
     await store.saveRecord(record("owner:prefix", "s2"));
-    expect((await store.listSummaries("owner:pre")).map((s) => s.sessionId)).toEqual(["s1"]);
+    expect((await listOf(store, "owner:pre")).map((s) => s.sessionId)).toEqual(["s1"]);
   });
 });
 

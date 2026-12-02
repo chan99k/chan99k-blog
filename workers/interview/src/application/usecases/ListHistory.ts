@@ -1,11 +1,16 @@
 import { historyStats, type HistoryStats } from "../../domain/interview/HistoryStats";
 import { newestFirst, type SessionSummary } from "../../domain/interview/SessionRecord";
-import type { SessionRecordStore } from "../ports";
+import type { SessionRecordStore, SkippedRecord } from "../ports";
 
 export interface ListHistoryResult {
   /** 최근에 시작한 면접이 앞이다. 지운 세션도 들어 있다(deletedAt 으로 구분) */
   sessions: SessionSummary[];
   stats: HistoryStats;
+  /**
+   * 목록에서 빠진 기록. 화면으로 보내는 값이 아니다. 라우트가 로그로 남긴다. 말없이 빼면
+   * 목록과 통계의 건수가 줄어든 이유를 볼 방법이 없다
+   */
+  skipped: SkippedRecord[];
 }
 
 /**
@@ -16,9 +21,10 @@ export async function listHistory(
   deps: { records: SessionRecordStore },
   input: { keyId: string; now: Date },
 ): Promise<ListHistoryResult> {
-  const summaries = await deps.records.listSummaries(input.keyId);
+  const { summaries, skipped } = await deps.records.listSummaries(input.keyId);
   return {
     sessions: newestFirst(summaries),
     stats: historyStats(summaries, input.now),
+    skipped,
   };
 }

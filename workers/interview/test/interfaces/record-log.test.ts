@@ -1,5 +1,13 @@
 import { describe, it, expect, vi } from "vitest";
-import { failureKind, logRecordFailure, recordFailureLine } from "../../src/interfaces/http/record-log";
+import {
+  failureKind,
+  listSkippedLine,
+  logListSkipped,
+  logRecordFailure,
+  logUnreadableSections,
+  recordFailureLine,
+  unreadableSectionsLine,
+} from "../../src/interfaces/http/record-log";
 
 const EMAIL = "me@example.com";
 
@@ -52,6 +60,64 @@ describe("기록 실패 로그", () => {
     try {
       logRecordFailure({ stage: "owner", cause: new RangeError("x") });
       expect(spy.mock.calls).toEqual([["[history] record failed stage=owner kind=RangeError"]]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("목록에서 빠진 기록의 로그", () => {
+  const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  it("빠진 것이 없으면 남기지 않는다", () => {
+    expect(listSkippedLine([])).toBeNull();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      logListSkipped([]);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("건수, 이유별 건수, 세션 id 를 한 줄로 남긴다", () => {
+    const line = listSkippedLine([
+      { sessionId: ID(1), reason: "unreadable" },
+      { sessionId: ID(2), reason: "version" },
+      { sessionId: ID(3), reason: "unreadable" },
+    ]);
+    expect(line).toBe(`[history] list skipped count=3 reasons=unreadable:2,version:1 ids=${ID(1)},${ID(2)},${ID(3)}`);
+  });
+
+  it("세션 id 가 UUID 모양이 아니면 그 글자를 찍지 않는다", () => {
+    const line = listSkippedLine([{ sessionId: `x\n${EMAIL}`, reason: "error" }]);
+    expect(line).toBe("[history] list skipped count=1 reasons=error:1 ids=other");
+  });
+
+  it("세션 id 는 열 개까지만 싣고 건수는 전부 센다", () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ sessionId: ID(i), reason: "error" }));
+    const line = listSkippedLine(many) ?? "";
+    expect(line).toContain("count=25");
+    expect(line.split("ids=")[1].split(",")).toHaveLength(10);
+  });
+});
+
+describe("읽지 못한 구획의 로그", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+
+  it("구획 이름만 남기고, 없으면 남기지 않는다", () => {
+    expect(unreadableSectionsLine(ID, [])).toBeNull();
+    expect(unreadableSectionsLine(ID, ["transcript", "report"])).toBe(
+      `[history] unreadable session=${ID} sections=transcript,report`,
+    );
+    expect(unreadableSectionsLine(EMAIL, [`bad\n${EMAIL}`])).toBe("[history] unreadable session=other sections=other");
+  });
+
+  it("한 줄을 console.error 로 남긴다", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      logUnreadableSections(ID, ["report"]);
+      expect(spy.mock.calls).toEqual([[`[history] unreadable session=${ID} sections=report`]]);
     } finally {
       spy.mockRestore();
     }

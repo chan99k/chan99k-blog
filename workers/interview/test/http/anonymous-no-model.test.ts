@@ -84,6 +84,11 @@ describe("익명 요청은 모델을 부르지 않는다", () => {
     const res = await SELF.fetch(`https://example.com${path}`, { redirect: "manual", ...init });
     await res.text();
     expect(res.status).toBeLessThan(500);
+    // 면접과 오늘의 질문의 API 는 쿠키 없이 401 이다. 500 미만만 보면 인증을 떼어 내 200 이
+    // 되어도 통과한다
+    if (path.startsWith("/api/admin/interview/") || path.startsWith("/api/admin/drill/")) {
+      expect(res.status).toBe(401);
+    }
     // 스트림으로 답하는 경로가 익명에게 열려 있지 않다
     expect(res.headers.get("content-type") ?? "").not.toContain("text/event-stream");
   });

@@ -86,6 +86,9 @@ describe("표시용 계산", () => {
   it("주제 이름을 화면 문구로 바꾼다", () => {
     expect(topicLabel("infra")).toBe("인프라");
     expect(topicLabel("unknown")).toBe("기타");
+    // 워커가 화면보다 새 판이라 모르는 주제가 온 경우
+    expect(topicLabel("cooking")).toBe("기타");
+    expect(topicLabel("toString")).toBe("기타");
   });
 
   it("ISO 시각을 서울 날짜로 바꾼다", () => {

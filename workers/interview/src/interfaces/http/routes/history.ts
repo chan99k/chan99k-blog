@@ -5,6 +5,7 @@ import { listLegacyRecords } from "../../../application/usecases/ListLegacyRecor
 import { readSessionHistory } from "../../../application/usecases/ReadSessionHistory";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
+import { logListSkipped, logUnreadableSections } from "../record-log";
 
 // 세션 id 는 서버가 crypto.randomUUID() 로 만든다. 그 모양이 아니면 저장소를 읽지 않는다
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -28,8 +29,14 @@ function validSessionId(raw: string): string {
  */
 export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
   interview.get("/api/admin/interview/history", async (c) => {
-    const result = await listHistory(c.get("container"), { keyId: c.get("key"), now: new Date() });
-    return c.json(result);
+    const { sessions, stats, skipped } = await listHistory(c.get("container"), {
+      keyId: c.get("key"),
+      now: new Date(),
+    });
+    // 빠진 기록은 화면으로 보내지 않고 로그로 남긴다. 손상된 기록을 소유자가 실제로
+    // 지나는 길은 목록이라, 여기에 흔적이 없으면 건수가 줄어든 이유를 볼 방법이 없다
+    logListSkipped(skipped);
+    return c.json({ sessions, stats });
   });
 
   // /:sessionId 보다 먼저 등록한다. 아니면 "legacy"가 세션 id 자리에 잡힌다
@@ -39,10 +46,9 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
   });
 
   interview.get("/api/admin/interview/history/:sessionId", async (c) => {
-    const result = await readSessionHistory(c.get("container"), {
-      keyId: c.get("key"),
-      sessionId: validSessionId(c.req.param("sessionId")),
-    });
+    const sessionId = validSessionId(c.req.param("sessionId"));
+    const result = await readSessionHistory(c.get("container"), { keyId: c.get("key"), sessionId });
+    logUnreadableSections(sessionId, result.unreadable);
     return c.json(result);
   });
 

@@ -6,10 +6,27 @@ import type { Message, Session } from "./Session";
 /** 면접의 주제. 질문의 분류이고, 질문 없이 시작했거나 목록에 없는 질문이면 unknown 이다 */
 export type Topic = QuestionCategory | "unknown";
 
-const TOPICS: readonly Topic[] = ["spring", "kotlin", "java", "infra", "design", "unknown"];
+// Record<Topic, true> 라서 QuestionCategory 에 분류를 더하고 여기를 잊으면 컴파일이 막는다
+const KNOWN_TOPICS: Record<Topic, true> = {
+  spring: true,
+  kotlin: true,
+  java: true,
+  infra: true,
+  design: true,
+  unknown: true,
+};
 
 export function isTopic(value: unknown): value is Topic {
-  return typeof value === "string" && (TOPICS as readonly string[]).includes(value);
+  return typeof value === "string" && Object.hasOwn(KNOWN_TOPICS, value);
+}
+
+/**
+ * 저장된 주제 값을 화면과 통계가 쓰는 주제로 바꾼다. 이 코드가 모르는 값은 unknown("기타")이다.
+ * 저장된 값은 고치지 않는다. 분류가 늘어난 뒤에 쓰인 기록을 예전 코드가 읽는 경우(롤백)에
+ * 그 기록이 사라지지 않게 하려는 것이다.
+ */
+export function displayTopic(stored: string): Topic {
+  return isTopic(stored) ? stored : "unknown";
 }
 
 /**
@@ -21,7 +38,11 @@ export function isTopic(value: unknown): value is Topic {
  * - 필드의 뜻을 바꾸거나 필드를 뺄 때만 판을 올린다. 그때 읽는 쪽은 옛 판도 계속 받아서
  *   (이 집합에 새 판을 더하고 옛 판을 지우지 않는다) 옛 기록이 목록과 상세에서 사라지지
  *   않게 한다. 옛 판을 새 모양으로 읽는 변환도 그때 함께 넣는다.
+ * - 열거 값(주제)을 더하는 것도 판을 올리지 않는다. 읽는 쪽은 모르는 값을 문자열로 받고
+ *   화면과 통계에서만 "기타"로 보여 준다(displayTopic).
  * - 이 집합에 없는 판은 이 코드보다 새 코드가 쓴 기록이다. 모양을 짐작해 읽지 않는다.
+ *
+ * 원문(SessionTranscript)과 리포트(StoredReport)의 schemaVersion 도 같은 규칙을 따른다.
  */
 export const SESSION_RECORD_VERSION = 1;
 const READABLE_RECORD_VERSIONS: ReadonlySet<unknown> = new Set([SESSION_RECORD_VERSION]);
@@ -30,9 +51,15 @@ export function isReadableRecordVersion(version: unknown): boolean {
   return READABLE_RECORD_VERSIONS.has(version);
 }
 
-/** 파싱되는 ISO 시각인가. 기록의 시각은 통계와 정렬이 그대로 쓴다 */
+/**
+ * `Date.prototype.toISOString()` 이 내는 꼴(UTC, 밀리초, Z)인가. 예: 2026-12-02T01:00:00.000Z
+ * 꼴을 하나로 못 박는 이유: 목록의 정렬(newestFirst)이 시각을 문자열로 비교한다. 그 비교는
+ * 모든 값이 같은 꼴일 때만 시간 순서와 같다. "+09:00" 이나 날짜만 있는 값이 섞이면 틀린다.
+ */
+const ISO_UTC_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
 export function isIsoTime(value: unknown): value is string {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+  return typeof value === "string" && ISO_UTC_MS.test(value) && !Number.isNaN(Date.parse(value));
 }
 
 /** 0 이상의 유한한 정수인가. NaN 과 Infinity 는 JSON 을 거치면 null 이 되지만 여기서도 거른다 */
@@ -64,17 +91,22 @@ export interface SessionRecord {
   questionId: string | null;
   /** 첫 질문의 문장(스냅샷). 질문 없이 시작했으면 빈 문자열 */
   question: string;
-  /** 기록할 때의 주제(스냅샷) */
-  topic: Topic;
-  /** ISO 8601 */
+  /**
+   * 기록할 때의 주제(스냅샷). 쓸 때는 Topic 가운데 하나다. 읽을 때는 이 코드가 모르는 값일
+   * 수 있어 문자열로 받는다. 화면과 통계는 displayTopic 을 거친다
+   */
+  topic: string;
+  /** 면접을 시작한 시각. UTC, 밀리초, Z (toISOString 꼴) */
   startedAt: string;
+  /** 마지막 턴을 처리한 서버 시각. 꼴은 startedAt 과 같다. 면접관의 응답이 끝난 시각과 같지는 않다 */
   endedAt: string;
+  /** 완성된 면접관 응답의 수. 내 답의 수와 같고, 첫 질문은 세지 않는다. 0 이상의 정수 */
   turnCount: number;
   /** 대화 원문이 저장돼 있는가. 지웠으면 false */
   hasTranscript: boolean;
   /** 종료 리포트가 저장돼 있는가. 만들지 못했거나 지웠으면 false */
   hasReport: boolean;
-  /** 지우기를 누른 시각. 지우지 않았으면 null */
+  /** 지우기를 누른 시각. 꼴은 startedAt 과 같다. 지우지 않았으면 null */
   deletedAt: string | null;
 }
 
@@ -92,7 +124,7 @@ export function isKnownRecord(value: unknown): value is SessionRecord {
     typeof v.keyId === "string" &&
     (v.questionId === null || typeof v.questionId === "string") &&
     typeof v.question === "string" &&
-    isTopic(v.topic) &&
+    typeof v.topic === "string" &&
     isIsoTime(v.startedAt) &&
     isIsoTime(v.endedAt) &&
     isCount(v.turnCount) &&
@@ -102,7 +134,10 @@ export function isKnownRecord(value: unknown): value is SessionRecord {
   );
 }
 
-/** 대화 원문. 화면에 보였던 글자 그대로다(종료 리포트 꼬리는 이미 떼어져 있다) */
+/**
+ * 대화 원문. 화면에 보였던 글자 그대로다(종료 리포트 꼬리는 이미 떼어져 있다).
+ * sessionId 는 자리(키)와 겹치는 사본이다. 기준은 자리이고 이 값으로 무엇을 찾지 않는다.
+ */
 export interface SessionTranscript {
   schemaVersion: 1;
   sessionId: string;
@@ -113,6 +148,10 @@ export interface SessionTranscript {
  * 저장하는 종료 리포트 (C9K-412 결정 7 의 필드 가운데 날짜, 질문, 총평, 강점, 약점,
  * 다음 연습). "연결된 후보"는 조각 7b 가 선택 필드로 더한다. 내려받기 형식(yml)은 이 타입을
  * 옮겨 적는 쪽의 일이다.
+ *
+ * sessionId, date, question 은 세션 기록과 겹치는 사본이다. 리포트 하나만 떼어 내려받아도
+ * 무엇에 대한 리포트인지 읽히게 하려고 둔다. 둘이 어긋나면 기준은 세션 기록(startedAt,
+ * question)이고, 화면의 목록과 통계는 세션 기록만 본다.
  */
 export interface StoredReport extends ClosingReport {
   schemaVersion: 1;
@@ -121,6 +160,41 @@ export interface StoredReport extends ClosingReport {
   date: string;
   /** 첫 질문의 문장. 질문 없이 시작했으면 빈 문자열 */
   question: string;
+}
+
+/** 원문과 리포트의 읽을 줄 아는 판. 규칙은 세션 기록의 판과 같다 */
+const READABLE_ARCHIVE_VERSIONS: ReadonlySet<unknown> = new Set([1]);
+
+function isMessage(value: unknown): value is Message {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (v.role === "user" || v.role === "assistant") && typeof v.content === "string";
+}
+
+/** 저장소에서 꺼낸 값이 읽을 줄 아는 원문인가. 화면이 messages 를 그대로 훑으므로 모양까지 본다 */
+export function isKnownTranscript(value: unknown): value is SessionTranscript {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    READABLE_ARCHIVE_VERSIONS.has(v.schemaVersion) &&
+    Array.isArray(v.messages) &&
+    v.messages.every(isMessage)
+  );
+}
+
+/** 저장소에서 꺼낸 값이 읽을 줄 아는 리포트인가 */
+export function isKnownReport(value: unknown): value is StoredReport {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    READABLE_ARCHIVE_VERSIONS.has(v.schemaVersion) &&
+    typeof v.date === "string" &&
+    typeof v.question === "string" &&
+    typeof v.summary === "string" &&
+    typeof v.strengths === "string" &&
+    typeof v.weaknesses === "string" &&
+    typeof v.next === "string"
+  );
 }
 
 /** 세션의 첫 질문 문장. 첫 메시지가 면접관의 것일 때만 질문이다 */
@@ -213,7 +287,7 @@ export function summarize(record: SessionRecord): SessionSummary {
     sessionId: record.sessionId,
     questionId: record.questionId,
     question: record.question === "" ? null : record.question,
-    topic: record.topic,
+    topic: displayTopic(record.topic),
     startedAt: record.startedAt,
     endedAt: record.endedAt,
     turnCount: record.turnCount,
@@ -223,7 +297,7 @@ export function summarize(record: SessionRecord): SessionSummary {
   };
 }
 
-/** 최근에 시작한 것이 앞에 온다 */
+/** 최근에 시작한 것이 앞에 온다. 시각을 문자열로 비교한다. isIsoTime 이 꼴을 하나로 못 박아 둔다 */
 export function newestFirst<T extends { startedAt: string }>(items: readonly T[]): T[] {
   return [...items].sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
 }

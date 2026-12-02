@@ -244,10 +244,10 @@ terms:
       - "keyId: string  # owner:{email}"
       - "questionId: string | null  # 시작할 때 서버가 확정한 질문의 id"
       - "question: string  # 첫 질문의 문장(스냅샷). 질문 없이 시작했으면 빈 문자열"
-      - "topic: Topic  # 기록할 때의 주제(스냅샷). spring|kotlin|java|infra|design|unknown"
-      - "startedAt: string  # ISO 8601"
-      - "endedAt: string"
-      - "turnCount: number  # 0 이상의 정수"
+      - "topic: string  # 기록할 때의 주제(스냅샷). 쓸 때는 spring|kotlin|java|infra|design|unknown. 읽을 때 모르는 값은 기타로 보여 준다"
+      - "startedAt: string  # toISOString 꼴(UTC, 밀리초, Z)"
+      - "endedAt: string  # 마지막 턴을 처리한 서버 시각. 꼴은 startedAt 과 같다"
+      - "turnCount: number  # 완성된 면접관 응답의 수. 0 이상의 정수"
       - "hasTranscript: boolean  # 대화 원문이 저장돼 있는가. 지웠으면 false"
       - "hasReport: boolean  # 종료 리포트가 저장돼 있는가. 없거나 지웠으면 false"
       - "deletedAt: string | null"
@@ -260,8 +260,11 @@ terms:
       기록을 쓸 때 목록용 요약을 KV metadata 로 함께 쓰고, 목록은 그 요약으로 만든다
       (질문 문장은 100글자에서 자른다. 요약에는 요약의 판 v 와 본문의 판 rv 가 들어 있다).
       지우기는 그 세션의 원문과 리포트를 지우고 기록은 남긴다.
-      판의 규칙: 선택 필드 추가는 판을 올리지 않고 읽을 때 기본값을 준다. 판을 올릴 때는
-      읽는 쪽이 옛 판도 계속 받는다. 표현 후보(조각 7b)는 선택 필드로 더한다.
+      판의 규칙: 선택 필드와 열거 값(주제) 추가는 판을 올리지 않는다. 읽는 쪽은 없는 필드에
+      기본값을 주고 모르는 주제를 문자열로 받는다. 판을 올릴 때는 읽는 쪽이 옛 판도 계속 받는다.
+      표현 후보(조각 7b)는 선택 필드로 더한다. 원문과 리포트의 판도 같은 규칙이고, 읽을 때
+      판과 모양을 확인해 못 읽으면 그 구획만 없는 것으로 보여 준다.
+      기록 본문의 keyId 에는 주체의 주소가 들어간다. 자리(키)와 본문의 주인을 대조하는 데 쓴다.
       오늘의 질문(Drill)은 세션 기록을 만들지 않고 막힘 기록으로 남는다.
     code: workers/interview/src/domain/interview/SessionRecord.ts
 

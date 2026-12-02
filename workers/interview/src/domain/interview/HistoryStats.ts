@@ -1,10 +1,13 @@
 import { drillDate } from "../drill/Drill";
-import type { Topic } from "./SessionRecord";
+import { displayTopic, type Topic } from "./SessionRecord";
 
-/** 통계가 세션 하나에서 보는 것. 세션 기록과 목록 요약이 모두 이 모양을 갖는다 */
+/**
+ * 통계가 세션 하나에서 보는 것. 세션 기록과 목록 요약이 모두 이 모양을 갖는다.
+ * topic 은 저장된 값일 수도 있어 문자열로 받고, 셀 때 displayTopic 을 거친다
+ */
 export interface Counted {
   startedAt: string;
-  topic: Topic;
+  topic: string;
 }
 
 /**
@@ -69,7 +72,8 @@ export function weeklyCounts(records: readonly Counted[], now: Date, weeks = 12)
 export function topicCounts(records: readonly Counted[]): TopicCount[] {
   const counts = new Map<Topic, number>();
   for (const record of records) {
-    counts.set(record.topic, (counts.get(record.topic) ?? 0) + 1);
+    const topic = displayTopic(record.topic);
+    counts.set(topic, (counts.get(topic) ?? 0) + 1);
   }
   return [...counts]
     .map(([topic, count]) => ({ topic, count }))

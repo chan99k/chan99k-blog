@@ -361,3 +361,83 @@ describe("기록이 실패한 면접", () => {
     expect(await env.DRILLS.get(`report:${ME}:${sessionId}`)).toBeNull();
   });
 });
+
+describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
+  it("목록: 빠진 기록을 화면에는 싣지 않고 로그로 남긴다", async () => {
+    const owner = "owner:history-skipped@example.com";
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
+    const broken = "11111111-1111-4111-8111-111111111111";
+    await env.DRILLS.put(`session:${owner}:${broken}`, "{깨진 값");
+
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let raw: string;
+    try {
+      const res = await SELF.fetch(`${BASE}/history`, { headers: { cookie: as } });
+      expect(res.status).toBe(200);
+      raw = await res.text();
+    } finally {
+      spy.mockRestore();
+    }
+    // SELF 는 다른 격리에서 돌아 console 을 엿볼 수 없다. 응답만 본다. 로그 줄 자체는
+    // test/interfaces/record-log.test.ts 와 아래의 createApp 테스트가 본다
+    const body = JSON.parse(raw) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["sessions", "stats"]);
+    expect(body.sessions).toEqual([]);
+    expect(raw).not.toContain(broken);
+  });
+
+  it("목록과 상세의 라우트가 로그 함수를 실제로 부른다", async () => {
+    const owner = "owner:history-logged@example.com";
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
+    const app = createApp({ resolve: containerFor, fallback: (c) => c.notFound() });
+    const get = (path: string) => app.request(`${BASE}${path}`, { headers: { cookie: as } }, env);
+
+    const broken = "22222222-2222-4222-8222-222222222222";
+    const partial = "33333333-3333-4333-8333-333333333333";
+    await env.DRILLS.put(`session:${owner}:${broken}`, "{깨진 값");
+    await containerFor(env).records.saveRecord({
+      schemaVersion: 1,
+      sessionId: partial,
+      keyId: owner,
+      questionId: null,
+      question: "질문",
+      topic: "java",
+      startedAt: "2026-12-02T01:00:00.000Z",
+      endedAt: "2026-12-02T01:20:00.000Z",
+      turnCount: 1,
+      hasTranscript: true,
+      hasReport: true,
+      deletedAt: null,
+    });
+    await env.DRILLS.put(`transcript:${owner}:${partial}`, JSON.stringify({ schemaVersion: 1, sessionId: partial, messages: "not-an-array" }));
+    await env.DRILLS.put(`report:${owner}:${partial}`, "{깨진 값");
+
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const list = await get("/history");
+      expect(((await list.json()) as { sessions: { sessionId: string }[] }).sessions.map((s) => s.sessionId)).toEqual([partial]);
+
+      const detail = await get(`/history/${partial}`);
+      expect(detail.status).toBe(200);
+      const body = (await detail.json()) as { messages: unknown; report: unknown; unreadable: string[] };
+      expect(body).toMatchObject({ messages: null, report: null, unreadable: ["transcript", "report"] });
+
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual([
+        `[history] list skipped count=1 reasons=unreadable:1 ids=${broken}`,
+        `[history] unreadable session=${partial} sections=transcript,report`,
+      ]);
+      expect(lines.join("\n")).not.toContain(owner);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // 읽지 못하는 구획이 있는 세션도 지울 수 있다
+    const del = await app.request(`${BASE}/history/${partial}`, { method: "DELETE", headers: { cookie: as } }, env);
+    expect(del.status).toBe(200);
+    expect(await env.DRILLS.get(`transcript:${owner}:${partial}`)).toBeNull();
+    expect(await env.DRILLS.get(`report:${owner}:${partial}`)).toBeNull();
+  });
+});

@@ -30,6 +30,8 @@ export interface HistoryDetail {
   report: StoredReport | null;
   /** 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 비어 있다 */
   candidates: unknown[];
+  /** 저장된 값을 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
+  unreadable?: ("transcript" | "report")[];
 }
 
 export async function listHistory(): Promise<HistoryList> {
@@ -71,8 +73,12 @@ const TOPIC_LABELS: Record<Topic, string> = {
   unknown: "기타",
 };
 
-export function topicLabel(topic: Topic): string {
-  return TOPIC_LABELS[topic];
+/**
+ * 워커가 이 화면보다 새 판이면 모르는 주제가 올 수 있다(정적 자산은 브라우저에 캐시된다).
+ * 그때는 "기타"로 보여 준다.
+ */
+export function topicLabel(topic: string): string {
+  return Object.hasOwn(TOPIC_LABELS, topic) ? TOPIC_LABELS[topic as Topic] : TOPIC_LABELS.unknown;
 }
 
 const SEOUL_DAY = new Intl.DateTimeFormat("en-CA", {

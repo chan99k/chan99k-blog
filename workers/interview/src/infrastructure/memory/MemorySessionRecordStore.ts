@@ -1,18 +1,16 @@
-import type { SessionRecordStore } from "../../application/ports";
+import type { SessionRecordStore, SkippedRecord } from "../../application/ports";
 import type {
   SessionRecord,
   SessionSummary,
-  SessionTranscript,
-  StoredReport,
 } from "../../domain/interview/SessionRecord";
 import {
   listMetaOf,
   recordKey,
   recordPrefix,
   readMeta,
+  readRecordTextForList,
   reportKey,
   sessionIdFromKey,
-  summaryFromRecord,
   transcriptKey,
 } from "../kv/KvSessionRecordStore";
 
@@ -40,14 +38,6 @@ export function memorySessionRecordStore(): SessionRecordStore & {
     const entry = entries.get(key);
     return entry === undefined ? null : (JSON.parse(entry.value) as T);
   };
-  const readOrNull = (key: string): unknown => {
-    try {
-      return read<unknown>(key);
-    } catch {
-      return null;
-    }
-  };
-
   return {
     keys: () => [...entries.keys()].sort(),
     putRaw: (key, value, metadata) => void entries.set(key, { value, metadata }),
@@ -62,18 +52,22 @@ export function memorySessionRecordStore(): SessionRecordStore & {
     listSummaries: async (keyId) => {
       const prefix = recordPrefix(keyId);
       const summaries: SessionSummary[] = [];
+      const skipped: SkippedRecord[] = [];
       for (const [name, entry] of entries) {
         const sessionId = sessionIdFromKey(name, prefix);
         if (sessionId === null) continue;
-        const reading = readMeta(entry.metadata, sessionId);
-        if (reading.kind === "skip") continue;
-        const summary =
-          reading.kind === "summary"
-            ? reading.summary
-            : summaryFromRecord(readOrNull(name), { keyId, sessionId });
-        if (summary) summaries.push(summary);
+        const meta = readMeta(entry.metadata, sessionId);
+        if (meta.kind === "summary") {
+          summaries.push(meta.summary);
+        } else if (meta.kind === "skip") {
+          skipped.push({ sessionId, reason: "version" });
+        } else {
+          const reading = readRecordTextForList(entry.value, { keyId, sessionId });
+          if (reading.kind === "summary") summaries.push(reading.summary);
+          else skipped.push({ sessionId, reason: reading.reason });
+        }
       }
-      return summaries;
+      return { summaries, skipped };
     },
     saveTranscript: async (keyId, transcript) => {
       entries.set(transcriptKey({ keyId, sessionId: transcript.sessionId }), {
@@ -83,8 +77,8 @@ export function memorySessionRecordStore(): SessionRecordStore & {
     saveReport: async (keyId, report) => {
       entries.set(reportKey({ keyId, sessionId: report.sessionId }), { value: JSON.stringify(report) });
     },
-    readTranscript: async (of) => read<SessionTranscript>(transcriptKey(of)),
-    readReport: async (of) => read<StoredReport>(reportKey(of)),
+    readTranscript: async (of) => read<unknown>(transcriptKey(of)),
+    readReport: async (of) => read<unknown>(reportKey(of)),
     removeTranscript: async (of) => void entries.delete(transcriptKey(of)),
     removeReport: async (of) => void entries.delete(reportKey(of)),
   };

@@ -38,6 +38,21 @@ export interface ArchiveRef {
   sessionId: string;
 }
 
+/** 목록에서 빠진 기록 하나. 세션 id 와 이유만 든다. 주체와 내용은 싣지 않는다 */
+export interface SkippedRecord {
+  sessionId: string;
+  /**
+   * version: 읽을 줄 모르는 판. unreadable: JSON 이 아니거나 모양이 틀리거나 본문의 주인이
+   * 자리와 다르다. error: 읽다가 저장소가 실패했다
+   */
+  reason: "version" | "unreadable" | "error";
+}
+
+export interface RecordListing {
+  summaries: SessionSummary[];
+  skipped: SkippedRecord[];
+}
+
 /**
  * 끝난 면접의 보관소 (ADR-045 결정 10). 세션 기록과, 그 세션의 대화 원문과 종료 리포트를
  * 담는다. 만료를 걸지 않는다. 지우는 것은 소유자가 누른 "지우기"뿐이다.
@@ -55,14 +70,19 @@ export interface SessionRecordStore {
   /** 기록을 쓰고, 목록이 기록을 하나씩 다시 읽지 않도록 목록용 요약도 함께 맞춘다 */
   saveRecord(record: SessionRecord): Promise<void>;
   /**
-   * 그 주체의 기록 전부의 요약. 순서는 보장하지 않는다. 읽을 줄 모르는 판의 기록은 뺀다.
-   * 요약의 question 은 잘려 있을 수 있다
+   * 그 주체의 기록 전부의 요약. 순서는 보장하지 않는다. 요약의 question 은 잘려 있을 수 있다.
+   * 읽을 줄 모르는 판의 기록, 읽을 수 없는 기록, 읽다가 실패한 기록은 빼고 skipped 로 알린다.
+   * 말없이 빼면 목록과 통계의 건수가 줄어든 이유를 알 길이 없다
    */
-  listSummaries(keyId: string): Promise<SessionSummary[]>;
+  listSummaries(keyId: string): Promise<RecordListing>;
   saveTranscript(keyId: string, transcript: SessionTranscript): Promise<void>;
   saveReport(keyId: string, report: StoredReport): Promise<void>;
-  readTranscript(of: ArchiveRef): Promise<SessionTranscript | null>;
-  readReport(of: ArchiveRef): Promise<StoredReport | null>;
+  /**
+   * 저장된 값을 그대로 돌려준다(없으면 null, JSON 이 아니면 던진다). 판과 모양을 확인하는
+   * 일은 호출부가 도메인의 isKnownTranscript, isKnownReport 로 한다
+   */
+  readTranscript(of: ArchiveRef): Promise<unknown>;
+  readReport(of: ArchiveRef): Promise<unknown>;
   /** 그 세션의 원문을 지운다. 이미 없어도 조용히 성공한다 */
   removeTranscript(of: ArchiveRef): Promise<void>;
   /** 그 세션의 리포트를 지운다. 이미 없어도 조용히 성공한다 */

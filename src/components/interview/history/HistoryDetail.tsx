@@ -31,13 +31,20 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   const detail = state.data;
   const { session, messages, report } = detail;
   const deleted = session.deletedAt !== null;
+  const unreadable = detail.unreadable ?? [];
 
   async function remove() {
     setDeleting(true);
     setProblem(null);
     try {
       const after = await deleteHistory(sessionId);
-      const next: HistoryDetail = { session: after, messages: null, report: null, candidates: detail.candidates };
+      const next: HistoryDetail = {
+        session: after,
+        messages: null,
+        report: null,
+        candidates: detail.candidates,
+        unreadable: [],
+      };
       setDetail(next);
       setConfirming(false);
     } catch (e) {
@@ -79,7 +86,9 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           <p className="text-body text-[var(--text-secondary)]" style={BODY}>
             {deleted
               ? `${seoulDay(session.deletedAt ?? "")}에 대화 원문과 리포트를 지웠습니다.`
-              : "대화 원문을 찾지 못했습니다."}
+              : unreadable.includes("transcript")
+                ? "저장된 대화 원문을 읽지 못했습니다. 아래에서 이 면접을 지울 수 있습니다."
+                : "대화 원문을 찾지 못했습니다."}
           </p>
         )}
       </section>
@@ -92,7 +101,11 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           <ResultCard report={report} />
         ) : (
           <p className="text-body text-[var(--text-secondary)]" style={BODY}>
-            {deleted ? "종료 리포트는 지워졌습니다." : "이 면접은 종료 리포트가 만들어지지 않았습니다."}
+            {deleted
+              ? "종료 리포트는 지워졌습니다."
+              : unreadable.includes("report")
+                ? "저장된 종료 리포트를 읽지 못했습니다."
+                : "이 면접은 종료 리포트가 만들어지지 않았습니다."}
           </p>
         )}
       </section>

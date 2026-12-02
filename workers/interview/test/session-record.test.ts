@@ -128,7 +128,6 @@ describe("SessionRecord", () => {
     expect(isKnownRecord(record())).toBe(true);
     expect(isKnownRecord({ ...record(), schemaVersion: 2 })).toBe(false);
     expect(isKnownRecord({ ...record(), schemaVersion: "1" })).toBe(false);
-    expect(isKnownRecord({ ...record(), topic: "cooking" })).toBe(false);
     expect(isKnownRecord({ ...record(), hasTranscript: "yes" })).toBe(false);
     const { question: _question, ...withoutQuestion } = record();
     void _question;
@@ -157,6 +156,32 @@ describe("SessionRecord", () => {
     expect(isKnownRecord({ ...record(), [field]: "어제쯤" })).toBe(false);
     expect(isKnownRecord({ ...record(), [field]: "" })).toBe(false);
     expect(isKnownRecord({ ...record(), [field]: 1764637200000 })).toBe(false);
+  });
+
+  it.each([
+    "2026",
+    "2026-12-02",
+    "December 2, 2026",
+    "2026-12-02T01:00:00Z",
+    "2026-12-02T01:00:00.000+09:00",
+    "2026-12-02 01:00:00.000Z",
+    "2026-12-02T01:00:00.000Z ",
+  ])("시각이 toISOString 꼴(UTC, 밀리초, Z)이 아닌 %j 이면 읽지 않는다", (value) => {
+    for (const field of ["startedAt", "endedAt", "deletedAt"]) {
+      expect(isKnownRecord({ ...record(), [field]: value }), field).toBe(false);
+    }
+  });
+
+  it("이 코드가 모르는 주제여도 문자열이면 읽고, 화면과 통계에는 기타로 보인다", () => {
+    const raw = { ...record(), topic: "cooking" };
+    expect(isKnownRecord(raw)).toBe(true);
+    expect(isKnownRecord({ ...record(), topic: 3 })).toBe(false);
+    expect(isKnownRecord({ ...record(), topic: null })).toBe(false);
+    expect(summarize(raw as SessionRecord).topic).toBe("unknown");
+    expect(topicCounts([raw as SessionRecord, record()])).toEqual([
+      { topic: "java", count: 1 },
+      { topic: "unknown", count: 1 },
+    ]);
   });
 
   it("지우지 않은 기록의 deletedAt 은 null 이어야 한다", () => {

@@ -6,6 +6,7 @@ import {
   summarize,
   type SessionSummary,
 } from "../../domain/interview/SessionRecord";
+import { isOwnedBy } from "../../domain/interview/Session";
 import { AppError } from "../../errors";
 import type { SessionRecordStore, SessionStore } from "../ports";
 
@@ -26,12 +27,32 @@ export interface DeleteSessionHistoryInput {
  * 세션 기록은 남기고 지운 시각만 적는다. 승인되어 git 에 들어간 표현도 남는다.
  * 순서: 원문, 리포트, 진행 세션 사본을 지운 뒤에 기록을 고친다. 중간에 실패하면 기록이
  * 지워지지 않은 채로 남아 다시 누르면 처음부터 다시 지운다. 이미 지운 세션을 다시 지워도 성공한다.
+ *
+ * 기록을 읽다가 실패한 경우(본문이 JSON 이 아니거나 저장소가 실패)에도 원문과 리포트는
+ * 지우고 나서 실패를 던진다. 소유자가 지우라고 한 글자가, 기록 본문이 깨졌다는 이유로 만료
+ * 없이 남지 않게 하려는 것이다. 자리는 요청의 주체와 세션 id 로만 계산하므로 남의 것은
+ * 지워지지 않는다.
+ * 기록이 없거나, 읽을 줄 모르는 판이거나, 본문이 남의 것이면 아무것도 지우지 않고 404 다.
+ * 읽을 줄 모르는 판은 이 코드보다 새 코드가 쓴 기록이다(롤백 중일 수 있다). 무엇이 딸려
+ * 있는지 모르는 채로 지우지 않는다.
  */
 export async function deleteSessionHistory(
   deps: { records: SessionRecordStore; sessions: SessionStore },
   input: DeleteSessionHistoryInput,
 ): Promise<SessionSummary> {
-  const record: unknown = await deps.records.findRecord(input.keyId, input.sessionId);
+  const of = { keyId: input.keyId, sessionId: input.sessionId };
+
+  let record: unknown;
+  try {
+    record = await deps.records.findRecord(input.keyId, input.sessionId);
+  } catch (cause) {
+    await Promise.allSettled([
+      deps.records.removeTranscript(of),
+      deps.records.removeReport(of),
+      removeOwnLiveSession(deps.sessions, input),
+    ]);
+    throw cause;
+  }
   // 기준은 기록 본문이 아니라 요청이다(ReadSessionHistory 와 같은 이유)
   if (!isKnownRecord(record) || !belongsTo(record, input)) {
     throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
@@ -40,13 +61,25 @@ export async function deleteSessionHistory(
 
   // 기록이 "있다"고 적은 것만이 아니라 둘 다 지운다. 없는 것을 지우는 일은 조용히 성공하고,
   // 기록과 어긋나게 남은 원문이 있어도 함께 사라진다
-  const of = { keyId: input.keyId, sessionId: input.sessionId };
   await deps.records.removeTranscript(of);
   await deps.records.removeReport(of);
   // 기록의 주인을 위에서 확인했으므로 이 세션 id 는 이 주체의 것이다
   await deps.sessions.remove(input.sessionId);
 
+  // 기록을 펼쳐서 고치므로 이 코드가 모르는 필드와 저장된 주제 값이 그대로 남는다
   const deleted = markDeleted(record, input.now.toISOString());
   await deps.records.saveRecord(deleted);
   return summarize(deleted);
+}
+
+/**
+ * 기록으로 주인을 확인하지 못한 채 진행 세션의 사본을 지울 때 쓴다. 진행 세션의 자리에는
+ * 주체가 들어 있지 않아서(sess:{id}), 세션을 읽어 이 주체의 것일 때만 지운다.
+ */
+async function removeOwnLiveSession(
+  sessions: SessionStore,
+  who: { keyId: string; sessionId: string },
+): Promise<void> {
+  const live = await sessions.find(who.sessionId);
+  if (live && isOwnedBy(live, who.keyId)) await sessions.remove(who.sessionId);
 }

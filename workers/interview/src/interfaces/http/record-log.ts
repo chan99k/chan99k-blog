@@ -26,3 +26,44 @@ export function recordFailureLine(failure: { stage: string; cause: unknown }): s
 export function logRecordFailure(failure: { stage: string; cause: unknown }): void {
   console.error(recordFailureLine(failure));
 }
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** 한 줄에 싣는 세션 id 의 수. 나머지는 건수만 남긴다 */
+const LOGGED_IDS = 10;
+
+/**
+ * 목록에서 빠진 기록을 로그 한 줄로 만든다. 빠진 것이 없으면 null 이다.
+ * 싣는 것은 건수, 이유별 건수, 세션 id 몇 개다. 주체의 주소와 기록의 내용은 싣지 않는다.
+ * 세션 id 는 서버가 만든 UUID 모양일 때만 싣는다. 키에서 잘라 온 글자를 그대로 찍지 않는다.
+ */
+export function listSkippedLine(skipped: readonly { sessionId: string; reason: string }[]): string | null {
+  if (skipped.length === 0) return null;
+  const byReason = new Map<string, number>();
+  for (const item of skipped) {
+    const reason = safeWord(item.reason);
+    byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
+  }
+  const reasons = [...byReason].sort(([a], [b]) => a.localeCompare(b)).map(([r, n]) => `${r}:${n}`).join(",");
+  const ids = skipped
+    .slice(0, LOGGED_IDS)
+    .map((item) => (SESSION_ID.test(item.sessionId) ? item.sessionId : "other"))
+    .join(",");
+  return `[history] list skipped count=${skipped.length} reasons=${reasons} ids=${ids}`;
+}
+
+export function logListSkipped(skipped: readonly { sessionId: string; reason: string }[]): void {
+  const line = listSkippedLine(skipped);
+  if (line !== null) console.error(line);
+}
+
+/** 상세에서 읽지 못한 구획을 로그 한 줄로 만든다. 없으면 null 이다. 세션 id 는 라우트가 검증한 값이다 */
+export function unreadableSectionsLine(sessionId: string, sections: readonly string[]): string | null {
+  if (sections.length === 0) return null;
+  const id = SESSION_ID.test(sessionId) ? sessionId : "other";
+  return `[history] unreadable session=${id} sections=${sections.map(safeWord).join(",")}`;
+}
+
+export function logUnreadableSections(sessionId: string, sections: readonly string[]): void {
+  const line = unreadableSectionsLine(sessionId, sections);
+  if (line !== null) console.error(line);
+}
