@@ -1,5 +1,11 @@
 import { drillDate } from "../drill/Drill";
-import { topicOf, type SessionRecord, type Topic } from "./SessionRecord";
+import type { Topic } from "./SessionRecord";
+
+/** 통계가 세션 하나에서 보는 것. 세션 기록과 목록 요약이 모두 이 모양을 갖는다 */
+export interface Counted {
+  startedAt: string;
+  topic: Topic;
+}
 
 /**
  * 면접 통계 (C9K-418 결정 6). 주별 세션 수와 질문 주제별 분포로 시작한다.
@@ -45,7 +51,7 @@ export function weekStartOf(at: Date): string {
 }
 
 /** 이번 주를 끝으로 하는 최근 `weeks` 주의 세션 수 */
-export function weeklyCounts(records: readonly SessionRecord[], now: Date, weeks = 12): WeekCount[] {
+export function weeklyCounts(records: readonly Counted[], now: Date, weeks = 12): WeekCount[] {
   const last = dayMs(weekStartOf(now));
   const counts = new Map<string, number>();
   for (const record of records) {
@@ -60,17 +66,16 @@ export function weeklyCounts(records: readonly SessionRecord[], now: Date, weeks
   return result;
 }
 
-export function topicCounts(records: readonly SessionRecord[]): TopicCount[] {
+export function topicCounts(records: readonly Counted[]): TopicCount[] {
   const counts = new Map<Topic, number>();
   for (const record of records) {
-    const topic = topicOf(record);
-    counts.set(topic, (counts.get(topic) ?? 0) + 1);
+    counts.set(record.topic, (counts.get(record.topic) ?? 0) + 1);
   }
   return [...counts]
     .map(([topic, count]) => ({ topic, count }))
     .sort((a, b) => b.count - a.count || a.topic.localeCompare(b.topic));
 }
 
-export function historyStats(records: readonly SessionRecord[], now: Date): HistoryStats {
+export function historyStats(records: readonly Counted[], now: Date): HistoryStats {
   return { total: records.length, weekly: weeklyCounts(records, now), topics: topicCounts(records) };
 }

@@ -3,12 +3,27 @@ import type { ClosingReport } from "./ClosingReport";
 import { findQuestion, type QuestionCategory } from "./Question";
 import type { Message, Session } from "./Session";
 
+/** 면접의 주제. 질문의 분류이고, 질문 없이 시작했거나 목록에 없는 질문이면 unknown 이다 */
+export type Topic = QuestionCategory | "unknown";
+
+const TOPICS: readonly Topic[] = ["spring", "kotlin", "java", "infra", "design", "unknown"];
+
+export function isTopic(value: unknown): value is Topic {
+  return typeof value === "string" && (TOPICS as readonly string[]).includes(value);
+}
+
+/** 이 코드가 읽을 줄 아는 세션 기록의 판 */
+export const SESSION_RECORD_VERSION = 1;
+
 /**
  * 세션 기록 = 끝난 면접 한 번을 묶는 기록 (ADR-045 결정 10, C9K-418 결정 3).
  *
- * 면접이 끝나면 대화 원문과 종료 리포트가 각각 저장되고, 이 기록이 둘의 자리(키)를 든다.
- * 키는 저장소가 정해 돌려준 불투명한 문자열이다(TurnReceipt 와 같은 취지). 지울 때 "이
- * 세션의 것"을 접두사로 다시 찾지 않고 여기 적힌 키만 지목한다.
+ * 면접이 끝나면 대화 원문과 종료 리포트가 각각 저장되고, 이 기록이 그 둘이 있는지를 든다.
+ * 원문과 리포트의 자리(키)는 기록에 적지 않는다. 자리는 언제나 주체와 세션 id 로 정해지고
+ * 저장소가 계산한다. 사본을 적어 두면 사본이 틀렸을 때 남의 것을 가리키게 된다.
+ *
+ * 질문의 문장과 주제는 기록할 때의 값을 그대로 담는다(스냅샷). 나중에 질문 목록이 바뀌어도
+ * 옛 기록이 무엇을 물었는지 읽을 수 있어야 한다.
  *
  * 모양을 바꾸면 schemaVersion 을 올린다. KV 에 기간 제한 없이 남는 기록이다.
  */
@@ -19,18 +34,46 @@ export interface SessionRecord {
   keyId: string;
   /** 시작할 때 서버가 확정한 질문의 id. 질문 없이 시작한 세션은 null */
   questionId: string | null;
+  /** 첫 질문의 문장(스냅샷). 질문 없이 시작했으면 빈 문자열 */
+  question: string;
+  /** 기록할 때의 주제(스냅샷) */
+  topic: Topic;
   /** ISO 8601 */
   startedAt: string;
   endedAt: string;
   turnCount: number;
-  /** 대화 원문의 자리. 지웠으면 null */
-  transcriptKey: string | null;
-  /** 종료 리포트의 자리. 리포트를 만들지 못했거나 지웠으면 null */
-  reportKey: string | null;
+  /** 대화 원문이 저장돼 있는가. 지웠으면 false */
+  hasTranscript: boolean;
+  /** 종료 리포트가 저장돼 있는가. 만들지 못했거나 지웠으면 false */
+  hasReport: boolean;
   /** 이 세션에서 나온 표현 후보들의 자리. 조각 7b 가 채운다 */
   candidateKeys: string[];
   /** 지우기를 누른 시각. 지우지 않았으면 null */
   deletedAt: string | null;
+}
+
+/**
+ * 저장소에서 꺼낸 값이 이 코드가 읽을 줄 아는 세션 기록인가.
+ * 판이 다른 기록은 목록에서 거르고 상세에서는 없는 것으로 본다. 모양을 짐작해 읽지 않는다.
+ */
+export function isKnownRecord(value: unknown): value is SessionRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    v.schemaVersion === SESSION_RECORD_VERSION &&
+    typeof v.sessionId === "string" &&
+    typeof v.keyId === "string" &&
+    (v.questionId === null || typeof v.questionId === "string") &&
+    typeof v.question === "string" &&
+    isTopic(v.topic) &&
+    typeof v.startedAt === "string" &&
+    typeof v.endedAt === "string" &&
+    typeof v.turnCount === "number" &&
+    typeof v.hasTranscript === "boolean" &&
+    typeof v.hasReport === "boolean" &&
+    Array.isArray(v.candidateKeys) &&
+    (v.deletedAt === null || typeof v.deletedAt === "string")
+  );
 }
 
 /** 대화 원문. 화면에 보였던 글자 그대로다(종료 리포트 꼬리는 이미 떼어져 있다) */
@@ -79,20 +122,26 @@ export function storedReportOf(session: Session, report: ClosingReport): StoredR
   };
 }
 
+/**
+ * 닫힌 세션에서 기록을 만든다. 원문은 항상 함께 저장하므로 hasTranscript 는 true 다.
+ * 주제는 지금의 질문 목록에서 찾아 적는다. 이 시점이 주제를 정하는 유일한 때다.
+ */
 export function sessionRecordOf(
   session: Session,
-  at: { endedAt: string; transcriptKey: string; reportKey: string | null },
+  at: { endedAt: string; hasReport: boolean },
 ): SessionRecord {
   return {
     schemaVersion: 1,
     sessionId: session.sessionId,
     keyId: session.key,
     questionId: session.questionId ?? null,
+    question: seedQuestionOf(session),
+    topic: findQuestion(session.questionId)?.category ?? "unknown",
     startedAt: session.startedAt,
     endedAt: at.endedAt,
     turnCount: session.turnCount,
-    transcriptKey: at.transcriptKey,
-    reportKey: at.reportKey,
+    hasTranscript: true,
+    hasReport: at.hasReport,
     candidateKeys: [],
     deletedAt: null,
   };
@@ -106,33 +155,26 @@ export function belongsTo(
   return record.keyId === who.keyId && record.sessionId === who.sessionId;
 }
 
-export function isDeleted(record: SessionRecord): boolean {
+export function isDeleted(record: Pick<SessionRecord, "deletedAt">): boolean {
   return record.deletedAt !== null;
 }
 
 /**
- * 지운 뒤의 기록. 원문과 리포트의 자리를 비우고 지운 시각을 적는다. 기록 자체는 남긴다.
+ * 지운 뒤의 기록. 원문과 리포트가 없다고 적고 지운 시각을 남긴다. 기록 자체는 남긴다.
  * 후보의 자리(candidateKeys)가 여기 있고, 통계가 세션 수를 이 기록으로 세기 때문이다.
  */
 export function markDeleted(record: SessionRecord, at: string): SessionRecord {
-  return { ...record, transcriptKey: null, reportKey: null, deletedAt: at };
-}
-
-export type Topic = QuestionCategory | "unknown";
-
-/** 질문 id 가 지금 목록에 없으면(질문이 빠졌거나 질문 없이 시작) unknown 이다 */
-export function topicOf(record: Pick<SessionRecord, "questionId">): Topic {
-  return findQuestion(record.questionId ?? undefined)?.category ?? "unknown";
+  return { ...record, hasTranscript: false, hasReport: false, deletedAt: at };
 }
 
 /**
- * 화면에 보내는 세션 기록. 저장소의 키는 싣지 않는다. 키에는 소유자의 주소가 들어 있고,
- * 브라우저가 키를 되돌려 보내 무엇을 읽거나 지울지 정하게 두지 않으려는 뜻도 있다.
+ * 화면에 보내는 세션 기록이자 목록 한 줄. 주체의 주소와 후보의 자리는 싣지 않는다.
+ * 목록에서는 question 이 잘려 있을 수 있다(저장소가 목록용 요약을 따로 들 때의 한도).
  */
 export interface SessionSummary {
   sessionId: string;
   questionId: string | null;
-  /** 지금 질문 목록에서 찾은 문장. 없으면 null */
+  /** 기록할 때의 질문 문장. 질문 없이 시작했으면 null */
   question: string | null;
   topic: Topic;
   startedAt: string;
@@ -148,19 +190,19 @@ export function summarize(record: SessionRecord): SessionSummary {
   return {
     sessionId: record.sessionId,
     questionId: record.questionId,
-    question: findQuestion(record.questionId ?? undefined)?.text ?? null,
-    topic: topicOf(record),
+    question: record.question === "" ? null : record.question,
+    topic: record.topic,
     startedAt: record.startedAt,
     endedAt: record.endedAt,
     turnCount: record.turnCount,
-    hasTranscript: record.transcriptKey !== null,
-    hasReport: record.reportKey !== null,
+    hasTranscript: record.hasTranscript,
+    hasReport: record.hasReport,
     candidateCount: record.candidateKeys.length,
     deletedAt: record.deletedAt,
   };
 }
 
 /** 최근에 시작한 것이 앞에 온다 */
-export function newestFirst(records: readonly SessionRecord[]): SessionRecord[] {
-  return [...records].sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+export function newestFirst<T extends { startedAt: string }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
 }

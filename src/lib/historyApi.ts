@@ -17,6 +17,7 @@ const HISTORY_API = "/api/admin/interview/history";
 export type { HistoryStats, LegacyRecord, SessionSummary, Topic };
 
 export interface HistoryList {
+  /** 목록의 question 은 80글자에서 잘려 있을 수 있다. 온전한 문장은 상세의 대화에 있다 */
   sessions: SessionSummary[];
   stats: HistoryStats;
 }

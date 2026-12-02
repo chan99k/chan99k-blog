@@ -3,12 +3,13 @@ import { historyStats, topicCounts, weekStartOf, weeklyCounts } from "../src/dom
 import { groupLegacy } from "../src/domain/interview/LegacyRecord";
 import { newSession, withAssistantMessage, withUserMessage } from "../src/domain/interview/Session";
 import {
+  belongsTo,
+  isKnownRecord,
   markDeleted,
   newestFirst,
   sessionRecordOf,
   storedReportOf,
   summarize,
-  topicOf,
   transcriptOf,
   type SessionRecord,
 } from "../src/domain/interview/SessionRecord";
@@ -19,11 +20,13 @@ const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   sessionId: "s1",
   keyId: "owner:x",
   questionId: "java-gc-pause",
+  question: "기록할 때의 질문 문장",
+  topic: "java",
   startedAt: "2026-12-02T01:00:00.000Z",
   endedAt: "2026-12-02T01:20:00.000Z",
   turnCount: 3,
-  transcriptKey: "transcript:owner:x:s1",
-  reportKey: "report:owner:x:s1",
+  hasTranscript: true,
+  hasReport: true,
   candidateKeys: [],
   deletedAt: null,
   ...over,
@@ -37,35 +40,43 @@ describe("SessionRecord", () => {
     "2026-12-01T16:32:00.000Z",
   );
 
-  it("세션에서 질문 id, 시작 시각, 턴 수를 옮기고 받은 키를 그대로 적는다", () => {
-    const r = sessionRecordOf(session, {
-      endedAt: "2026-12-01T16:32:00.000Z",
-      transcriptKey: "t-key",
-      reportKey: null,
-    });
+  it("세션에서 질문 id, 시작 시각, 턴 수를 옮기고 질문 문장과 주제를 스냅샷으로 담는다", () => {
+    const r = sessionRecordOf(session, { endedAt: "2026-12-01T16:32:00.000Z", hasReport: false });
     expect(r).toEqual({
       schemaVersion: 1,
       sessionId: "s1",
       keyId: "owner:x",
       questionId: "java-gc-pause",
+      question: "질문입니다",
+      topic: "java",
       startedAt: "2026-12-01T16:30:00.000Z",
       endedAt: "2026-12-01T16:32:00.000Z",
       turnCount: 1,
-      transcriptKey: "t-key",
-      reportKey: null,
+      hasTranscript: true,
+      hasReport: false,
       candidateKeys: [],
       deletedAt: null,
     });
   });
 
-  it("질문 id 가 없는 세션(이 필드 전에 저장된 것)은 questionId 가 null 이다", () => {
+  it("질문 id 가 없는 세션(이 필드 전에 저장된 것)은 questionId 가 null 이고 주제는 unknown 이다", () => {
     const old = newSession("s2", "owner:x", "2026-12-01T16:30:00.000Z", "질문");
     expect(old.questionId).toBeUndefined();
-    expect(sessionRecordOf(old, { endedAt: "x", transcriptKey: "t", reportKey: null }).questionId).toBeNull();
+    const r = sessionRecordOf(old, { endedAt: "x", hasReport: false });
+    expect(r.questionId).toBeNull();
+    expect(r.topic).toBe("unknown");
+    expect(r.question).toBe("질문");
   });
 
   it("질문 문장 없이 id 만 넘기면 세션에 id 를 남기지 않는다", () => {
     expect(newSession("s3", "owner:x", "2026-12-01T16:30:00.000Z", undefined, "java-gc-pause").questionId).toBeUndefined();
+  });
+
+  it("질문 없이 시작한 세션은 질문 문장이 빈 문자열이고 요약에서는 null 이다", () => {
+    const bare = newSession("s4", "owner:x", "2026-12-01T16:30:00.000Z");
+    const r = sessionRecordOf(bare, { endedAt: "x", hasReport: false });
+    expect(r.question).toBe("");
+    expect(summarize(r).question).toBeNull();
   });
 
   it("원문은 세션의 메시지 그대로다", () => {
@@ -88,27 +99,54 @@ describe("SessionRecord", () => {
     });
   });
 
-  it("지우면 원문과 리포트의 자리가 비고 나머지는 그대로다", () => {
+  it("지우면 원문과 리포트가 없다고 적히고 나머지는 그대로다", () => {
     const before = record({ candidateKeys: ["candidate:1"] });
     expect(markDeleted(before, "2026-12-03T00:00:00.000Z")).toEqual({
       ...before,
-      transcriptKey: null,
-      reportKey: null,
+      hasTranscript: false,
+      hasReport: false,
       deletedAt: "2026-12-03T00:00:00.000Z",
     });
   });
 
-  it("화면으로 가는 요약에는 저장소의 키가 없다", () => {
-    const summary = summarize(record({ candidateKeys: ["candidate:1"] }));
+  it("화면으로 가는 요약에는 주체의 주소와 후보의 자리가 없고, 질문과 주제는 스냅샷이다", () => {
+    // 질문 id 가 지금 목록에 없어도 기록에 담긴 문장과 주제를 쓴다
+    const summary = summarize(record({ questionId: "removed-question", candidateKeys: ["candidate:owner:x:1"] }));
     expect(JSON.stringify(summary)).not.toContain("owner:x");
-    expect(summary).toMatchObject({ hasTranscript: true, hasReport: true, candidateCount: 1, topic: "java" });
-    expect(summary.question).toContain("Full GC");
+    expect(summary).toEqual({
+      sessionId: "s1",
+      questionId: "removed-question",
+      question: "기록할 때의 질문 문장",
+      topic: "java",
+      startedAt: "2026-12-02T01:00:00.000Z",
+      endedAt: "2026-12-02T01:20:00.000Z",
+      turnCount: 3,
+      hasTranscript: true,
+      hasReport: true,
+      candidateCount: 1,
+      deletedAt: null,
+    });
   });
 
-  it("목록에 없는 질문 id 와 null 은 주제가 unknown 이다", () => {
-    expect(topicOf({ questionId: "removed-question" })).toBe("unknown");
-    expect(topicOf({ questionId: null })).toBe("unknown");
-    expect(summarize(record({ questionId: "removed-question" })).question).toBeNull();
+  it("아는 판의 온전한 기록만 읽을 수 있는 기록으로 본다", () => {
+    expect(isKnownRecord(record())).toBe(true);
+    expect(isKnownRecord({ ...record(), schemaVersion: 2 })).toBe(false);
+    expect(isKnownRecord({ ...record(), schemaVersion: "1" })).toBe(false);
+    expect(isKnownRecord({ ...record(), topic: "cooking" })).toBe(false);
+    expect(isKnownRecord({ ...record(), hasTranscript: "yes" })).toBe(false);
+    const { question: _question, ...withoutQuestion } = record();
+    void _question;
+    expect(isKnownRecord(withoutQuestion)).toBe(false);
+    // 키 사본을 들고 있던 이전 모양
+    expect(isKnownRecord({ ...withoutQuestion, transcriptKey: "t", reportKey: null })).toBe(false);
+    expect(isKnownRecord(null)).toBe(false);
+    expect(isKnownRecord("기록")).toBe(false);
+  });
+
+  it("기록의 주인은 주체와 세션 id 가 모두 같아야 한다", () => {
+    expect(belongsTo(record(), { keyId: "owner:x", sessionId: "s1" })).toBe(true);
+    expect(belongsTo(record(), { keyId: "owner:y", sessionId: "s1" })).toBe(false);
+    expect(belongsTo(record(), { keyId: "owner:x", sessionId: "s2" })).toBe(false);
   });
 
   it("최근에 시작한 기록이 앞에 온다", () => {
@@ -151,10 +189,10 @@ describe("HistoryStats", () => {
 
   it("주제는 많은 순서로 세고, 지운 세션도 센다", () => {
     const records = [
-      record({ questionId: "java-gc-pause" }),
-      record({ questionId: "java-equals-contract", deletedAt: "2026-12-03T00:00:00.000Z", transcriptKey: null, reportKey: null }),
-      record({ questionId: "tx-requires-new" }),
-      record({ questionId: null }),
+      record({ topic: "java" }),
+      record({ topic: "java", deletedAt: "2026-12-03T00:00:00.000Z", hasTranscript: false, hasReport: false }),
+      record({ topic: "spring" }),
+      record({ topic: "unknown" }),
     ];
     expect(topicCounts(records)).toEqual([
       { topic: "java", count: 2 },

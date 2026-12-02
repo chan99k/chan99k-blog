@@ -93,7 +93,7 @@ function SessionRow({ session }: { session: SessionSummary }) {
           }
           style={BODY}
         >
-          {session.question ?? "질문 목록에서 빠진 질문입니다"}
+          {session.question ?? "질문 없이 시작한 면접입니다"}
         </p>
       </Link>
     </li>

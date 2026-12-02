@@ -2,12 +2,15 @@ import { isOwner } from "../../domain/access/KeyRecord";
 import type { ClosingReport } from "../../domain/interview/ClosingReport";
 import type { Session } from "../../domain/interview/Session";
 import {
+  belongsTo,
+  isDeleted,
+  isKnownRecord,
   sessionRecordOf,
   storedReportOf,
   transcriptOf,
   type SessionRecord,
 } from "../../domain/interview/SessionRecord";
-import type { ArchiveKey, KeyStore, SessionRecordStore } from "../ports";
+import type { KeyStore, SessionRecordStore } from "../ports";
 
 export interface RecordSessionInput {
   /** 닫힌 세션. 마지막 턴까지 들어 있어야 한다 */
@@ -47,10 +50,12 @@ export class RecordSessionError extends Error {
  * 있는 원문을 가리킨다. 중간에 실패하면 그때까지 쓴 원문과 리포트를 지우고 실패를 던진다.
  * 기록이 없는 원문은 화면에서 읽을 수도 지울 수도 없어서, 남겨 두면 만료 없이 떠돈다.
  *
- * 이미 기록이 있는 세션은 다시 쓰지 않고 있는 기록을 돌려준다. 키가 세션마다 하나로
- * 정해져 있어서, 두 번째 기록이 실패해 되돌리면 첫 번째 기록이 가리키는 원문을 지우게
- * 된다. 닫힌 세션은 다시 답할 수 없지만, 마지막 턴 요청이 동시에 둘 들어오면 둘 다
- * 닫힘 확인을 지나 여기까지 올 수 있다(AnswerTurn 에 잠금이 없다).
+ * 이미 기록이 있는 세션은 다시 쓰지 않는다. 자리가 세션마다 하나로 정해져 있어서, 두 번째
+ * 기록이 실패해 되돌리면 첫 번째 기록의 원문을 지우게 된다. 닫힌 세션은 다시 답할 수
+ * 없지만, 마지막 턴 요청이 동시에 둘 들어오면 둘 다 닫힘 확인을 지나 여기까지 올 수
+ * 있다(AnswerTurn 에 잠금이 없다). 있는 기록이 이 세션의 멀쩡한 기록이면 그것을 돌려주고,
+ * 지워졌거나 남의 것이거나 읽을 줄 모르는 판이면 "기록됨"으로 답하지 않는다(null).
+ * 어느 쪽이든 덮어쓰지 않는다.
  * NOTE 이 확인과 쓰기 사이에도 잠금은 없다. 두 요청이 모두 "기록 없음"을 본 뒤 한쪽의
  * 쓰기가 실패하면 여전히 다른 쪽의 원문을 지울 수 있다. KV 에는 조건부 쓰기가 없어
  * 여기서 닫을 수 없는 틈이고, owner 한 사람이 같은 답을 동시에 두 번 보내야 닿는다.
@@ -64,36 +69,39 @@ export async function recordSession(
   const of = { keyId, sessionId: session.sessionId };
 
   let stage: RecordStage = "owner";
-  const written: ArchiveKey[] = [];
+  let wrote = false;
   try {
     const owner = await deps.keys.find(keyId);
     if (!owner || !isOwner(owner)) return null;
 
     stage = "existing";
-    const existing = await deps.records.findRecord(keyId, session.sessionId);
-    if (existing) return existing;
+    const existing: unknown = await deps.records.findRecord(keyId, session.sessionId);
+    if (existing !== null) {
+      const intact = isKnownRecord(existing) && belongsTo(existing, of) && !isDeleted(existing);
+      return intact ? existing : null;
+    }
 
     stage = "transcript";
-    const transcriptKey = await deps.records.saveTranscript(keyId, transcriptOf(session));
-    written.push(transcriptKey);
+    wrote = true;
+    await deps.records.saveTranscript(keyId, transcriptOf(session));
 
     stage = "report";
-    const reportKey = report
-      ? await deps.records.saveReport(keyId, storedReportOf(session, report))
-      : null;
-    if (reportKey) written.push(reportKey);
+    if (report) await deps.records.saveReport(keyId, storedReportOf(session, report));
 
     stage = "record";
     const record = sessionRecordOf(session, {
       endedAt: input.now.toISOString(),
-      transcriptKey,
-      reportKey,
+      hasReport: report !== null,
     });
     await deps.records.saveRecord(record);
     return record;
   } catch (cause) {
-    // 되돌리는 삭제가 또 실패해도 호출부가 알아야 할 것은 처음의 실패다
-    await Promise.allSettled(written.map((key) => deps.records.remove(of, key)));
+    // 쓰기를 시작했으면 원문과 리포트를 모두 지운다. 실패한 쓰기가 실제로는 들어갔을 수도
+    // 있어서 어디까지 썼는지 따지지 않는다. 되돌리는 삭제가 또 실패해도 호출부가 알아야
+    // 할 것은 처음의 실패다
+    if (wrote) {
+      await Promise.allSettled([deps.records.removeTranscript(of), deps.records.removeReport(of)]);
+    }
     throw new RecordSessionError(stage, cause);
   }
 }

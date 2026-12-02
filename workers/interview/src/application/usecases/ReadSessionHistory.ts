@@ -1,6 +1,7 @@
 import type { Message } from "../../domain/interview/Session";
 import {
   belongsTo,
+  isKnownRecord,
   summarize,
   type SessionSummary,
   type StoredReport,
@@ -29,19 +30,16 @@ export async function readSessionHistory(
   deps: { records: SessionRecordStore },
   input: { keyId: string; sessionId: string },
 ): Promise<ReadSessionHistoryResult> {
-  const record = await deps.records.findRecord(input.keyId, input.sessionId);
-  // 기록 본문이 요청과 다른 주체나 세션의 것이면 없는 것으로 본다. 아래의 키 대조도
-  // 기록이 아니라 요청(인증된 주체)을 기준으로 한다. 기록 본문을 기준으로 삼으면
-  // 본문이 통째로 남의 것일 때 대조가 통과해 버린다
-  if (!record || !belongsTo(record, input)) {
+  const record: unknown = await deps.records.findRecord(input.keyId, input.sessionId);
+  // 읽을 줄 모르는 판의 기록, 그리고 본문이 요청과 다른 주체나 세션의 것인 기록은 없는
+  // 것으로 본다. 기준은 저장소가 돌려준 본문이 아니라 요청(인증된 주체)이다
+  if (!isKnownRecord(record) || !belongsTo(record, input)) {
     throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
   }
 
   const of = { keyId: input.keyId, sessionId: input.sessionId };
-  const transcript = record.transcriptKey
-    ? await deps.records.readTranscript(of, record.transcriptKey)
-    : null;
-  const stored = record.reportKey ? await deps.records.readReport(of, record.reportKey) : null;
+  const transcript = record.hasTranscript ? await deps.records.readTranscript(of) : null;
+  const stored = record.hasReport ? await deps.records.readReport(of) : null;
 
   return {
     session: summarize(record),

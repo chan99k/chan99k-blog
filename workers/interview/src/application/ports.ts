@@ -6,6 +6,7 @@ import type { StuckRecord } from "../domain/drill/StuckRecord";
 import type { Message, Session } from "../domain/interview/Session";
 import type {
   SessionRecord,
+  SessionSummary,
   SessionTranscript,
   StoredReport,
 } from "../domain/interview/SessionRecord";
@@ -31,43 +32,41 @@ export interface SessionStore {
   remove(sessionId: string): Promise<void>;
 }
 
-/**
- * 저장한 자리를 가리키는 키. 지울 때 "이 세션의 것 아무거나"가 아니라 "바로 그것"을
- * 지목하려고 기록에 적어 둔다(TurnReceipt 와 같은 취지). 형식은 어댑터가 정한다.
- */
-export type ArchiveKey = string;
-
-/**
- * 끝난 면접의 보관소 (ADR-045 결정 10). 세션 기록과, 기록이 가리키는 대화 원문과 종료
- * 리포트를 담는다. 만료를 걸지 않는다. 지우는 것은 소유자가 누른 "지우기"뿐이다.
- *
- * 원문과 리포트를 읽고 지우는 메서드는 "누구의 어느 세션인가"(ArchiveRef)와 키를 함께
- * 받는다. 키는 항상 세션 기록에서 꺼낸 것이어야 하고, 요청에 실려 온 문자열을 넘기지
- * 않는다. 어댑터는 그 키가 그 주체와 세션의 것인지 대조하고 아니면 거부한다. 기록이
- * 잘못 쓰였거나 손상돼도 남의 원문을 읽거나 지우는 데까지 가지 않게 하려는 것이다.
- */
+/** 누구의 어느 세션인가. 원문과 리포트의 자리는 이 둘로 정해진다 */
 export interface ArchiveRef {
   keyId: string;
   sessionId: string;
 }
 
+/**
+ * 끝난 면접의 보관소 (ADR-045 결정 10). 세션 기록과, 그 세션의 대화 원문과 종료 리포트를
+ * 담는다. 만료를 걸지 않는다. 지우는 것은 소유자가 누른 "지우기"뿐이다.
+ *
+ * 원문과 리포트는 키가 아니라 "누구의 어느 세션인가"(ArchiveRef)로 읽고 지운다. 자리는
+ * 어댑터가 그 둘로 계산한다. 호출부가 키를 들고 다니지 않으니 남의 키를 넘길 길이 없다.
+ * ArchiveRef 의 주체는 항상 인증된 요청에서 온 값이어야 한다.
+ */
 export interface SessionRecordStore {
-  findRecord(keyId: string, sessionId: string): Promise<SessionRecord | null>;
-  saveRecord(record: SessionRecord): Promise<void>;
-  /** 그 주체의 기록 전부. 순서는 보장하지 않는다 */
-  listRecords(keyId: string): Promise<SessionRecord[]>;
-  saveTranscript(keyId: string, transcript: SessionTranscript): Promise<ArchiveKey>;
-  saveReport(keyId: string, report: StoredReport): Promise<ArchiveKey>;
-  /** 키가 그 세션의 원문 키가 아니면 던진다 */
-  readTranscript(of: ArchiveRef, key: ArchiveKey): Promise<SessionTranscript | null>;
-  /** 키가 그 세션의 리포트 키가 아니면 던진다 */
-  readReport(of: ArchiveRef, key: ArchiveKey): Promise<StoredReport | null>;
   /**
-   * 그 세션의 원문이나 리포트 하나를 지운다. 이미 없는 키에도 조용히 성공한다.
-   * 그 세션의 원문 키도 리포트 키도 아닌 것(세션 기록, 다른 세션이나 다른 주체의 것,
-   * 다른 종류의 기록)은 던진다.
+   * 저장된 값을 그대로 돌려준다. 판(schemaVersion)이나 주인을 확인하는 일은 호출부가
+   * 도메인의 isKnownRecord, belongsTo 로 한다
    */
-  remove(of: ArchiveRef, key: ArchiveKey): Promise<void>;
+  findRecord(keyId: string, sessionId: string): Promise<SessionRecord | null>;
+  /** 기록을 쓰고, 목록이 기록을 하나씩 다시 읽지 않도록 목록용 요약도 함께 맞춘다 */
+  saveRecord(record: SessionRecord): Promise<void>;
+  /**
+   * 그 주체의 기록 전부의 요약. 순서는 보장하지 않는다. 읽을 줄 모르는 판의 기록은 뺀다.
+   * 요약의 question 은 잘려 있을 수 있다
+   */
+  listSummaries(keyId: string): Promise<SessionSummary[]>;
+  saveTranscript(keyId: string, transcript: SessionTranscript): Promise<void>;
+  saveReport(keyId: string, report: StoredReport): Promise<void>;
+  readTranscript(of: ArchiveRef): Promise<SessionTranscript | null>;
+  readReport(of: ArchiveRef): Promise<StoredReport | null>;
+  /** 그 세션의 원문을 지운다. 이미 없어도 조용히 성공한다 */
+  removeTranscript(of: ArchiveRef): Promise<void>;
+  /** 그 세션의 리포트를 지운다. 이미 없어도 조용히 성공한다 */
+  removeReport(of: ArchiveRef): Promise<void>;
 }
 
 /**

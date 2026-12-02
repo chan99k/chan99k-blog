@@ -1,66 +1,83 @@
 import type { SessionRecordStore } from "../../application/ports";
 import type {
   SessionRecord,
+  SessionSummary,
   SessionTranscript,
   StoredReport,
 } from "../../domain/interview/SessionRecord";
 import {
-  assertRemovableKey,
-  assertReportKey,
-  assertTranscriptKey,
+  listMetaOf,
   recordKey,
+  recordPrefix,
   reportKey,
+  summaryFromMeta,
+  summaryFromRecord,
   transcriptKey,
 } from "../kv/KvSessionRecordStore";
 
+interface Entry {
+  value: string;
+  metadata?: unknown;
+}
+
 /**
  * 세션 기록의 in-memory 어댑터. 유스케이스 테스트와 로컬 연습 런타임이 쓴다.
- * KV 어댑터와 같은 키 모양을 쓰고, 값도 같은 방식(JSON 문자열)으로 넣었다 뺀다.
- * 저장한 객체를 호출부가 나중에 바꿔도 저장된 값이 따라 바뀌지 않는다.
+ * KV 어댑터와 같은 계약을 지킨다. 키 모양이 같고, 값을 JSON 문자열로 넣었다 빼며,
+ * 기록을 쓸 때 목록용 요약(metadata)을 함께 쓰고, 목록은 그 요약으로 만들되 요약을 쓸 수
+ * 없는 키만 기록을 읽는다.
  *
- * keys() 는 테스트가 "무엇이 남았는가"를 직접 보려고 둔 창이다. 포트에는 없다.
+ * keys() 와 putRaw() 는 테스트가 저장소 안을 직접 보고 건드리려고 둔 창이다. 포트에는 없다.
  */
-export function memorySessionRecordStore(): SessionRecordStore & { keys(): string[] } {
-  const values = new Map<string, string>();
+export function memorySessionRecordStore(): SessionRecordStore & {
+  keys(): string[];
+  putRaw(key: string, value: string, metadata?: unknown): void;
+} {
+  const entries = new Map<string, Entry>();
   const read = <T>(key: string): T | null => {
-    const raw = values.get(key);
-    return raw === undefined ? null : (JSON.parse(raw) as T);
+    const entry = entries.get(key);
+    if (entry === undefined) return null;
+    try {
+      return JSON.parse(entry.value) as T;
+    } catch {
+      return null;
+    }
   };
 
   return {
-    keys: () => [...values.keys()].sort(),
+    keys: () => [...entries.keys()].sort(),
+    putRaw: (key, value, metadata) => void entries.set(key, { value, metadata }),
     findRecord: async (keyId, sessionId) => read<SessionRecord>(recordKey(keyId, sessionId)),
     saveRecord: async (record) => {
-      values.set(recordKey(record.keyId, record.sessionId), JSON.stringify(record));
+      entries.set(recordKey(record.keyId, record.sessionId), {
+        value: JSON.stringify(record),
+        // KV 는 metadata 를 JSON 으로 직렬화해 둔다. 같은 왕복을 거친다
+        metadata: JSON.parse(JSON.stringify(listMetaOf(record))),
+      });
     },
-    listRecords: async (keyId) => {
-      const prefix = recordKey(keyId, "");
-      return [...values.keys()]
-        .filter((name) => name.startsWith(prefix))
-        .map((name) => read<SessionRecord>(name))
-        .filter((r): r is SessionRecord => r !== null);
+    listSummaries: async (keyId) => {
+      const prefix = recordPrefix(keyId);
+      const summaries: SessionSummary[] = [];
+      for (const [name, entry] of entries) {
+        if (!name.startsWith(prefix)) continue;
+        const sessionId = name.slice(prefix.length);
+        const summary =
+          summaryFromMeta(entry.metadata, sessionId) ??
+          summaryFromRecord(read<unknown>(name), { keyId, sessionId });
+        if (summary) summaries.push(summary);
+      }
+      return summaries;
     },
     saveTranscript: async (keyId, transcript) => {
-      const key = transcriptKey(keyId, transcript.sessionId);
-      values.set(key, JSON.stringify(transcript));
-      return key;
+      entries.set(transcriptKey({ keyId, sessionId: transcript.sessionId }), {
+        value: JSON.stringify(transcript),
+      });
     },
     saveReport: async (keyId, report) => {
-      const key = reportKey(keyId, report.sessionId);
-      values.set(key, JSON.stringify(report));
-      return key;
+      entries.set(reportKey({ keyId, sessionId: report.sessionId }), { value: JSON.stringify(report) });
     },
-    readTranscript: async (of, key) => {
-      assertTranscriptKey(of, key);
-      return read<SessionTranscript>(key);
-    },
-    readReport: async (of, key) => {
-      assertReportKey(of, key);
-      return read<StoredReport>(key);
-    },
-    remove: async (of, key) => {
-      assertRemovableKey(of, key);
-      values.delete(key);
-    },
+    readTranscript: async (of) => read<SessionTranscript>(transcriptKey(of)),
+    readReport: async (of) => read<StoredReport>(reportKey(of)),
+    removeTranscript: async (of) => void entries.delete(transcriptKey(of)),
+    removeReport: async (of) => void entries.delete(reportKey(of)),
   };
 }

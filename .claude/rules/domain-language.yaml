@@ -236,24 +236,29 @@ terms:
 
   SessionRecord:
     ko: 세션 기록
-    definition: 면접 세션 하나의 질문, 시작한 날짜, 턴 수, 리포트와 후보의 키를 묶는 기록
+    definition: 면접 세션 하나의 질문, 시작한 날짜, 턴 수, 원문과 리포트의 유무, 후보의 키를 묶는 기록
     fields:
-      - "schemaVersion: 1  # 모양을 바꾸면 올린다"
+      - "schemaVersion: 1  # 모양을 바꾸면 올린다. 모르는 판의 기록은 읽지 않는다"
       - "sessionId: string"
       - "keyId: string  # owner:{email}"
       - "questionId: string | null  # 시작할 때 서버가 확정한 질문의 id"
+      - "question: string  # 첫 질문의 문장(스냅샷). 질문 없이 시작했으면 빈 문자열"
+      - "topic: Topic  # 기록할 때의 주제(스냅샷). spring|kotlin|java|infra|design|unknown"
       - "startedAt: string  # ISO 8601"
       - "endedAt: string"
       - "turnCount: number"
-      - "transcriptKey: string | null  # 대화 원문의 자리. 지웠으면 null"
-      - "reportKey: string | null  # 종료 리포트의 자리. 없거나 지웠으면 null"
+      - "hasTranscript: boolean  # 대화 원문이 저장돼 있는가. 지웠으면 false"
+      - "hasReport: boolean  # 종료 리포트가 저장돼 있는가. 없거나 지웠으면 false"
       - "candidateKeys: string[]  # 표현 후보의 자리. 조각 7b 가 채운다"
       - "deletedAt: string | null"
     note: >
       면접이 끝날 때 만든다. 끝내지 않고 떠난 면접은 기록되지 않는다.
       owner 의 세션만 기록한다(KEYS 의 레코드로 판정).
       DRILLS KV 에 만료 없이 둔다. 키는 session:{keyId}:{sessionId} 이고 원문과 리포트는
-      transcript:, report: 접두사를 쓴다. 지우기는 기록에 적힌 키만 지우고 기록은 남긴다.
+      transcript:, report: 접두사를 쓴다. 원문과 리포트의 키는 기록에 적지 않고 주체와
+      세션 id 로 계산한다. 질문 문장과 주제는 스냅샷이라 질문 목록이 바뀌어도 옛 기록이 읽힌다.
+      기록을 쓸 때 목록용 요약을 KV metadata 로 함께 쓰고, 목록은 그 요약으로 만든다
+      (질문 문장은 80글자에서 자른다). 지우기는 그 세션의 원문과 리포트를 지우고 기록은 남긴다.
       오늘의 질문(Drill)은 세션 기록을 만들지 않고 막힘 기록으로 남는다.
     code: workers/interview/src/domain/interview/SessionRecord.ts
 
