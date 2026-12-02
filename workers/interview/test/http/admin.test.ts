@@ -121,7 +121,16 @@ describe("GET /admin (owner 진입)", () => {
     expect(res.headers.get("set-cookie") ?? "").toContain("trial_token=");
   });
 
-  it.each(["https://evil.example/", "//evil.example/", "/\\evil.example", "interview"])(
+  it.each([
+    "https://evil.example/",
+    "//evil.example/",
+    "/\\evil.example",
+    "interview",
+    "/.//evil.example",
+    "/a/..//evil.example/x",
+    "/..//evil.example",
+    "/%2e//evil.example",
+  ])(
     "next=%j 처럼 밖으로 나가는 주소는 버리고 / 로 보낸다",
     async (next) => {
       mockJwks();

@@ -5,6 +5,10 @@
  * 링크가 남의 사이트로 보내는 통로가 된다(오픈 리다이렉트). 그래서 "/" 로 시작하는
  * 경로만 받고, 브라우저가 다른 호스트로 읽을 수 있는 모양(`//host`, `/\host`,
  * 제어 문자)은 버린다. 받아들이지 못하면 예전 동작대로 "/" 로 돌려보낸다.
+ *
+ * 검사는 두 번 한다. 원본만 보면 `/.//host` 나 `/a/..//host` 가 지나간다. URL 파서가
+ * 점 경로를 풀고 나면 결과가 `//host` 가 되기 때문이다. 그래서 Location 에 실을
+ * 문자열을 만든 뒤 그 문자열을 다시 같은 기준으로 본다.
  */
 const FALLBACK = "/";
 // 판정용 가짜 오리진. 상대 경로를 풀었을 때 오리진이 바뀌는지만 본다
@@ -25,5 +29,17 @@ export function safeReturnPath(raw: string | undefined | null): string {
   if (url.origin !== BASE) return FALLBACK;
   // /admin 으로 돌려보내면 로그인 경로가 자기 자신을 다시 부른다
   if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return FALLBACK;
-  return url.pathname + url.search + url.hash;
+
+  const result = url.pathname + url.search + url.hash;
+  return staysOnOrigin(result) ? result : FALLBACK;
+}
+
+/** 브라우저가 이 문자열을 Location 으로 받았을 때 같은 오리진에 머무는가 */
+function staysOnOrigin(location: string): boolean {
+  if (!location.startsWith("/") || location.startsWith("//") || location.includes("\\")) return false;
+  try {
+    return new URL(location, BASE).origin === BASE;
+  } catch {
+    return false;
+  }
 }
