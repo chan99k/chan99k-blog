@@ -1,6 +1,5 @@
 /**
- * 셸(좌측 사이드바 분류/프로젝트/태그, 우측 사이드바 목차/관련 글, 바텀바 글 제목)이
- * 쓰는 정적 JSON. search-index.json/route.ts, feed.xml/route.ts와 같은 패턴 —
+ * 셸의 메뉴 패널(분류, 프로젝트별 글, 목차, 관련 글)이 쓰는 정적 JSON. search-index.json/route.ts, feed.xml/route.ts와 같은 패턴 —
  * output: 'export'에서 Route Handler는 빌드타임 1회만 실행된다.
  *
  * 왜 이 파일이 필요한가: 셸은 pathname에 반응해야 해서 전부 클라이언트
@@ -36,6 +35,7 @@ export async function GET() {
       slug: project.slug,
       title: project.title,
       permalink: project.permalink,
+      toc: project.toc,
     }))
 
   return Response.json({ posts: safePosts, projects: safeProjects })

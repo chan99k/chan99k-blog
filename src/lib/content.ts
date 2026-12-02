@@ -126,23 +126,6 @@ export function getAllTagSlugs() {
 }
 
 /**
- * 인기 태그 — 보이는 포스트 기준 등장 빈도 내림차순 상위 N개
- */
-export function getPopularTags(limit = 10) {
-  const counts = new Map<string, number>()
-  for (const post of posts) {
-    if (!isVisible(post)) continue
-    for (const tag of post.tags) {
-      counts.set(tag, (counts.get(tag) ?? 0) + 1)
-    }
-  }
-  return Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, limit)
-    .map(([tag, count]) => ({ tag, count }))
-}
-
-/**
  * featured = true인 포스트 목록 (보이는 것만, publishedAt 내림차순)
  */
 export function getFeaturedPosts() {
@@ -164,15 +147,6 @@ export function getPostsByProject(projectSlug: string, excludeSlug?: string) {
     .sort((a, b) => {
       return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
     })
-}
-
-/**
- * 같은 분야(카테고리)의 다른 글 — 보이는 것만, 최대 limit개
- */
-export function getRelatedPostsByCategory(category: Category, excludeSlug: string, limit = 5) {
-  return getPostsByCategory(category)
-    .filter((post) => post.slug !== excludeSlug)
-    .slice(0, limit)
 }
 
 // ─────────────────────────────────────────────────────────────

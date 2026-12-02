@@ -4,11 +4,8 @@ import {
   isClosingReport,
   parseSavedInterview,
   readSavedRaw,
-  readSavedTurns,
   saveInterview,
-  saveTurns,
   SAVED_INTERVIEW_KEY,
-  SAVED_TURNS_KEY,
   type StorageLike,
 } from "./savedInterview";
 
@@ -125,37 +122,6 @@ describe("savedInterview", () => {
     expect(() => saveInterview(null, { sessionId: "s1", messages: [] })).not.toThrow();
     expect(() => clearSavedInterview(null)).not.toThrow();
     expect(readSavedRaw(null)).toBeNull();
-  });
-
-  it("저장한 남은 횟수를 그대로 읽어 온다", () => {
-    const storage = createMapStorage();
-    for (const turns of [3, 0]) {
-      saveTurns(storage, turns);
-      expect(readSavedTurns(storage)).toBe(turns);
-    }
-  });
-
-  it("남은 횟수 저장분이 없거나 깨졌으면 null", () => {
-    const storage = createMapStorage();
-    expect(readSavedTurns(storage)).toBeNull();
-    storage.setItem(SAVED_TURNS_KEY, "x");
-    expect(readSavedTurns(storage)).toBeNull();
-  });
-
-  it("대화를 지워도 남은 횟수는 남는다", () => {
-    const storage = createMapStorage();
-    saveInterview(storage, { sessionId: "s1", messages: [] });
-    saveTurns(storage, 2);
-    clearSavedInterview(storage);
-    expect(readSavedTurns(storage)).toBe(2);
-  });
-
-  it("남은 횟수도 저장소가 던지거나 없으면 조용히 넘어간다", () => {
-    const throwing = createThrowingStorage();
-    expect(() => saveTurns(throwing, 1)).not.toThrow();
-    expect(readSavedTurns(throwing)).toBeNull();
-    expect(() => saveTurns(null, 1)).not.toThrow();
-    expect(readSavedTurns(null)).toBeNull();
   });
 
   it("닫힌 대화와 리포트를 저장하고 그대로 읽어 온다", () => {
