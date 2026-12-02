@@ -28,19 +28,50 @@ const listeners = new Set<() => void>();
 let current: Theme = "system";
 let started = false;
 
+function isTheme(value: unknown): value is Theme {
+  return typeof value === "string" && (THEME_ORDER as string[]).includes(value);
+}
+
+/**
+ * 저장된 테마를 읽는다. 저장소가 막힌 환경(쿠키와 사이트 데이터 차단, 일부 비공개 모드,
+ * 임베드)에서는 `localStorage` 나 `document.cookie` 에 손대는 것만으로 SecurityError 가 난다.
+ * 그때는 system 으로 돌아가 OS 설정을 따른다. 여기서 던지면 셸 전체가 렌더에 실패한다.
+ */
 function readStored(): Theme {
-  const stored = localStorage.getItem("theme") as Theme | null;
-  if (stored) return stored;
-  const cookieTheme = document.cookie
-    .split("; ")
-    .find((row) => row.startsWith("theme="))
-    ?.split("=")[1] as Theme | undefined;
-  return cookieTheme ?? "system";
+  try {
+    const stored = localStorage.getItem("theme");
+    if (isTheme(stored)) return stored;
+  } catch {
+    // 저장소가 막혔다. 쿠키를 본다
+  }
+  try {
+    const cookieTheme = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("theme="))
+      ?.split("=")[1];
+    if (isTheme(cookieTheme)) return cookieTheme;
+  } catch {
+    // 쿠키도 막혔다
+  }
+  return "system";
+}
+
+/** 저장에 실패해도 모듈의 `current` 가 이 탭에서 고른 테마를 들고 있다 */
+function persist(theme: Theme) {
+  try {
+    localStorage.setItem("theme", theme);
+  } catch {
+    // 무시한다
+  }
+  try {
+    document.cookie = `theme=${theme}; path=/; max-age=31536000`;
+  } catch {
+    // 무시한다
+  }
 }
 
 function apply(theme: Theme) {
-  localStorage.setItem("theme", theme);
-  document.cookie = `theme=${theme}; path=/; max-age=31536000`;
+  persist(theme);
   const dark = theme === "system" ? window.matchMedia(DARK_QUERY).matches : theme === "dark";
   document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
 }

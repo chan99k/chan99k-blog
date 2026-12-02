@@ -4,6 +4,12 @@ import type { Drill } from "../domain/drill/Drill";
 import type { DrillCursor } from "../domain/drill/DrillCursor";
 import type { StuckRecord } from "../domain/drill/StuckRecord";
 import type { Message, Session } from "../domain/interview/Session";
+import type {
+  SessionRecord,
+  SessionSummary,
+  SessionTranscript,
+  StoredReport,
+} from "../domain/interview/SessionRecord";
 import type { PostEvent } from "../domain/post/PostLifecycle";
 
 /**
@@ -19,6 +25,83 @@ export interface KeyStore {
 export interface SessionStore {
   find(sessionId: string): Promise<Session | null>;
   save(session: Session): Promise<void>;
+  /**
+   * 진행 중이던 세션의 사본을 지운다. 세션 기록을 지울 때, 만료를 기다리는 원문 사본이
+   * 남지 않게 하려고 쓴다. 이미 없는 세션에도 조용히 성공한다.
+   */
+  remove(sessionId: string): Promise<void>;
+}
+
+/** 누구의 어느 세션인가. 원문과 리포트의 자리는 이 둘로 정해진다 */
+export interface ArchiveRef {
+  keyId: string;
+  sessionId: string;
+}
+
+/**
+ * 저장소에서 값 하나를 읽은 결과. 셋 가운데 하나다.
+ * - missing: 그 자리에 값이 없다
+ * - value: 값이 있고 JSON 으로 풀렸다. 판과 모양은 호출부가 도메인의 함수로 확인한다
+ * - corrupt: 값이 있는데 JSON 이 아니다. 다시 읽어도 같은 결과인, 값 자체의 손상이다
+ *
+ * 저장소가 실패한 경우(네트워크, 한도)는 이 셋에 넣지 않고 던진다. 둘을 가르는 이유:
+ * 손상은 기다려도 낫지 않으니 치우는 쪽으로 가야 하고, 저장소의 실패는 잠시 뒤에 다시
+ * 하면 된다. 같은 예외로 받으면 일시적인 오류에 되돌릴 수 없는 삭제를 하게 된다.
+ */
+export type Stored =
+  | { kind: "missing" }
+  | { kind: "value"; value: unknown }
+  | { kind: "corrupt" };
+
+/** 목록에서 빠진 기록 하나. 세션 id 와 이유만 든다. 주체와 내용은 싣지 않는다 */
+export interface SkippedRecord {
+  sessionId: string;
+  /**
+   * version: 읽을 줄 모르는 판. unreadable: JSON 이 아니거나 모양이 틀리거나 본문의 주인이
+   * 자리와 다르다. error: 읽다가 저장소가 실패했다
+   */
+  reason: "version" | "unreadable" | "error";
+}
+
+export interface RecordListing {
+  summaries: SessionSummary[];
+  skipped: SkippedRecord[];
+}
+
+/**
+ * 끝난 면접의 보관소 (ADR-045 결정 10). 세션 기록과, 그 세션의 대화 원문과 종료 리포트를
+ * 담는다. 만료를 걸지 않는다. 지우는 것은 소유자가 누른 "지우기"뿐이다.
+ *
+ * 원문과 리포트는 키가 아니라 "누구의 어느 세션인가"(ArchiveRef)로 읽고 지운다. 자리는
+ * 어댑터가 그 둘로 계산한다. 호출부가 키를 들고 다니지 않으니 남의 키를 넘길 길이 없다.
+ * ArchiveRef 의 주체는 항상 인증된 요청에서 온 값이어야 한다.
+ */
+export interface SessionRecordStore {
+  /**
+   * 저장된 값을 Stored 로 돌려준다. 판(schemaVersion)이나 주인을 확인하는 일은 호출부가
+   * 도메인의 isKnownRecord, belongsTo 로 한다. 저장소가 실패했을 때만 던진다
+   */
+  findRecord(keyId: string, sessionId: string): Promise<Stored>;
+  /** 기록을 쓰고, 목록이 기록을 하나씩 다시 읽지 않도록 목록용 요약도 함께 맞춘다 */
+  saveRecord(record: SessionRecord): Promise<void>;
+  /**
+   * 그 주체의 기록 전부의 요약. 순서는 보장하지 않는다. 요약의 question 은 잘려 있을 수 있다.
+   * 읽을 줄 모르는 판의 기록, 읽을 수 없는 기록, 읽다가 실패한 기록은 빼고 skipped 로 알린다.
+   * 말없이 빼면 목록과 통계의 건수가 줄어든 이유를 알 길이 없다
+   */
+  listSummaries(keyId: string): Promise<RecordListing>;
+  saveTranscript(keyId: string, transcript: SessionTranscript): Promise<void>;
+  saveReport(keyId: string, report: StoredReport): Promise<void>;
+  /**
+   * 저장된 값을 Stored 로 돌려준다. 판과 모양을 확인하는 일은 호출부가 도메인의
+   * isKnownTranscript, isKnownReport 로 한다. 저장소가 실패했을 때만 던진다
+   */
+  readTranscript(of: ArchiveRef): Promise<Stored>;
+  readReport(of: ArchiveRef): Promise<Stored>;
+  /** 그 세션의 원문을 지운다. 이미 없어도 조용히 성공한다 */
+  removeTranscript(of: ArchiveRef): Promise<void>;
+  /** 그 세션의 리포트를 지운다. 이미 없어도 조용히 성공한다 */
+  removeReport(of: ArchiveRef): Promise<void>;
 }
 
 /**
@@ -66,6 +149,8 @@ export interface DrillStore {
   saveStuck(record: StuckRecord): Promise<void>;
   /** yearMonth는 "YYYY-MM". (date, turn) 순으로 돌려준다 */
   listStuck(keyId: string, yearMonth: string): Promise<StuckRecord[]>;
+  /** 그 주체의 막힘 기록 전부. (date, turn) 순이다. 기록 화면의 "오늘의 질문 기록"이 쓴다 */
+  listAllStuck(keyId: string): Promise<StuckRecord[]>;
   findCursor(keyId: string): Promise<DrillCursor | null>;
   saveCursor(keyId: string, cursor: DrillCursor): Promise<void>;
 }

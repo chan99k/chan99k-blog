@@ -21,6 +21,9 @@ function inMemorySessionStore(initial: Session): SessionStore & { saved: Session
       store.set(session.sessionId, session);
       this.saved.push(session);
     },
+    async remove(sessionId) {
+      store.delete(sessionId);
+    },
   };
 }
 
@@ -226,10 +229,12 @@ describe("answerTurn - 면접 마무리", () => {
     for await (const chunk of stream) full += chunk;
     const result = await onComplete(full);
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ended: true,
       report: { summary: "요약", strengths: "강점", weaknesses: "약점", next: "다음" },
     });
+    // 방금 저장한 세션을 돌려준다. 기록으로 옮기는 쪽이 저장소를 다시 읽지 않는다
+    expect(result.session).toEqual(sessions.saved.at(-1));
 
     const saved = await sessions.find(SESSION_ID);
     expect(saved?.messages.at(-1)?.content).toBe("마무리 피드백");
@@ -254,7 +259,7 @@ describe("answerTurn - 면접 마무리", () => {
     for await (const chunk of stream) full += chunk;
     const result = await onComplete(full);
 
-    expect(result).toEqual({ ended: false, report: null });
+    expect(result).toMatchObject({ ended: false, report: null });
     const saved = await sessions.find(SESSION_ID);
     expect(saved?.messages.at(-1)?.content).toBe(full);
     expect(isEnded(saved as Session)).toBe(false);
@@ -276,7 +281,7 @@ describe("answerTurn - 면접 마무리", () => {
     for await (const chunk of stream) full += chunk;
     const result = await onComplete(full);
 
-    expect(result).toEqual({ ended: true, report: null });
+    expect(result).toMatchObject({ ended: true, report: null });
     const saved = await sessions.find(SESSION_ID);
     expect(saved?.turnCount).toBe(1);
     expect(isEnded(saved as Session)).toBe(true);
@@ -301,7 +306,7 @@ describe("answerTurn - 면접 마무리", () => {
     const result = await onComplete(full);
 
     expect(model.systems[0]).toBe("DRILL");
-    expect(result).toEqual({ ended: false, report: null });
+    expect(result).toMatchObject({ ended: false, report: null });
     const saved = await sessions.find(SESSION_ID);
     expect(saved?.messages.at(-1)?.content).toBe(full);
     expect(isEnded(saved as Session)).toBe(false);

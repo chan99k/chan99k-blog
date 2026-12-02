@@ -11,5 +11,6 @@ export function kvSessionStore(sessions: KVNamespace): SessionStore {
         expirationTtl: SESSION_TTL_SEC,
       });
     },
+    remove: (sessionId) => sessions.delete(`sess:${sessionId}`),
   };
 }

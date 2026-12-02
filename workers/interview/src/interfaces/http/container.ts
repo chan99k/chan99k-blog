@@ -10,6 +10,7 @@ import type {
   Notifier,
   PostEventLog,
   PostStore,
+  SessionRecordStore,
   SessionStore,
   UsageCounter,
 } from "../../application/ports";
@@ -22,6 +23,7 @@ import { kvBudgetLedger } from "../../infrastructure/kv/KvBudgetLedger";
 import { kvCorpusReader } from "../../infrastructure/kv/KvCorpusReader";
 import { kvDrillStore } from "../../infrastructure/kv/KvDrillStore";
 import { kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
+import { kvSessionRecordStore } from "../../infrastructure/kv/KvSessionRecordStore";
 import { kvSessionStore } from "../../infrastructure/kv/KvSessionStore";
 import { kvUsageCounter } from "../../infrastructure/kv/KvUsageCounter";
 import { slackNotifier } from "../../infrastructure/slack/SlackNotifier";
@@ -41,6 +43,8 @@ export interface Container {
   access: AccessVerifier;
   invites: InviteTokenReader;
   drills: DrillStore;
+  /** 끝난 면접의 세션 기록, 대화 원문, 종료 리포트 (ADR-045 결정 10) */
+  records: SessionRecordStore;
   selector: DrillSelector;
   notifier: Notifier;
   /**
@@ -70,6 +74,9 @@ export function containerFor(env: Env): Container {
     access: cloudflareAccessVerifier(env.ACCESS_TEAM_DOMAIN, env.ACCESS_AUD),
     invites: hmacInviteTokenReader(env.TOKEN_SIGNING_SECRET),
     drills: kvDrillStore(env.DRILLS),
+    // 오늘의 질문과 같은 네임스페이스다. 둘 다 소유자만 읽는 만료 없는 기록이고,
+    // 키 접두사(session:, transcript:, report:)가 drill:, stuck:, cursor: 와 겹치지 않는다
+    records: kvSessionRecordStore(env.DRILLS),
     selector: cyclicDrillSelector(),
     // 웹훅이 없어도 워커는 뜬다. 알림만 실패해 OpenDrill의 notified:false 경로(E2)로 간다
     notifier: env.SLACK_DRILL_WEBHOOK_URL

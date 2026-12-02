@@ -27,8 +27,17 @@ export function safeReturnPath(raw: string | undefined | null): string {
     return FALLBACK;
   }
   if (url.origin !== BASE) return FALLBACK;
-  // /admin 으로 돌려보내면 로그인 경로가 자기 자신을 다시 부른다
-  if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return FALLBACK;
+  // /admin 으로 돌려보내면 로그인 경로가 자기 자신을 다시 부른다. Hono 는 경로를 디코딩한
+  // 뒤 매칭하므로(`/%61dmin` 이 `/admin` 라우트에 닿는다) 디코딩한 경로로 비교한다.
+  // 한 번만 푼다. 라우터도 한 번만 풀어서 `/%2561dmin` 은 `/admin` 이 아니다.
+  // 풀 수 없는 값은 어디에 매칭될지 장담할 수 없으니 받지 않는다
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(url.pathname);
+  } catch {
+    return FALLBACK;
+  }
+  if (decoded === "/admin" || decoded.startsWith("/admin/")) return FALLBACK;
 
   const result = url.pathname + url.search + url.hash;
   return staysOnOrigin(result) ? result : FALLBACK;

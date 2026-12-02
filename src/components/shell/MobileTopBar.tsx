@@ -5,7 +5,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { PanelView } from "@/lib/routeInfo";
 import { requestChatBarFocus } from "@/components/chat/chatBarStore";
-import { CloseIcon, HomeIcon, InterviewIcon, MenuIcon, PostIcon, ProjectIcon, SearchIcon } from "./icons";
+import {
+  CloseIcon,
+  HistoryIcon,
+  HomeIcon,
+  InterviewIcon,
+  MenuIcon,
+  PostIcon,
+  ProjectIcon,
+  SearchIcon,
+} from "./icons";
 import { PanelContent } from "./MenuPanel";
 import MenuThemeRow from "./MenuThemeRow";
 import { useOwnerHint } from "./useOwnerHint";
@@ -52,7 +61,7 @@ function Sheet({
   );
 }
 
-/** 전역 메뉴. 항목은 레일과 맞춘다(C9K-412 결정 9). 모의 면접은 소유자에게만 보인다 */
+/** 전역 메뉴. 항목은 레일과 맞춘다(C9K-412 결정 9). 모의 면접과 면접 기록은 소유자에게만 보인다 */
 function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname() ?? "/";
   const owner = useOwnerHint();
@@ -62,7 +71,21 @@ function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
     { href: "/projects", label: "프로젝트", icon: <ProjectIcon />, active: under("/projects") },
     { href: "/blog", label: "글", icon: <PostIcon />, active: under("/blog") },
     ...(owner
-      ? [{ href: "/interview", label: "모의 면접", icon: <InterviewIcon />, active: under("/interview") }]
+      ? [
+          // 기록 화면(/interview/history)에서는 면접 기록만 현재 위치로 표시한다
+          {
+            href: "/interview",
+            label: "모의 면접",
+            icon: <InterviewIcon />,
+            active: under("/interview") && !under("/interview/history"),
+          },
+          {
+            href: "/interview/history",
+            label: "면접 기록",
+            icon: <HistoryIcon />,
+            active: under("/interview/history"),
+          },
+        ]
       : []),
   ];
   return (

@@ -2,6 +2,8 @@ import { defineConfig, defineCollection, s } from 'velite'
 import rehypeSlug from 'rehype-slug'
 import rehypeAutolinkHeadings from 'rehype-autolink-headings'
 import rehypePrettyCode from 'rehype-pretty-code'
+import { rehypeParagraphIds, takeParagraphIndex } from './src/lib/paragraphs'
+import { resolveFaqs, type FaqInput, type SourceDoc } from './src/lib/faqBuild'
 
 // ─────────────────────────────────────────────────────────────
 // 공통 상수
@@ -71,11 +73,13 @@ const posts = defineCollection({
       raw: s.raw(),
       code: s.mdx(),
     })
-    .transform((data) => ({
+    .transform((data, ctx: { meta?: { path?: string } }) => ({
       ...data,
       readingTime: calcReadingTime(data.raw),
       wordCount: data.raw.trim().split(/\s+/).length,
       permalink: `/blog/${data.slug}`,
+      // 문단 id 와 섹션 목록. 같은 값이 HTML 의 문단 id 에 들어간다(rehypeParagraphIds)
+      ...takeParagraphIndex(ctx.meta?.path),
     })),
 })
 
@@ -112,9 +116,52 @@ const projects = defineCollection({
       toc: s.toc(),
       code: s.mdx(),
     })
-    .transform((data) => ({
+    .transform((data, ctx: { meta?: { path?: string } }) => ({
       ...data,
       permalink: `/projects/${data.slug}`,
+      ...takeParagraphIndex(ctx.meta?.path),
+    })),
+})
+
+// ─────────────────────────────────────────────────────────────
+// 컬렉션: faq
+// ─────────────────────────────────────────────────────────────
+
+const FAQ_STATUS = ['published', 'draft'] as const
+
+/**
+ * 질문 하나에 파일 하나. 본문이 미리 쓴 답이다(C9K-401, C9K-428).
+ * 공개 경계는 `status: published` 하나다. 답이 가리키는 출처는 본문의 링크이고,
+ * prepare 훅이 문단 id 로 풀면서 발행 전 글을 가리키면 빌드를 멈춘다.
+ */
+const faq = defineCollection({
+  name: 'Faq',
+  pattern: 'faq/*.md',
+  schema: s
+    .object({
+      /** 질문 문구. 칩과 입력 비교에 그대로 쓰인다 */
+      question: s.string().min(1).max(200),
+      /** 전체 범위, 또는 한 프로젝트의 범위 */
+      scope: s.enum(['all', 'project']).default('all'),
+      /** scope 가 project 일 때 그 프로젝트의 slug (content/projects) */
+      project: s.string().optional(),
+      /** 칩으로 내보낼지. 끄면 칩이 되지 않고 모델의 근거로만 쓰인다(C9K-401 결정 1) */
+      chip: s.boolean().default(false),
+      /** 칩 줄의 순서. 작을수록 앞이다 */
+      order: s.number().default(100),
+      status: s.enum(FAQ_STATUS).default('draft'),
+      /** 답을 마지막으로 쓰거나 고친 날. 가리킨 글이 이보다 나중에 고쳐졌으면 빌드가 경고한다 */
+      updatedAt: s.isodate(),
+
+      slug: computedSlug,
+      raw: s.raw(),
+    })
+    .transform((data) => ({
+      ...data,
+      // prepare 훅이 채운다. 스키마 변환은 다른 컬렉션을 볼 수 없다
+      blocks: [] as unknown[],
+      sources: [] as unknown[],
+      answerText: '',
     })),
 })
 
@@ -131,12 +178,57 @@ export default defineConfig({
     name: '[name]-[hash:6].[ext]',
     clean: true,
   },
-  collections: { posts, projects },
+  collections: { posts, projects, faq },
+  /**
+   * FAQ 의 출처를 문단 id 로 푼다. 발행된 FAQ 가 없는 글이나 발행 전 글을 가리키면 여기서 던져
+   * 빌드가 멈춘다. 결과(blocks, sources, answerText)를 FAQ 레코드에 채워 .velite/faq.json 에 쓴다.
+   */
+  prepare: ({ posts, projects, faq }) => {
+    const docs: SourceDoc[] = [
+      ...posts.map((p) => ({
+        kind: 'post' as const,
+        slug: p.slug,
+        title: p.title,
+        permalink: p.permalink,
+        published: p.status === 'published',
+        updatedAt: p.updatedAt ?? p.publishedAt,
+        sections: p.sections,
+        paragraphs: p.paragraphs,
+      })),
+      ...projects.map((p) => ({
+        kind: 'project' as const,
+        slug: p.slug,
+        title: p.title,
+        permalink: p.permalink,
+        published: !p.draft,
+        sections: p.sections,
+        paragraphs: p.paragraphs,
+      })),
+    ]
+    const inputs: FaqInput[] = faq.map((f) => ({
+      slug: f.slug,
+      question: f.question,
+      scope: f.scope,
+      project: f.project,
+      status: f.status,
+      updatedAt: f.updatedAt,
+      raw: f.raw,
+    }))
+    const { resolved, warnings } = resolveFaqs(inputs, docs)
+    for (const warning of warnings) console.warn(`[faq] ${warning}`)
+    resolved.forEach((r, i) => {
+      faq[i].blocks = r.blocks
+      faq[i].sources = r.sources
+      faq[i].answerText = r.answerText
+    })
+  },
   mdx: {
     // 확장자로 고른다: .mdx 는 MDX, .md 는 순수 마크다운(<, { 가 JSX 로 해석되지 않는다)
     format: 'detect',
     rehypePlugins: [
       rehypeSlug,
+      // 제목 id 가 정해진 뒤에, 제목을 링크로 감싸기 전에 문단에 번호를 붙인다
+      rehypeParagraphIds,
       [rehypeAutolinkHeadings, { behavior: 'wrap' }],
       [
         rehypePrettyCode,

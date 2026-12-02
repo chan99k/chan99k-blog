@@ -14,3 +14,16 @@ export function hasOwnerHint(cookieHeader: string): boolean {
     .map((part) => part.trim())
     .some((part) => part === `${OWNER_HINT_COOKIE}=1`);
 }
+
+/**
+ * 이 브라우저의 쿠키에서 소유자 표시를 읽는다. 저장소가 막힌 임베드 환경에서는
+ * `document.cookie` 에 손대는 것만으로 SecurityError 가 나므로, 그때는 방문자로 본다.
+ * 여기서 던지면 셸 전체가 렌더에 실패한다.
+ */
+export function readOwnerHint(): boolean {
+  try {
+    return hasOwnerHint(document.cookie);
+  } catch {
+    return false;
+  }
+}

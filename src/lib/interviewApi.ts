@@ -201,6 +201,7 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   CORPUS_READ_ERROR: "면접 자료를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
   DRILL_NOT_FOUND: "오늘의 질문을 찾지 못했습니다. 알림 링크로 다시 들어와 주세요.",
   DRILL_NOT_OPEN: "오늘의 질문은 이미 끝났습니다. 내일 다시 만나요.",
+  RECORD_NOT_FOUND: "면접 기록을 찾지 못했습니다.",
   INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
 
