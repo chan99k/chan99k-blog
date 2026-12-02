@@ -55,4 +55,5 @@ paths:
   가리킨 글이 `updatedAt` 보다 나중에 고쳐졌으면 경고한다
 - 문단 id 는 `p-<섹션 id>-<순번>` 이다(`src/lib/paragraphs.ts`). 글을 고치면 id 가 밀릴 수 있으므로
   FAQ 를 쓴 뒤 글을 고쳤다면 링크가 아직 같은 문단을 가리키는지 본다
+- **FAQ 파일명은 식별자다.** 바꾸면 방문자의 저장된 대화(sessionStorage)와 KV 키가 함께 끊긴다
 - 칩으로 내보내려면 `chip: true`. 출처가 아직 없는 질문(대처 방식 두 질문)은 `chip: false` 로 둔다
