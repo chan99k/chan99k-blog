@@ -179,6 +179,70 @@ terms:
       포트 이름 DrillSelector는 설계 문서와 같다.
     code: workers/interview/src/domain/drill/DrillCursor.ts
 
+  # ── 채팅과 소유자 면접 (ADR-045, 구현 미착수) ─────────────────
+  # 아래 용어는 지도 C9K-396 에서 정한 이름이다. code 는 구현 때 채운다.
+
+  Chat:
+    ko: 채팅
+    definition: 방문자가 채팅바로 묻고 대리인이 공개 자료를 근거로 답하는 기능
+    note: >
+      소유자 면접(Interview)과 구분한다. 익명 방문자는 프리셋의 미리 쓴 답만 받고,
+      자유 질문은 초대 링크 소지자만 모델로 답을 받는다 (ADR-036, ADR-045).
+
+  Agent:
+    ko: 대리인
+    definition: 자료를 대신 읽어 주는 3인칭 안내자. 홍보와 평가를 하지 않는다
+    note: >
+      면접관 페르소나(SOUL.md)와 다른 문서를 쓴다 (C9K-404).
+
+  Faq:
+    ko: FAQ
+    definition: content/faq/ 의 질문 하나에 파일 하나. 소유자가 직접 쓴 답
+
+  Preset:
+    ko: 프리셋
+    definition: FAQ 가운데 칩 노출을 켠 질문. 미리 쓴 답이 나오고 턴을 쓰지 않는다
+
+  ApprovedExpression:
+    ko: 승인된 표현
+    definition: 면접 답변에서 뽑은 후보 문단 가운데 소유자가 승인해 content/expressions/ 에 커밋한 것
+    note: >
+      후보와 답변 원문은 KV 에 머문다. 승인된 문단만 공개 채팅의 근거가 된다 (C9K-400).
+
+  QuestionList:
+    ko: 질문 목록
+    definition: 오늘의 질문 알림과 질문 선택 페이지가 함께 쓰는 면접 질문의 목록
+
+  Citation:
+    ko: 인용
+    definition: 답의 문장 끝에 붙는 번호 칩. 문단 id 를 가리키고 서버가 검증한다
+
+  SourcePanel:
+    ko: 출처 패널
+    definition: 인용 칩을 누르면 오른쪽에 열려 원문 섹션과 강조 문단을 보여 주는 패널
+
+  AvoidList:
+    ko: 피할 표현 사전
+    definition: 대리인이 쓰지 않을 표현을 켜고 끌 수 있게 모은 파일. 소유자의 표현 지적으로 자란다
+
+  UnansweredQuestion:
+    ko: 답하지 못한 질문
+    definition: 공개 자료에 근거가 없어 답하지 못한 질문의 문장
+    note: >
+      누가 물었는지 떼고 문장과 일 단위 날짜만 최대 90일 보관한다.
+      방문자가 쓴 글자가 서버에 남는 유일한 경로다 (ADR-045 결정 4).
+
+  SessionRecord:
+    ko: 세션 기록
+    definition: 면접 세션 하나의 질문, 시작한 날짜, 턴 수, 리포트와 후보의 키를 묶는 기록
+
+  Scene:
+    ko: 장면
+    definition: 랜딩에서 프로젝트 하나를 보여 주는 단위
+    note: >
+      이름, 색 두 개, 그림 부품, 설명 글, 자랑거리 목록을 받는다.
+      그림 부품은 스크롤 진행도(0 에서 1) 하나만 입력으로 받는다 (C9K-419).
+
 # ── Phase 2 예약 용어 (착수 시 구체화) ─────────────────────
 #   Interview(AI 모의면접), InterviewKey(체험 키, ADR-023),
 #   Persona(면접관 페르소나, ADR-015), CostTier(2-tier 모델, ADR-024)
