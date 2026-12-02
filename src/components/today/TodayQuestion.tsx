@@ -2,32 +2,34 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { useSearchParams } from "next/navigation";
-import { drillDate } from "@interview-domain/drill/Drill";
 import Chat from "@/components/interview/Chat";
 import Composer from "@/components/interview/Composer";
+import { loginHref } from "@/lib/interviewTarget";
 import { useTodayQuestion } from "./useTodayQuestion";
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const OVER_TEXT = {
   closed: "오늘의 질문은 여기까지입니다. 내일 다시 만나요.",
   gone: "이 날의 질문은 지나갔습니다. 내일 다시 만나요.",
 };
 
+interface Props {
+  /** YYYY-MM-DD, 서울 기준. /interview?q= 에서 온다(interviewTarget.ts) */
+  date: string;
+  /** 아직 안 열린 날을 직접 열 수 있는지 가른다 */
+  isToday: boolean;
+}
+
 /**
- * 오늘의 질문 화면. 날짜는 알림 링크의 ?d=로 받고, 없으면 서울 기준 오늘이다.
- * 날짜 계산은 워커 도메인의 drillDate를 그대로 쓴다. cron과 화면이 다른 날을 보면 안 된다.
+ * 오늘의 질문 화면. 면접 화면(/interview)이 주소의 ?q= 가 날짜일 때 그린다.
+ * 날짜 계산은 워커 도메인의 drillDate 를 쓰는 interviewTarget 이 맡는다. cron 과 화면이
+ * 다른 날을 보면 안 된다.
  */
-export default function TodayQuestion() {
-  const param = useSearchParams().get("d");
-  const today = drillDate(new Date());
-  const date = param && DATE.test(param) ? param : today;
+export default function TodayQuestion({ date, isToday }: Props) {
 
   const [answer, setAnswer] = useState("");
   const { phase, drill, messages, streaming, notice, error, send, openToday } = useTodayQuestion(
     date,
-    date === today,
+    isToday,
   );
 
   const submit = useCallback(() => {
@@ -66,8 +68,9 @@ export default function TodayQuestion() {
 
         {phase === "login" ? (
           <p className="text-body leading-relaxed text-[var(--text-secondary)]">
-            owner 로그인이 필요합니다.{" "}
-            <a href="/admin" className="underline underline-offset-4">
+            소유자 로그인이 필요합니다.{" "}
+            {/* 로그인 뒤 이 날짜의 질문으로 돌아온다. Link 가 아니라 a 다. /admin 은 워커 경로다 */}
+            <a href={loginHref(`/interview?q=${date}`)} className="underline underline-offset-4">
               로그인하러 가기
             </a>
           </p>
@@ -81,8 +84,8 @@ export default function TodayQuestion() {
           <p className="text-body leading-relaxed text-[var(--text-secondary)]">
             오늘의 질문은 배포된 사이트에서 매일 한 문제씩 열립니다. 로컬 연습 서버에는
             질문 저장소가 없어 여기서는 볼 수 없습니다.{" "}
-            <Link href="/" className="underline underline-offset-4">
-              AI 면접으로 가기
+            <Link href="/interview" className="underline underline-offset-4">
+              면접 연습으로 가기
             </Link>
           </p>
         ) : null}

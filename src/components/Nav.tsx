@@ -39,8 +39,8 @@ export default function Nav() {
 
   const isActive = (href: string) => {
     if (href === "/blog") {
-      // 루트는 더 이상 글 목록이 아니라 면접 진입 화면이다 —
-      // "/"를 blog의 활성 상태로 치면 면접 화면에서 blog가 켜져 보인다.
+      // 루트는 글 목록이 아니다 —
+      // "/"를 blog의 활성 상태로 치면 첫 화면에서 blog가 켜져 보인다.
       return pathname === "/blog" || pathname.startsWith("/blog/");
     }
     return pathname.startsWith(href);

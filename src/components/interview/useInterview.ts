@@ -58,9 +58,23 @@ export interface UseInterview {
   report: ClosingReport | null;
 }
 
-export function useInterview(): UseInterview {
+export interface UseInterviewOptions {
+  /**
+   * 주소가 정한 질문의 문장(/interview?q=<질문 id>). 있으면, 이 탭에 저장된 대화가 다른
+   * 질문에서 시작한 것일 때 이어 가지 않고 이 질문의 진입 화면을 보여 준다. 저장분은
+   * 지우지 않는다. 새 면접을 시작하면 그때 덮인다.
+   */
+  seedText?: string;
+}
+
+export function useInterview(options: UseInterviewOptions = {}): UseInterview {
+  const { seedText } = options;
   const raw = useSyncExternalStore(subscribeNothing, getSavedSnapshot, getServerSavedSnapshot);
-  const restored = useMemo(() => parseSavedInterview(raw), [raw]);
+  const restored = useMemo(() => {
+    const saved = parseSavedInterview(raw);
+    if (saved && seedText !== undefined && saved.messages[0]?.content !== seedText) return null;
+    return saved;
+  }, [raw, seedText]);
   // 새로고침 뒤에도 마지막으로 받은 횟수를 보여 준다. 대화 저장분과 같은 방식으로 읽는다.
   const savedTurns = useSyncExternalStore(subscribeNothing, getTurnsSnapshot, getServerSavedSnapshot);
   // 이 마운트에서 start/send 가 한 번이라도 돌았는가. 돌기 전에는 저장분이 화면의 주인이다.

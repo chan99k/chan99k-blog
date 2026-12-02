@@ -47,7 +47,7 @@ export default function LeftRail() {
   const isHome = pathname === "/";
   const isBlog = pathname === "/blog" || pathname.startsWith("/blog/");
   const isProjects = pathname === "/projects" || pathname.startsWith("/projects/");
-  const isToday = pathname === "/today";
+  const isInterview = pathname === "/interview";
   const isWrite = pathname === "/write";
   const isAbout = pathname === "/about-me";
 
@@ -91,7 +91,7 @@ export default function LeftRail() {
           </span>
         </Link>
 
-        <RailLink href="/" label="홈 — 면접 연습" active={isHome}>
+        <RailLink href="/" label="홈" active={isHome}>
           <HomeIcon />
         </RailLink>
         <RailLink href="/blog" label="글" active={isBlog}>
@@ -113,7 +113,8 @@ export default function LeftRail() {
             검색 ⌘K
           </span>
         </button>
-        <RailLink href="/today" label="오늘의 질문" active={isToday}>
+        {/* owner 전용 화면이다. 방문자가 누르면 로그인 안내를 본다(Access 를 걸면 로그인 화면) */}
+        <RailLink href="/interview" label="면접 연습" active={isInterview}>
           <TodayIcon />
         </RailLink>
       </div>

@@ -54,9 +54,9 @@ export default function BottomBar({ info }: { info: RouteInfo }) {
   const locationLabel = (() => {
     switch (info.kind) {
       case "home":
+        return "chan99k's";
+      case "interview":
         return "면접 연습";
-      case "today":
-        return "오늘의 질문";
       case "blogList":
         return "blog";
       case "blogCategory":

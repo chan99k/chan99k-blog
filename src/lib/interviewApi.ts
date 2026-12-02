@@ -62,9 +62,27 @@ export async function verifyInvite(
   };
 }
 
+/**
+ * 면접 API 는 owner 전용이다(ADR-045 결정 1). 초대 링크로 받은 쿠키로는 403 이 온다.
+ * 경로를 한곳에 둔다. 예전 경로(/api/interview/*)는 워커에서 사라졌다.
+ */
+const INTERVIEW_API = "/api/admin/interview";
+
+/**
+ * 지금 쿠키로 면접을 할 수 있는가. 화면이 열릴 때 한 번 묻는다. 답을 다 쓴 뒤에야 401 을
+ * 보면 로그인하러 가는 사이 쓴 글을 잃는다. 401(쿠키 없음, 만료)과 403(owner 아님)은
+ * false, 그 밖의 실패는 던진다. 서버가 잠깐 안 될 때 로그인 화면을 띄우면 틀린 안내다.
+ */
+export async function checkOwnerAccess(): Promise<boolean> {
+  const res = await fetch(`${INTERVIEW_API}/access`, { credentials: "include" });
+  if (res.ok) return true;
+  if (res.status === 401 || res.status === 403) return false;
+  return throwFromResponse(res);
+}
+
 /** 질문 텍스트가 아니라 id만 보낸다 — 서버가 자기 도메인에서 다시 확정한다. */
 export async function createSession(questionId?: string): Promise<StartedSession> {
-  const res = await fetch("/api/interview/sessions", {
+  const res = await fetch(`${INTERVIEW_API}/sessions`, {
     method: "POST",
     credentials: "include",
     headers: { "content-type": "application/json" },
@@ -101,7 +119,7 @@ export interface SendOptions {
 
 /**
  * 모델을 부르는 POST 한 번을 상류 실패에 한해 다시 보낸다. 면접과 오늘의 질문이 같이 쓴다.
- * 오늘의 질문은 owner 전용이라 계량되지 않아, 재시도가 턴을 태우지 않는다.
+ * 둘 다 owner 전용이라 계량되지 않아, 재시도가 턴을 태우지 않는다.
  */
 export async function withUpstreamRetry(
   url: string,
@@ -133,7 +151,7 @@ export async function sendMessage(
   content: string,
   options: SendOptions = {},
 ): Promise<Response> {
-  return withUpstreamRetry(`/api/interview/sessions/${sessionId}/messages`, content, options);
+  return withUpstreamRetry(`${INTERVIEW_API}/sessions/${sessionId}/messages`, content, options);
 }
 
 /**
@@ -154,9 +172,11 @@ export function parseTurnsRemaining(raw: string | null): number | null {
  * 시절에 `RATE_LIMIT`(클라)과 `RATE_LIMITED`(서버)가 어긋나 분기 하나가
  * 죽어 있었고, 그건 타입으로 드러나지 않았다.
  */
-/** 인증이 없어 모델 호출까지 가지 못한 경우 — 유일하게 에러가 아닌 안내로 다룰 경로다. */
-const UNAUTHORIZED =
-  "AI 면접 연습은 초대 링크로 열어야 이용할 수 있습니다. 이력서에 적힌 링크로 다시 들어와 주세요.";
+/**
+ * 인증이 없어 모델 호출까지 가지 못한 경우 — 유일하게 에러가 아닌 안내로 다룰 경로다.
+ * 이 문구가 나오는 API(면접, 오늘의 질문)는 모두 owner 전용이다.
+ */
+const UNAUTHORIZED = "소유자 로그인이 필요합니다. 로그인한 뒤 다시 보내 주세요.";
 
 const MESSAGES: Record<InterviewErrorCode, string> = {
   VALIDATION_ERROR: "입력을 확인해 주세요.",

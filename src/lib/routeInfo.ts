@@ -8,7 +8,7 @@
 
 export type RouteInfo =
   | { kind: "home" }
-  | { kind: "today" }
+  | { kind: "interview" }
   | { kind: "blogList" }
   | { kind: "blogCategory"; category: string }
   | { kind: "blogTag"; tag: string }
@@ -19,7 +19,7 @@ export type RouteInfo =
 
 export function getRouteInfo(pathname: string): RouteInfo {
   if (pathname === "/") return { kind: "home" };
-  if (pathname === "/today") return { kind: "today" };
+  if (pathname === "/interview" || pathname === "/interview/") return { kind: "interview" };
 
   if (pathname === "/blog" || pathname === "/blog/") return { kind: "blogList" };
 
@@ -40,7 +40,7 @@ export function getRouteInfo(pathname: string): RouteInfo {
   return { kind: "other" };
 }
 
-/** 좌측 컨텍스트 사이드바를 보여줄 경로인가 (/ , /today 는 숨긴다) */
+/** 좌측 컨텍스트 사이드바를 보여줄 경로인가 (/ , /interview 는 숨긴다) */
 export function showsLeftSidebar(info: RouteInfo): boolean {
   return (
     info.kind === "blogList" ||

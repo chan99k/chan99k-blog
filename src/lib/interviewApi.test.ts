@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { INTERVIEW_ERROR_CODES } from "@interview-domain/ErrorCode";
 import {
   ApiError,
+  checkOwnerAccess,
+  createSession,
   isUnauthorized,
   messageFor,
   parseTurnsRemaining,
@@ -103,6 +105,56 @@ describe("verifyInvite 남은 횟수", () => {
       vi.stubGlobal("fetch", vi.fn(async () => verified(body)));
       expect((await verifyInvite("t")).turnsRemaining, JSON.stringify(body)).toBeNull();
     }
+  });
+});
+
+describe("면접 API 경로 (owner 전용, ADR-045 결정 1)", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("세션 생성과 답변은 /api/admin/interview 아래로 간다", async () => {
+    const fetch = vi.fn(async (url: string) =>
+      url.endsWith("/messages") ? new Response("data: {}\n\n") : json(201, { sessionId: "s1", messages: [] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await createSession("java-gc-pause");
+    await sendMessage("s1", "답");
+
+    expect(fetch.mock.calls.map((c) => c[0])).toEqual([
+      "/api/admin/interview/sessions",
+      "/api/admin/interview/sessions/s1/messages",
+    ]);
+  });
+
+  it("접근 확인: 200 이면 true", async () => {
+    const fetch = vi.fn(async () => json(200, { owner: true }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await checkOwnerAccess()).toBe(true);
+    expect(fetch).toHaveBeenCalledWith("/api/admin/interview/access", { credentials: "include" });
+  });
+
+  it.each([
+    [401, "INVALID_KEY"],
+    [403, "ACCESS_FORBIDDEN"],
+  ])("접근 확인: %i 이면 false (쿠키가 없거나 초대 링크의 쿠키다)", async (status, error) => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(status, { error })));
+    expect(await checkOwnerAccess()).toBe(false);
+  });
+
+  it("접근 확인: 서버 오류는 false 가 아니라 던진다. 로그인 안내를 띄우면 틀린 안내다", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(500, { error: "INTERNAL_ERROR" })));
+    await expect(checkOwnerAccess()).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("인증이 없을 때의 문구는 초대 링크가 아니라 소유자 로그인을 말한다", () => {
+    const text = messageFor(new ApiError("INVALID_KEY", 401, ""));
+    expect(text).toContain("소유자");
+    expect(text).not.toContain("초대");
   });
 });
 

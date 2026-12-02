@@ -78,7 +78,7 @@ export default function RootLayout({
         />
       </head>
       <body>
-        {/* AppShell이 레일·사이드바·탭·바텀바를 조립한다. 면접 진입 화면(/)이
+        {/* AppShell이 레일·사이드바·탭·바텀바를 조립한다. 면접 진입 화면(/interview)이
             flex-1로 풀 높이를 차지해야 하는 계약은 AppShell 내부 main에서 잇는다. */}
         <AppShell>{children}</AppShell>
       </body>
