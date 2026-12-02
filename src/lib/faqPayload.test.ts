@@ -43,6 +43,10 @@ describe("buildFaqPayload (공개 경계는 status: published 하나)", () => {
     expect(Object.keys(entry).sort()).toEqual(["blocks", "id", "order", "project", "question", "scope", "sources"]);
   });
 
+  it("판 번호를 싣는다", () => {
+    expect(buildFaqPayload([], posts, false).v).toBe(1);
+  });
+
   it("발행된 글만 프로젝트 대응에 실린다(draft 글의 slug 가 새지 않는다)", () => {
     const payload = buildFaqPayload([], posts, false);
     expect(payload.postProjects).toEqual({ pub: "giftify" });

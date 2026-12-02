@@ -126,11 +126,16 @@ export default function ChatBar() {
   // 이어 볼 대화가 있으면 포커스 전에도 미리 쓴 답이 필요하다(새로 고친 뒤 "대화 이어 보기")
   const faq = useFaq(engaged || conversation.messages.length > 0);
   const faqMap = useMemo(() => new Map((faq?.faqs ?? []).map((entry) => [entry.id, entry])), [faq]);
-  const asked = useMemo(() => new Set(conversation.messages.map((m) => m.faqId)), [conversation.messages]);
+  // 화면은 지금 `/faq.json` 에 있는 FAQ 의 턴만 그리고 센다. 사라진 FAQ 만 남은 대화는 없는 것과 같다
+  const shownMessages = useMemo(
+    () => conversation.messages.filter((m) => faqMap.has(m.faqId)),
+    [conversation.messages, faqMap],
+  );
+  const asked = useMemo(() => new Set(shownMessages.map((m) => m.faqId)), [shownMessages]);
 
   // 칩의 범위: 대화창이 펴져 있으면 직전 답의 범위, 아니면 지금 보는 화면(C9K-401 결정 3, 12)
   const lastEntry = conversation.expanded
-    ? faqMap.get(conversation.messages[conversation.messages.length - 1]?.faqId ?? "")
+    ? faqMap.get(shownMessages[shownMessages.length - 1]?.faqId ?? "")
     : undefined;
   const scope: PresetScope = lastEntry
     ? lastEntry.scope === "project" && lastEntry.project
@@ -148,7 +153,7 @@ export default function ChatBar() {
   const open = focused && suggestions.length > 0;
   const activeSuggestion = open ? suggestions[active] : undefined;
   const noticeText = notice && notice.query === query ? notice.message : "";
-  const dialogVisible = conversation.expanded && !hidden;
+  const dialogVisible = conversation.expanded && !hidden && shownMessages.length > 0;
   const showChips = focused && query.trim().length === 0 && chips.length > 0;
   const openMessage = conversation.source
     ? conversation.messages.find((m) => m.key === conversation.source?.messageKey)
@@ -223,10 +228,17 @@ export default function ChatBar() {
       (el) => !el.classList.contains("chatbar-wrap"),
     );
     blocked.forEach((el) => el.setAttribute("inert", ""));
-    document.documentElement.setAttribute("data-chat-open", "");
+    const root = document.documentElement;
+    // overflow:hidden 으로 스크롤바가 사라지면 그 너비만큼 본문이 밀린다. 지금 실제로 차지하는 너비만
+    // padding-right 로 메운다(스크롤이 없는 짧은 화면은 0 이라 아무것도 하지 않는다)
+    const scrollbar = window.innerWidth - root.clientWidth;
+    const previousPadding = root.style.paddingRight;
+    if (scrollbar > 0) root.style.paddingRight = `${scrollbar}px`;
+    root.setAttribute("data-chat-open", "");
     return () => {
       blocked.forEach((el) => el.removeAttribute("inert"));
-      document.documentElement.removeAttribute("data-chat-open");
+      root.removeAttribute("data-chat-open");
+      root.style.paddingRight = previousPadding;
     };
   }, [dialogVisible]);
 
@@ -277,15 +289,23 @@ export default function ChatBar() {
     <div className="chatbar-wrap">
       <ParagraphFocus />
       <ConversationDialog
-        messages={conversation.messages}
+        messages={shownMessages}
         faqs={faqMap}
         visible={dialogVisible}
         onCollapse={() => setExpanded(false)}
       />
       <SourcePanel entry={openMessage ? faqMap.get(openMessage.faqId) : undefined} open={conversation.source} />
 
-      {!hidden && !conversation.expanded && conversation.messages.length > 0 && (
-        <button type="button" className="chat-resume" onClick={() => setExpanded(true)}>
+      {!hidden && !dialogVisible && shownMessages.length > 0 && (
+        <button
+          type="button"
+          className="chat-resume"
+          onClick={() => {
+            setExpanded(true);
+            // 펴면 포커스는 입력 칸이다(C9K-407 결정 9). 누른 버튼은 사라지므로 두면 포커스가 body 로 떨어진다
+            inputRef.current?.focus();
+          }}
+        >
           대화 이어 보기
         </button>
       )}

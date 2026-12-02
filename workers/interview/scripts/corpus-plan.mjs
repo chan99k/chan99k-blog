@@ -13,8 +13,10 @@ const FAQ_PREFIX = "faq:";
  * @param {Array<{slug: string, status: string, question: string, answerText?: string}>} [faqs] .velite/faq.json 의 내용
  * @returns {{put: Array<{key: string, body: string}>, del: string[]}}
  *
- * FAQ 는 질문과 답(번호 칩 없는 글자)을 한 본문으로 올린다. 키 접두사 `faq:` 는 이 조각의 임시 선택이고,
- * 자료를 `public:` 접두사로 가르는 일은 모델이 자료를 읽기 시작하는 조각에서 한다(C9K-399 결정 7).
+ * FAQ 는 질문과 답(번호 칩 없는 글자)을 한 본문으로 계획한다. 아직 upload-corpus.mjs 가 FAQ 를 넘기지 않아
+ * 실제로 올라가지는 않는다. 키 접두사 `faq:` 는 임시이고, 자료를 `public:` 접두사로 가르며 업로드를 켜는 일은
+ * 모델이 자료를 읽기 시작하는 조각에서 한다(C9K-399 결정 7). 그때까지 이 함수는 "draft FAQ 는 목록에 없다"를
+ * 테스트로 지키는 자리다.
  */
 export function planCorpus(posts, existingKeys, faqs = []) {
   const publishedPosts = posts.filter((p) => p.status === "published");

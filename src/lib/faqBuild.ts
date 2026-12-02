@@ -118,11 +118,14 @@ function resolveOne(
       return null;
     }
 
-    const paragraph =
-      doc.paragraphs.find((p) => p.id === target.anchor) ??
-      (doc.sections.some((s) => s.id === target.anchor)
-        ? doc.paragraphs.find((p) => p.section === target.anchor)
-        : undefined);
+    const byId = doc.paragraphs.find((p) => p.id === target.anchor);
+    const isSection = doc.sections.some((s) => s.id === target.anchor);
+    const paragraph = byId ?? (isSection ? doc.paragraphs.find((p) => p.section === target.anchor) : undefined);
+    if (!paragraph && isSection) {
+      // 바로 아래에 소제목만 있는 섹션처럼 문단이 하나도 없는 섹션이다. 앵커가 틀린 것이 아니다
+      fail(`${where} 의 섹션 '${target.anchor}' 는 문단이 없는 섹션입니다. 그 아래 소제목의 문단이나 문단 id 를 가리키세요.`);
+      return null;
+    }
     if (!paragraph) {
       const available = doc.paragraphs.slice(0, 8).map((p) => p.id).join(", ");
       fail(`${where} 의 앵커 '${target.anchor}' 에 해당하는 문단이나 섹션이 없습니다. 있는 문단: ${available || "(없음)"}`);

@@ -49,6 +49,16 @@ describe("buildLlmsTxt (C9K-406 결정 11)", () => {
     expect(empty).not.toContain("## FAQ");
   });
 
+  it("제목의 대괄호는 이스케이프해서 링크 문법을 깨지 않는다", () => {
+    const out2 = buildLlmsTxt({
+      ...input,
+      posts: [{ title: "[번역] 글 [2부]", summary: "요약", permalink: "/blog/x", status: "published" }],
+      projects: [{ title: "A[1]", summary: "요약", permalink: "/projects/y", draft: false }],
+    });
+    expect(out2).toContain("- [\\[번역\\] 글 \\[2부\\]](https://example.test/blog/x): 요약");
+    expect(out2).toContain("- [A\\[1\\]](https://example.test/projects/y): 요약");
+  });
+
   it("한 줄 설명의 줄바꿈은 공백으로 접는다", () => {
     const folded = buildLlmsTxt({ ...input, posts: [{ title: "t", summary: "가\n나", permalink: "/blog/x", status: "published" }] });
     expect(folded).toContain("): 가 나");

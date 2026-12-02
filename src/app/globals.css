@@ -1177,9 +1177,10 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   display: none;
 }
 
+/* 스크롤바가 사라지며 본문이 밀리는 것은 ChatBar 가 그 너비만큼 padding-right 를 대신 준다.
+   스크롤이 없는 짧은 화면에서 scrollbar-gutter 를 쓰면 없던 여백이 생겨 본문이 밀린다 */
 html[data-chat-open] {
   overflow: hidden;
-  scrollbar-gutter: stable;
 }
 
 .chat-dialog {
@@ -1514,6 +1515,12 @@ html[data-chat-open] {
   box-shadow: -8px 0 0 var(--accent-soft), 8px 0 0 var(--accent-soft);
   border-radius: var(--radius-sm);
   transition: background 600ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prose .para-flash {
+    transition: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

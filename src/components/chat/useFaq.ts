@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { FaqPayload } from "@/lib/faq";
+import { parseFaqPayload, type FaqPayload } from "@/lib/faq";
 
 // 모듈 스코프 캐시. 채팅바는 모든 화면에 떠 있으므로 화면을 옮길 때마다 다시 받지 않는다
 let cache: FaqPayload | null = null;
@@ -15,9 +15,12 @@ function load(): Promise<FaqPayload> {
         if (!res.ok) throw new Error(`faq fetch failed: ${res.status}`);
         return res.json();
       })
-      .then((data: FaqPayload) => {
-        cache = data;
-        return data;
+      .then((data: unknown) => {
+        // 판이나 모양이 맞지 않으면 칩 없음으로 둔다(가로챈 응답, 배포 사이의 모양 변경)
+        const parsed = parseFaqPayload(data);
+        if (!parsed) throw new Error("faq payload has an unknown shape");
+        cache = parsed;
+        return parsed;
       })
       .catch((error) => {
         inflight = null;

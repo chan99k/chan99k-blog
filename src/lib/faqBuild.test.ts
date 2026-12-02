@@ -131,6 +131,13 @@ describe("resolveFaqs: 발행된 FAQ 의 출처 검사는 빌드를 멈춘다", 
     expect(run("[x](/blog/idempotency#p-결정-9)")).toThrow(/p-결정-1/);
   });
 
+  it("문단이 없는 섹션을 가리키면 그렇게 알린다(없는 앵커와 다른 문구)", () => {
+    const docs = [doc({ slug: "empty", sections: [{ id: "상위", title: "상위" }, { id: "하위", title: "하위" }], paragraphs: [{ id: "p-하위-1", section: "하위", text: "글" }] })];
+    const attempt = () => resolveFaqs([faq({ raw: "[x](/blog/empty#상위)" })], docs);
+    expect(attempt).toThrow(/문단이 없는 섹션/);
+    expect(attempt).not.toThrow(/해당하는 문단이나 섹션이 없습니다/);
+  });
+
   it("실패 메시지에 FAQ 파일을 적는다", () => {
     expect(run("[x](/blog/nope#p-1)", { slug: "my-faq" })).toThrow(/my-faq/);
   });

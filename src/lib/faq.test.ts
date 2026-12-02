@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choosePresets, matchPresets, overlapScore, scopeForPath, type FaqEntry } from "./faq";
+import { choosePresets, FAQ_PAYLOAD_VERSION, matchPresets, overlapScore, parseFaqPayload, scopeForPath, type FaqEntry } from "./faq";
 
 function entry(id: string, question: string, extra: Partial<FaqEntry> = {}): FaqEntry {
   return { id, question, scope: "all", project: null, order: 100, blocks: [], sources: [], ...extra };
@@ -73,5 +73,48 @@ describe("overlapScore", () => {
   it("같은 글자는 1, 전혀 다르면 0 이다", () => {
     expect(overlapScore("기술 선택", "기술 선택")).toBe(1);
     expect(overlapScore("abc", "xyz")).toBe(0);
+  });
+});
+
+describe("parseFaqPayload (받은 JSON 의 판과 모양을 믿지 않는다)", () => {
+  const good = entry("a", "질문 하나입니다", {
+    blocks: [[{ t: "text", v: "답" }, { t: "cite", n: 1 }]],
+    sources: [
+      { n: 1, kind: "post", title: "t", url: "/blog/x#p-1", pid: "p-1", sectionId: "", sectionTitle: "", paragraphs: [{ id: "p-1", text: "글" }] },
+    ],
+  });
+  const payload = (extra: Record<string, unknown> = {}) => ({ v: FAQ_PAYLOAD_VERSION, faqs: [good], postProjects: { x: "giftify" }, ...extra });
+
+  it("맞는 모양은 그대로 돌려준다", () => {
+    expect(parseFaqPayload(payload())).toEqual({ v: FAQ_PAYLOAD_VERSION, faqs: [good], postProjects: { x: "giftify" } });
+  });
+
+  it("판이 다르거나 없으면 null 이다", () => {
+    expect(parseFaqPayload(payload({ v: 2 }))).toBeNull();
+    expect(parseFaqPayload({ faqs: [good], postProjects: {} })).toBeNull();
+  });
+
+  it("객체가 아니거나 faqs 가 배열이 아니면 null 이다", () => {
+    for (const bad of [null, "x", 3, [], { v: FAQ_PAYLOAD_VERSION, faqs: "x", postProjects: {} }]) {
+      expect(parseFaqPayload(bad)).toBeNull();
+    }
+  });
+
+  it("모양이 틀린 항목은 건너뛰고 나머지는 쓴다", () => {
+    const broken = [
+      { id: "no-blocks", question: "q", scope: "all", project: null, order: 1, sources: [] },
+      { id: "bad-inline", question: "q", scope: "all", project: null, order: 1, blocks: [[{ t: "x" }]], sources: [] },
+      { id: "bad-scope", question: "q", scope: "zzz", project: null, order: 1, blocks: [], sources: [] },
+      { id: "bad-source", question: "q", scope: "all", project: null, order: 1, blocks: [], sources: [{ n: "1" }] },
+      null,
+      "x",
+    ];
+    const parsed = parseFaqPayload(payload({ faqs: [...broken, good] }));
+    expect(parsed?.faqs.map((f) => f.id)).toEqual(["a"]);
+  });
+
+  it("postProjects 가 틀리면 빈 대응으로 둔다", () => {
+    expect(parseFaqPayload(payload({ postProjects: "x" }))?.postProjects).toEqual({});
+    expect(parseFaqPayload(payload({ postProjects: { a: 1, b: "p" } }))?.postProjects).toEqual({ b: "p" });
   });
 });

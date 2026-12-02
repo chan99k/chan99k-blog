@@ -36,7 +36,14 @@ export interface FaqEntry {
   sources: FaqSource[];
 }
 
+/**
+ * `/faq.json` 의 판. 모양을 바꾸면 올린다. 배포 전에 열어 둔 탭이 새 모양을 옛 코드로 읽다 죽지 않게,
+ * 받는 쪽은 판이 다르면 칩 없음으로 둔다(parseFaqPayload).
+ */
+export const FAQ_PAYLOAD_VERSION = 1;
+
 export interface FaqPayload {
+  v: typeof FAQ_PAYLOAD_VERSION;
   faqs: FaqEntry[];
   /** 글 slug 에서 그 글이 속한 프로젝트 slug 로. 글에 자기 프리셋이 없을 때 프로젝트 것을 쓴다 */
   postProjects: Record<string, string>;
@@ -45,6 +52,63 @@ export interface FaqPayload {
 export const SOURCE_KIND_LABEL: Record<FaqSource["kind"], string> = { post: "글", project: "프로젝트" };
 
 export const HANDWRITTEN_LABEL = "직접 쓴 답변";
+
+// ─────────────────────────────────────────────────────────────
+// 받은 JSON 검사
+// ─────────────────────────────────────────────────────────────
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const isStr = (x: unknown): x is string => typeof x === "string";
+const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+
+function validInline(x: unknown): boolean {
+  return isRecord(x) && ((x.t === "text" && isStr(x.v)) || (x.t === "cite" && isNum(x.n)));
+}
+
+function validSource(x: unknown): boolean {
+  return (
+    isRecord(x) &&
+    isNum(x.n) &&
+    (x.kind === "post" || x.kind === "project") &&
+    isStr(x.title) &&
+    isStr(x.url) &&
+    isStr(x.pid) &&
+    isStr(x.sectionId) &&
+    isStr(x.sectionTitle) &&
+    Array.isArray(x.paragraphs) &&
+    x.paragraphs.every((p) => isRecord(p) && isStr(p.id) && isStr(p.text))
+  );
+}
+
+function validEntry(x: unknown): x is FaqEntry {
+  return (
+    isRecord(x) &&
+    isStr(x.id) &&
+    isStr(x.question) &&
+    (x.scope === "all" || x.scope === "project") &&
+    (x.project === null || isStr(x.project)) &&
+    isNum(x.order) &&
+    Array.isArray(x.blocks) &&
+    x.blocks.every((block) => Array.isArray(block) && block.every(validInline)) &&
+    Array.isArray(x.sources) &&
+    x.sources.every(validSource)
+  );
+}
+
+/**
+ * 받은 `/faq.json` 을 믿지 않고 검사한다. 판이 다르거나 모양이 아니면 null(칩 없음)이고,
+ * 모양이 틀린 항목은 그 항목만 건너뛴다. 가로챈 응답이나 배포 사이의 모양 변경이 화면을 죽이지 않게 한다.
+ */
+export function parseFaqPayload(data: unknown): FaqPayload | null {
+  if (!isRecord(data) || data.v !== FAQ_PAYLOAD_VERSION || !Array.isArray(data.faqs)) return null;
+  const postProjects: Record<string, string> = {};
+  if (isRecord(data.postProjects)) {
+    for (const [slug, project] of Object.entries(data.postProjects)) {
+      if (isStr(project)) postProjects[slug] = project;
+    }
+  }
+  return { v: FAQ_PAYLOAD_VERSION, faqs: data.faqs.filter(validEntry), postProjects };
+}
 
 // ─────────────────────────────────────────────────────────────
 // 칩 고르기

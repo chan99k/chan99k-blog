@@ -26,11 +26,12 @@ export default function ConversationDialog({
     return entry ? [{ message, entry }] : [];
   });
 
-  // 새 답이 붙으면 맨 아래로. 펼 때마다 내리지는 않는다(읽던 위치를 지킨다)
+  // 새 답이 붙거나 이미 한 질문이 다시 맨 아래로 오면 맨 아래로. 펼 때마다 내리지는 않는다(읽던 위치를 지킨다)
+  const lastKey = shown[shown.length - 1]?.message.key;
   useEffect(() => {
     const box = scrollRef.current;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [shown.length]);
+  }, [lastKey]);
 
   return (
     <>

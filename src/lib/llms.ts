@@ -13,6 +13,8 @@ export interface LlmsInput {
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+/** 링크 글자 안의 대괄호는 마크다운 링크 문법을 깨므로 이스케이프한다 */
+const linkText = (text: string) => oneLine(text).replace(/[[\]]/g, "\\$&");
 
 export function buildLlmsTxt(input: LlmsInput): string {
   const abs = (path: string) => new URL(path, input.siteUrl).toString();
@@ -21,13 +23,13 @@ export function buildLlmsTxt(input: LlmsInput): string {
   const projects = input.projects.filter((p) => !p.draft);
   if (projects.length > 0) {
     lines.push("", "## 프로젝트", "");
-    for (const p of projects) lines.push(`- [${oneLine(p.title)}](${abs(p.permalink)}): ${oneLine(p.summary)}`);
+    for (const p of projects) lines.push(`- [${linkText(p.title)}](${abs(p.permalink)}): ${oneLine(p.summary)}`);
   }
 
   const posts = input.posts.filter((p) => p.status === "published");
   if (posts.length > 0) {
     lines.push("", "## 글", "");
-    for (const p of posts) lines.push(`- [${oneLine(p.title)}](${abs(p.permalink)}): ${oneLine(p.summary)}`);
+    for (const p of posts) lines.push(`- [${linkText(p.title)}](${abs(p.permalink)}): ${oneLine(p.summary)}`);
   }
 
   const faqs = input.faqs.filter((f) => f.status === "published");

@@ -4,7 +4,7 @@
  * 공개 경계는 `status: published` 하나다(ADR-045 결정 2). draft 는 `next dev` 미리보기(includeDrafts)에서만 싣는다.
  * 칩 노출을 끈 FAQ 는 화면이 쓰지 않으므로 싣지 않는다.
  */
-import type { AnswerInline, FaqEntry, FaqPayload, FaqSource } from "./faq";
+import { FAQ_PAYLOAD_VERSION, type AnswerInline, type FaqEntry, type FaqPayload, type FaqSource } from "./faq";
 
 export interface FaqRecord {
   slug: string;
@@ -49,5 +49,5 @@ export function buildFaqPayload(
     if (post.project && visible(post.status)) postProjects[post.slug] = post.project;
   }
 
-  return { faqs: entries, postProjects };
+  return { v: FAQ_PAYLOAD_VERSION, faqs: entries, postProjects };
 }
