@@ -69,4 +69,22 @@ describe("safeReturnPath", () => {
       expect(safeReturnPath(raw)).toBe("/");
     },
   );
+
+  // Hono 는 경로를 디코딩한 뒤 매칭한다. /%61dmin 은 /admin 라우트에 닿는다
+  it.each(["/%61dmin", "/%61dmin?next=/interview", "/%61%64%6d%69%6e/x", "/a%64min", "/admin%2Fx"])(
+    "퍼센트 인코딩으로 적은 로그인 경로(%j)로도 돌려보내지 않는다",
+    (raw) => {
+      expect(safeReturnPath(raw)).toBe("/");
+    },
+  );
+
+  it.each(["/%zz", "/interview%", "/%E0%A4%A"])("디코딩할 수 없는 경로(%j)는 / 로 바꾼다", (raw) => {
+    expect(safeReturnPath(raw)).toBe("/");
+  });
+
+  it("인코딩된 글자가 있어도 로그인 경로가 아니면 그대로 돌려준다", () => {
+    expect(safeReturnPath("/blog/%ED%95%9C%EA%B8%80")).toBe("/blog/%ED%95%9C%EA%B8%80");
+    // 한 번 디코딩한 결과가 /%61dmin 이라 Hono 의 /admin 에 매칭되지 않는다
+    expect(safeReturnPath("/%2561dmin")).toBe("/%2561dmin");
+  });
 });
