@@ -17,7 +17,7 @@ const HISTORY_API = "/api/admin/interview/history";
 export type { HistoryStats, LegacyRecord, SessionSummary, Topic };
 
 export interface HistoryList {
-  /** 목록의 question 은 80글자에서 잘려 있을 수 있다. 온전한 문장은 상세의 대화에 있다 */
+  /** 목록의 question 은 100글자에서 잘려 있을 수 있다. 온전한 문장은 상세의 대화에 있다 */
   sessions: SessionSummary[];
   stats: HistoryStats;
 }
@@ -27,7 +27,7 @@ export interface HistoryDetail {
   /** 지웠으면 null */
   messages: ChatMessage[] | null;
   /** 만들지 못했거나 지웠으면 null */
-  report: Omit<StoredReport, "candidateKeys"> | null;
+  report: StoredReport | null;
   /** 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 비어 있다 */
   candidates: unknown[];
 }

@@ -2,14 +2,16 @@ import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import type { SessionRecordStore } from "../src/application/ports";
 import type { SessionRecord, StoredReport } from "../src/domain/interview/SessionRecord";
+import { INTERVIEW_QUESTIONS } from "../src/domain/interview/Question";
 import { newSession } from "../src/domain/interview/Session";
 import { kvDrillStore } from "../src/infrastructure/kv/KvDrillStore";
 import {
+  FALLBACK_BATCH,
   KV_METADATA_LIMIT_BYTES,
   LIST_QUESTION_CHARS,
   kvSessionRecordStore,
   listMetaOf,
-  summaryFromMeta,
+  readMeta,
   summaryFromRecord,
   truncateQuestion,
 } from "../src/infrastructure/kv/KvSessionRecordStore";
@@ -28,7 +30,6 @@ const record = (keyId: string, sessionId: string, over: Partial<SessionRecord> =
   turnCount: 3,
   hasTranscript: true,
   hasReport: true,
-  candidateKeys: [],
   deletedAt: null,
   ...over,
 });
@@ -42,7 +43,6 @@ const report = (sessionId: string): StoredReport => ({
   strengths: "b",
   weaknesses: "c",
   next: "d",
-  candidateKeys: [],
 });
 
 interface Harness {
@@ -133,22 +133,11 @@ describe.each<[string, (tag: string) => Harness]>([
         turnCount: 3,
         hasTranscript: true,
         hasReport: true,
-        candidateCount: 0,
         deletedAt: null,
       },
       expect.objectContaining({ sessionId: "s2", turnCount: 7, hasReport: false, topic: "infra" }),
     ]);
     expect(JSON.stringify(list)).not.toContain(me);
-  });
-
-  it("목록은 기록을 하나씩 읽지 않는다", async () => {
-    const h = make(tag("noget"));
-    await h.store.saveRecord(record(h.me, "s1"));
-    await h.store.saveRecord(record(h.me, "s2"));
-    await h.store.saveRecord(record(h.me, "s3"));
-    const before = h.recordGets();
-    expect(await h.store.listSummaries(h.me)).toHaveLength(3);
-    expect(h.recordGets()).toBe(before);
   });
 
   it("기록을 다시 쓰면 목록의 요약도 함께 바뀐다", async () => {
@@ -192,7 +181,9 @@ describe.each<[string, (tag: string) => Harness]>([
   it.each([
     ["판이 다른 요약", { v: 2, turnCount: 99 }],
     ["필드가 빠진 요약", { v: 1, topic: "java" }],
-    ["타입이 틀린 요약", { v: 1, questionId: null, question: null, topic: "java", startedAt: 1, endedAt: "x", turnCount: "3", hasTranscript: true, hasReport: true, candidateCount: 0, deletedAt: null }],
+    ["타입이 틀린 요약", { v: 1, rv: 1, questionId: null, question: null, topic: "java", startedAt: 1, endedAt: "x", turnCount: "3", hasTranscript: true, hasReport: true, deletedAt: null }],
+    ["본문의 판이 빠진 요약", { v: 1, questionId: null, question: null, topic: "java", startedAt: "2026-12-02T01:00:00.000Z", endedAt: "2026-12-02T01:20:00.000Z", turnCount: 3, hasTranscript: true, hasReport: true, deletedAt: null }],
+    ["턴 수가 정수가 아닌 요약", { v: 1, rv: 1, questionId: null, question: null, topic: "java", startedAt: "2026-12-02T01:00:00.000Z", endedAt: "2026-12-02T01:20:00.000Z", turnCount: 1.5, hasTranscript: true, hasReport: true, deletedAt: null }],
     ["객체가 아닌 요약", "깨짐"],
   ])("%s 은 버리고 기록을 읽어 목록에 넣는다", async (_case, metadata) => {
     const { store, me, putRaw } = make(tag(`badmeta-${_case}`));
@@ -210,6 +201,35 @@ describe.each<[string, (tag: string) => Harness]>([
     await store.saveRecord(record(me, "s0"));
     await putRaw(`session:${me}:s1`, raw(me, other));
     expect((await store.listSummaries(me)).map((s) => s.sessionId)).toEqual(["s0"]);
+  });
+
+  it("요약이 본문의 판을 모르는 판이라고 말하면 본문을 읽지 않고 목록에서 뺀다", async () => {
+    const h = make(tag("rv"));
+    await h.store.saveRecord(record(h.me, "s0"));
+    const future = { ...listMetaOf(record(h.me, "s1")), rv: 2 };
+    await h.putRaw(`session:${h.me}:s1`, JSON.stringify({ ...record(h.me, "s1"), schemaVersion: 2 }), future);
+    const before = h.recordGets();
+    expect((await h.store.listSummaries(h.me)).map((s) => s.sessionId)).toEqual(["s0"]);
+    if (name === "KvSessionRecordStore") expect(h.recordGets()).toBe(before);
+  });
+
+  it("주체 이름이 접두사로 겹치는 남의 기록은 목록에 섞이지 않는다", async () => {
+    const { store, putRaw } = make(tag("colon"));
+    const a = `owner:${tag("colon")}-a`;
+    const ab = `${a}:b`;
+    await store.saveRecord(record(a, "s1"));
+    // "owner:…-a:b" 의 기록은 "owner:…-a" 의 접두사에 걸린다. 요약이 있는 것과 없는 것 둘 다 본다
+    await store.saveRecord(record(ab, "s2"));
+    await putRaw(`session:${ab}:s3`, JSON.stringify(record(ab, "s3")));
+    expect((await store.listSummaries(a)).map((s) => s.sessionId)).toEqual(["s1"]);
+    expect((await store.listSummaries(ab)).map((s) => s.sessionId).sort()).toEqual(["s2", "s3"]);
+  });
+
+  it("기록 자리의 값이 JSON 이 아니면 findRecord 가 던진다. 없음(null)으로 답하지 않는다", async () => {
+    const { store, me, putRaw } = make(tag("badjson"));
+    await putRaw(`session:${me}:s1`, "{깨진 값");
+    await expect(store.findRecord(me, "s1")).rejects.toThrow();
+    expect(await store.findRecord(me, "s2")).toBeNull();
   });
 
   it("원문과 리포트를 저장하고 주체와 세션 id 로 읽는다", async () => {
@@ -262,8 +282,7 @@ describe("목록용 요약(metadata)", () => {
       questionId: "q".repeat(120),
       startedAt: "2026-12-02T01:00:00.000Z",
       endedAt: "2026-12-02T01:20:00.000Z",
-      turnCount: 999_999,
-      candidateKeys: Array.from({ length: 500 }, (_, i) => `candidate:${i}`),
+      turnCount: Number.MAX_SAFE_INTEGER,
       deletedAt: "2026-12-03T00:00:00.000Z",
     });
     for (const fill of ["\u0001", "😀", "한", '"', "\\"]) {
@@ -277,13 +296,17 @@ describe("목록용 요약(metadata)", () => {
     const store = kvSessionRecordStore(env.DRILLS);
     await store.saveRecord(record(me, "s1", { question: "\u0001".repeat(5000), questionId: "q".repeat(120) }));
     const { keys } = await env.DRILLS.list({ prefix: `session:${me}:` });
-    expect(summaryFromMeta(keys[0].metadata, "s1")).not.toBeNull();
+    expect(readMeta(keys[0].metadata, "s1").kind).toBe("summary");
   });
 
-  it("요약에는 주체의 주소와 후보의 자리가 없다", () => {
-    const meta = listMetaOf(record("owner:secret@example.com", "s1", { candidateKeys: ["candidate:owner:secret@example.com:1"] }));
+  it("요약에는 주체의 주소가 없고 본문의 판이 들어 있다", () => {
+    const meta = listMetaOf(record("owner:secret@example.com", "s1"));
     expect(JSON.stringify(meta)).not.toContain("secret@example.com");
-    expect(meta.candidateCount).toBe(1);
+    expect(meta).toMatchObject({ v: 1, rv: 1 });
+  });
+
+  it("지금 질문 목록의 문장은 목록에서 잘리지 않는다", () => {
+    for (const q of INTERVIEW_QUESTIONS) expect(truncateQuestion(q.text), q.id).toBe(q.text);
   });
 
   it("짧은 질문은 자르지 않고, 긴 질문은 글자 단위로 자른다", () => {
@@ -297,8 +320,49 @@ describe("목록용 요약(metadata)", () => {
 
   it("세션 id 는 요약이 아니라 키에서 온다", () => {
     const meta = { ...listMetaOf(record("owner:x", "s1")), sessionId: "forged" };
-    expect(summaryFromMeta(meta, "from-key")?.sessionId).toBe("from-key");
+    const reading = readMeta(meta, "from-key");
+    expect(reading.kind === "summary" && reading.summary.sessionId).toBe("from-key");
     expect(summaryFromRecord(record("owner:x", "s1"), { keyId: "owner:x", sessionId: "s1" })?.sessionId).toBe("s1");
+  });
+});
+
+describe("KvSessionRecordStore 의 목록이 기록을 읽는 횟수", () => {
+  it("요약이 있는 기록은 하나도 읽지 않는다", async () => {
+    const h = kvHarness("kv-noget");
+    for (const id of ["s1", "s2", "s3"]) await h.store.saveRecord(record(h.me, id));
+    const before = h.recordGets();
+    expect(await h.store.listSummaries(h.me)).toHaveLength(3);
+    expect(h.recordGets()).toBe(before);
+  });
+
+  it("요약이 없는 기록이 많아도 한 번에 FALLBACK_BATCH 개까지만 읽는다", async () => {
+    const me = "owner:kv-batch";
+    const total = FALLBACK_BATCH * 2 + 3;
+    for (let i = 0; i < total; i++) {
+      await env.DRILLS.put(`session:${me}:s${i}`, JSON.stringify(record(me, `s${i}`)));
+    }
+    let inFlight = 0;
+    let peak = 0;
+    const slow = new Proxy(env.DRILLS, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (prop === "get") {
+          return async (...args: unknown[]) => {
+            inFlight += 1;
+            peak = Math.max(peak, inFlight);
+            try {
+              return await (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
+            } finally {
+              inFlight -= 1;
+            }
+          };
+        }
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }) as KVNamespace;
+    expect(await kvSessionRecordStore(slow).listSummaries(me)).toHaveLength(total);
+    expect(peak).toBeLessThanOrEqual(FALLBACK_BATCH);
+    expect(peak).toBeGreaterThan(1);
   });
 });
 

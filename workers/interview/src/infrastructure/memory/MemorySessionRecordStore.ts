@@ -9,8 +9,9 @@ import {
   listMetaOf,
   recordKey,
   recordPrefix,
+  readMeta,
   reportKey,
-  summaryFromMeta,
+  sessionIdFromKey,
   summaryFromRecord,
   transcriptKey,
 } from "../kv/KvSessionRecordStore";
@@ -33,11 +34,15 @@ export function memorySessionRecordStore(): SessionRecordStore & {
   putRaw(key: string, value: string, metadata?: unknown): void;
 } {
   const entries = new Map<string, Entry>();
+  // 값이 JSON 이 아니면 던진다. KV 의 "json" 읽기와 같은 계약이다. null 로 돌려주면
+  // 유스케이스 테스트(이 어댑터로 돈다)가 KV 에서의 동작과 다른 것을 보게 된다
   const read = <T>(key: string): T | null => {
     const entry = entries.get(key);
-    if (entry === undefined) return null;
+    return entry === undefined ? null : (JSON.parse(entry.value) as T);
+  };
+  const readOrNull = (key: string): unknown => {
     try {
-      return JSON.parse(entry.value) as T;
+      return read<unknown>(key);
     } catch {
       return null;
     }
@@ -58,11 +63,14 @@ export function memorySessionRecordStore(): SessionRecordStore & {
       const prefix = recordPrefix(keyId);
       const summaries: SessionSummary[] = [];
       for (const [name, entry] of entries) {
-        if (!name.startsWith(prefix)) continue;
-        const sessionId = name.slice(prefix.length);
+        const sessionId = sessionIdFromKey(name, prefix);
+        if (sessionId === null) continue;
+        const reading = readMeta(entry.metadata, sessionId);
+        if (reading.kind === "skip") continue;
         const summary =
-          summaryFromMeta(entry.metadata, sessionId) ??
-          summaryFromRecord(read<unknown>(name), { keyId, sessionId });
+          reading.kind === "summary"
+            ? reading.summary
+            : summaryFromRecord(readOrNull(name), { keyId, sessionId });
         if (summary) summaries.push(summary);
       }
       return summaries;

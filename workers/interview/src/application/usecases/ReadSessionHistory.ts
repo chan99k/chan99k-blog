@@ -14,7 +14,7 @@ export interface ReadSessionHistoryResult {
   /** 대화 원문. 지웠으면 null */
   messages: Message[] | null;
   /** 종료 리포트. 만들지 못했거나 지웠으면 null */
-  report: Omit<StoredReport, "candidateKeys"> | null;
+  report: StoredReport | null;
   /**
    * 이 세션에서 나온 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 빈 배열이다.
    * 자리를 먼저 두는 이유는 화면이 세 구획(대화, 리포트, 후보)으로 고정돼 있어서다
@@ -44,21 +44,7 @@ export async function readSessionHistory(
   return {
     session: summarize(record),
     messages: transcript?.messages ?? null,
-    report: stored ? withoutKeys(stored) : null,
+    report: stored,
     candidates: [],
-  };
-}
-
-/** 저장소의 키는 화면으로 보내지 않는다(SessionSummary 와 같은 이유) */
-function withoutKeys(report: StoredReport): Omit<StoredReport, "candidateKeys"> {
-  return {
-    schemaVersion: report.schemaVersion,
-    sessionId: report.sessionId,
-    date: report.date,
-    question: report.question,
-    summary: report.summary,
-    strengths: report.strengths,
-    weaknesses: report.weaknesses,
-    next: report.next,
   };
 }

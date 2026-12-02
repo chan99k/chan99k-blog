@@ -27,7 +27,6 @@ const record = (over: Partial<SessionRecord> = {}): SessionRecord => ({
   turnCount: 3,
   hasTranscript: true,
   hasReport: true,
-  candidateKeys: [],
   deletedAt: null,
   ...over,
 });
@@ -54,7 +53,6 @@ describe("SessionRecord", () => {
       turnCount: 1,
       hasTranscript: true,
       hasReport: false,
-      candidateKeys: [],
       deletedAt: null,
     });
   });
@@ -95,12 +93,11 @@ describe("SessionRecord", () => {
       strengths: "b",
       weaknesses: "c",
       next: "d",
-      candidateKeys: [],
     });
   });
 
   it("지우면 원문과 리포트가 없다고 적히고 나머지는 그대로다", () => {
-    const before = record({ candidateKeys: ["candidate:1"] });
+    const before = record();
     expect(markDeleted(before, "2026-12-03T00:00:00.000Z")).toEqual({
       ...before,
       hasTranscript: false,
@@ -109,9 +106,9 @@ describe("SessionRecord", () => {
     });
   });
 
-  it("화면으로 가는 요약에는 주체의 주소와 후보의 자리가 없고, 질문과 주제는 스냅샷이다", () => {
+  it("화면으로 가는 요약에는 주체의 주소가 없고, 질문과 주제는 스냅샷이다", () => {
     // 질문 id 가 지금 목록에 없어도 기록에 담긴 문장과 주제를 쓴다
-    const summary = summarize(record({ questionId: "removed-question", candidateKeys: ["candidate:owner:x:1"] }));
+    const summary = summarize(record({ questionId: "removed-question" }));
     expect(JSON.stringify(summary)).not.toContain("owner:x");
     expect(summary).toEqual({
       sessionId: "s1",
@@ -123,7 +120,6 @@ describe("SessionRecord", () => {
       turnCount: 3,
       hasTranscript: true,
       hasReport: true,
-      candidateCount: 1,
       deletedAt: null,
     });
   });
@@ -141,6 +137,31 @@ describe("SessionRecord", () => {
     expect(isKnownRecord({ ...withoutQuestion, transcriptKey: "t", reportKey: null })).toBe(false);
     expect(isKnownRecord(null)).toBe(false);
     expect(isKnownRecord("기록")).toBe(false);
+  });
+
+  it("같은 판에 선택 필드가 더 있어도 읽는다 (판을 올리지 않고 필드를 더하는 길)", () => {
+    expect(isKnownRecord({ ...record(), candidates: [{ id: "c1" }], somethingNew: 1 })).toBe(true);
+  });
+
+  it.each([
+    ["NaN", Number.NaN],
+    ["Infinity", Number.POSITIVE_INFINITY],
+    ["소수", 1.5],
+    ["음수", -1],
+    ["문자열", "3"],
+  ])("턴 수가 %s 인 기록은 읽지 않는다", (_name, turnCount) => {
+    expect(isKnownRecord({ ...record(), turnCount })).toBe(false);
+  });
+
+  it.each(["startedAt", "endedAt", "deletedAt"] as const)("%s 가 시각으로 읽히지 않으면 읽지 않는다", (field) => {
+    expect(isKnownRecord({ ...record(), [field]: "어제쯤" })).toBe(false);
+    expect(isKnownRecord({ ...record(), [field]: "" })).toBe(false);
+    expect(isKnownRecord({ ...record(), [field]: 1764637200000 })).toBe(false);
+  });
+
+  it("지우지 않은 기록의 deletedAt 은 null 이어야 한다", () => {
+    expect(isKnownRecord({ ...record(), deletedAt: null })).toBe(true);
+    expect(isKnownRecord({ ...record(), deletedAt: undefined })).toBe(false);
   });
 
   it("기록의 주인은 주체와 세션 id 가 모두 같아야 한다", () => {

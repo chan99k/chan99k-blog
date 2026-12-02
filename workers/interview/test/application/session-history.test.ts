@@ -118,7 +118,6 @@ describe("면접을 끝내면 세션 기록이 생긴다", () => {
       topic: "java",
       hasTranscript: true,
       hasReport: true,
-      candidateKeys: [],
       deletedAt: null,
     });
     // 질문 문장을 기록에 스냅샷으로 담는다. 저장소의 키는 기록에 적지 않는다
@@ -486,6 +485,31 @@ describe("이미 있는 기록이 멀쩡한 이 세션의 기록이 아닐 때",
     w.records.putRaw(`session:${ME}:s1`, raw);
     expect(await recordSession(w, { session, report: null, now: NOW })).toBeNull();
     expect(JSON.stringify(await w.records.findRecord(ME, "s1"))).toBe(raw);
+  });
+});
+
+describe("기록 자리에 JSON 이 아닌 값이 있을 때", () => {
+  async function corrupted() {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    w.records.putRaw(`session:${ME}:s1`, "{깨진 값");
+    return w;
+  }
+
+  it("recordSession 은 기록 없음으로 보지 않고 실패하며 그 자리를 덮어쓰지 않는다", async () => {
+    const w = await corrupted();
+    const session = (await w.sessions.find("s1"))!;
+    await expect(recordSession(w, { session, report: null, now: NOW })).rejects.toMatchObject({ stage: "existing" });
+    // 원문과 리포트도 지우지 않는다. 쓰기를 시작하기 전에 멈췄다
+    expect(w.records.keys()).toEqual([`report:${ME}:s1`, `session:${ME}:s1`, `transcript:${ME}:s1`]);
+  });
+
+  it("목록에서는 빠지고, 상세와 지우기는 실패한다(없는 기록으로 숨기지 않는다)", async () => {
+    const w = await corrupted();
+    expect((await listHistory(w, { keyId: ME, now: NOW })).sessions).toEqual([]);
+    await expect(readSessionHistory(w, { keyId: ME, sessionId: "s1" })).rejects.not.toBeInstanceOf(AppError);
+    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).rejects.not.toBeInstanceOf(AppError);
+    expect(w.records.keys()).toHaveLength(3);
   });
 });
 
