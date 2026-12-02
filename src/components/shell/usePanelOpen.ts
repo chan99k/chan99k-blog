@@ -68,6 +68,8 @@ export function usePanelOpen(defaultOpen: boolean): [boolean, (open: boolean) =>
   // 속성은 로드할 때 인라인 스크립트가 한 번 심는다. 그 뒤로 기억이 바뀌면(이 탭에서 여닫음,
   // 다른 탭에서 여닫음) 속성이 낡아, 하이드레이션 전용 CSS 규칙이 React 의 상태와 다른 것을
   // 그린다. 읽은 값이 바뀔 때마다 속성을 그 값으로 맞춘다
-  useEffect(() => syncAttribute(stored), [stored]);
+  // stored 가 아니라 지금의 기억(read)으로 맞춘다. 하이드레이션 렌더의 stored 는 서버 스냅숏(null)
+  // 이라, 그 값으로 맞추면 인라인 스크립트가 심은 속성을 한 번 지웠다가 다시 심게 된다
+  useEffect(() => syncAttribute(read()), [stored]);
   return [stored === null ? defaultOpen : stored === "1", write];
 }
