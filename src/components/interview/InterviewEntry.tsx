@@ -42,6 +42,7 @@ export default function InterviewEntry({ pinned = null, unknownQuery = false }: 
     messages,
     streaming,
     notice,
+    loginRequired,
     error,
     start,
     send,
@@ -170,6 +171,15 @@ export default function InterviewEntry({ pinned = null, unknownQuery = false }: 
             style={{ fontFamily: "var(--font-body)" }}
           >
             {notice}
+            {loginRequired ? (
+              <>
+                {" "}
+                {/* 대화 도중 쿠키가 만료된 경우도 여기로 온다. 로그인 뒤 보던 주소로 돌아온다 */}
+                <a href={loginHref(returnTo)} className="underline underline-offset-4">
+                  로그인하러 가기
+                </a>
+              </>
+            ) : null}
           </p>
         ) : null}
 

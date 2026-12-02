@@ -5,6 +5,7 @@ import {
   checkOwnerAccess,
   createSession,
   isUnauthorized,
+  needsOwnerLogin,
   messageFor,
   parseTurnsRemaining,
   sendMessage,
@@ -56,6 +57,20 @@ describe("isUnauthorized", () => {
 
   it("ApiError가 아니면 거짓", () => {
     expect(isUnauthorized(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("needsOwnerLogin", () => {
+  it("쿠키가 없거나 만료된 401 과 owner 가 아닌 403 은 로그인으로 풀린다", () => {
+    expect(needsOwnerLogin(new ApiError("INVALID_KEY", 401, ""))).toBe(true);
+    expect(needsOwnerLogin(new ApiError("ACCESS_REQUIRED", 401, ""))).toBe(true);
+    expect(needsOwnerLogin(new ApiError("ACCESS_FORBIDDEN", 403, ""))).toBe(true);
+  });
+
+  it("다른 사람의 세션(403 SESSION_FORBIDDEN)이나 한도, 서버 오류는 로그인으로 풀리지 않는다", () => {
+    expect(needsOwnerLogin(new ApiError("SESSION_FORBIDDEN", 403, ""))).toBe(false);
+    expect(needsOwnerLogin(new ApiError("BUDGET_EXCEEDED", 503, ""))).toBe(false);
+    expect(needsOwnerLogin(new Error("boom"))).toBe(false);
   });
 });
 

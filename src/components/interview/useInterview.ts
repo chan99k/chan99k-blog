@@ -7,7 +7,7 @@ import type { ClosingReport } from "@interview-domain/interview/ClosingReport";
 import {
   ApiError,
   createSession,
-  isUnauthorized,
+  needsOwnerLogin,
   messageFor,
   parseTurnsRemaining,
   sendMessage,
@@ -42,6 +42,11 @@ export interface UseInterview {
   streaming: boolean;
   /** 안내 — 인증이 없어 막힌 정상 경로. 에러가 아니다. */
   notice: string | null;
+  /**
+   * 방금 보낸 답이 owner 쿠키가 없어 막혔다(만료 포함). 화면이 안내 옆에 로그인 링크를 단다.
+   * 진입 화면은 열릴 때 미리 확인하지만, 대화 도중에 쿠키가 만료되면 여기서만 알 수 있다.
+   */
+  loginRequired: boolean;
   error: string | null;
   /**
    * 진입 화면에서 첫 답변을 보낸다. 성공하면 채팅으로 전환된다.
@@ -84,6 +89,7 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loginRequired, setLoginRequired] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [turnsRemaining, setTurnsRemaining] = useState<number | null>(null);
   const [report, setReport] = useState<ClosingReport | null>(null);
@@ -186,6 +192,7 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
       setTouched(true);
       inFlight.current = true;
       setNotice(null);
+      setLoginRequired(false);
       setError(null);
       setStreaming(true);
       try {
@@ -202,7 +209,8 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
         inFlight.current = false;
         setStreaming(false);
         // 인증 부재는 실패가 아니라 안내다. 진입 화면에 머문다.
-        if (isUnauthorized(e)) {
+        if (needsOwnerLogin(e)) {
+          setLoginRequired(true);
           setNotice(messageFor(e));
           return false;
         }
@@ -229,6 +237,7 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
       }
       setTouched(true);
       setError(null);
+      setLoginRequired(false);
       setStreaming(true);
       try {
         await stream(id, answer);
@@ -236,6 +245,13 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
       } catch (e) {
         inFlight.current = false;
         setStreaming(false);
+        // 대화 도중에 owner 쿠키가 만료됐다(하루). 대화는 그대로 두고 로그인만 안내한다.
+        // 쓴 답은 호출부가 입력창에 돌려놓고, 대화는 탭 저장분에 남아 있어 돌아오면 이어진다
+        if (needsOwnerLogin(e)) {
+          setLoginRequired(true);
+          setNotice(messageFor(e));
+          return false;
+        }
         if (e instanceof ApiError && e.code === ("SESSION_ENDED" satisfies InterviewErrorCode)) {
           // 다른 탭에서 먼저 닫혔다. 이 탭에는 리포트가 없으니 null 로 닫는다
           const c = conversation.current;
@@ -274,6 +290,7 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
     messages: touched ? messages : restored ? restored.messages : [],
     streaming,
     notice,
+    loginRequired,
     error,
     start,
     send,

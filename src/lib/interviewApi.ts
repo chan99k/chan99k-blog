@@ -209,6 +209,14 @@ export function messageFor(error: unknown): string {
   return MESSAGES[error.code as InterviewErrorCode] ?? error.message ?? MESSAGES.INTERNAL_ERROR;
 }
 
+/**
+ * owner 로그인으로 풀리는 실패인가. 쿠키가 없거나 만료됐거나(401), 초대 링크의 쿠키처럼
+ * owner 가 아닌 쿠키다(403). 화면은 문구와 함께 로그인 링크를 보여 준다.
+ */
+export function needsOwnerLogin(error: unknown): boolean {
+  return isUnauthorized(error) || (error instanceof ApiError && error.code === "ACCESS_FORBIDDEN");
+}
+
 /** 인증 부재로 막힌 것인지 — 화면에서 에러가 아니라 안내로 다뤄야 한다. */
 export function isUnauthorized(error: unknown): boolean {
   return (

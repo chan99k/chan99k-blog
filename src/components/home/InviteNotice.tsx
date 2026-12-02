@@ -22,21 +22,20 @@ export default function InviteNotice() {
   useEffect(() => {
     const invite = new URLSearchParams(window.location.search).get("invite");
     if (!invite) return;
-    let live = true;
     // 토큰을 읽었으면 주소에서 바로 지운다. 남겨 두면 스크린샷·공유로 새어 나간다
     window.history.replaceState({}, "", window.location.pathname);
+    // cleanup 으로 결과를 버리지 않는다. 개발 모드(StrictMode)는 effect 를 두 번 돌리는데,
+    // 첫 실행이 토큰을 지우므로 둘째 실행은 할 일이 없다. 첫 실행의 결과를 버리면 화면이
+    // "확인하는 중"에 멈춘다. 이 컴포넌트는 첫 화면에 한 번 뜨고, 사라진 뒤의 setState 는 무해하다
     void (async () => {
       setState({ kind: "checking" });
       try {
         await verifyInvite(invite);
-        if (live) setState({ kind: "accepted" });
+        setState({ kind: "accepted" });
       } catch (e) {
-        if (live) setState({ kind: "rejected", message: messageFor(e) });
+        setState({ kind: "rejected", message: messageFor(e) });
       }
     })();
-    return () => {
-      live = false;
-    };
   }, []);
 
   if (state.kind === "none") return null;
