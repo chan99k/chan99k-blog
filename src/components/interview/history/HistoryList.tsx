@@ -55,7 +55,7 @@ export default function HistoryList({ loginHref }: Props) {
           {"// 이전 기록"}
         </h2>
         <p className="mb-4 text-meta text-[var(--text-muted)]" style={LABEL}>
-          세션 기록이 생기기 전부터 남아 있던 오늘의 질문 답변입니다. 읽기만 할 수 있습니다.
+          오늘의 질문에 답한 기록입니다. 세션 기록과 따로 저장되고, 여기서는 읽기만 할 수 있습니다.
         </p>
         {legacy.phase === "ready" ? (
           <Legacy records={legacy.data} />
