@@ -20,7 +20,7 @@
 `blog.chan99k.dev`는 Pages를 떠나 Worker가 서빙한다(ADR-034). **커밋과 배포가 분리됐다.**
 
 ```bash
-npm run deploy         # 가드 -> npm run build -> wrangler deploy
+npm run deploy         # 가드 -> npm run build -> wrangler deploy -> CORPUS KV 업로드
 npm run deploy:check   # 가드만 (빌드, 배포 없음)
 ```
 
@@ -29,9 +29,11 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
   라이브에 올라가는 사고가 이 구조의 새 실패 모드다. `npm run deploy`가 빌드 입력(`src/`,
   `content/`, `public/`, `workers/`, 설정 파일)의 미커밋 변경을 거부한다. 거부되면 커밋하거나
   되돌린다. 가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
-- 글의 발행 상태를 바꾼 배포(발행, draft로 내림, slug 변경)는 면접관 자료도 맞춘다:
-  `cd workers/interview && node scripts/upload-corpus.mjs`. CORPUS KV는 deploy로 갱신되지
-  않아, 빠뜨리면 draft 글이 면접관 자료에 남는다(C9K-264)
+- `npm run deploy`는 배포 뒤에 CORPUS KV 업로드까지 이어서 실행한다(ADR-045 결정 2).
+  발행된 글만 올리고 나머지 `posts:` 키는 지운다. 예전에는 업로드를 따로 실행해야 해서
+  draft로 내린 글이 면접관 자료에 남는 일이 있었다(C9K-264, 2026-12-01에 2편 확인)
+- 업로드만 실패하면 페이지는 이미 라이브에 나가 있고 근거 자료는 이전 상태다. 안내문이
+  출력하는 명령(`cd workers/interview && node scripts/upload-corpus.mjs`)으로 업로드만 다시 실행한다
 - Pages 프로젝트(`chan99k-blog`)는 남겨둔다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
 
 ## 커밋 메시지
