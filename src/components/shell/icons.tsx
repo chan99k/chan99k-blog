@@ -139,23 +139,50 @@ export function CloseIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
-export function TocIcon(props: SVGProps<SVGSVGElement>) {
-  return (
-    <Icon {...props}>
-      <path d="M8 6h12M8 12h12M8 18h12" />
-      <circle cx="4" cy="6" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="4" cy="12" r="0.9" fill="currentColor" stroke="none" />
-      <circle cx="4" cy="18" r="0.9" fill="currentColor" stroke="none" />
-    </Icon>
-  );
-}
-
 export function RssIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <Icon {...props} width={14} height={14}>
       <circle cx="5.5" cy="18.5" r="1.5" fill="currentColor" stroke="none" />
       <path d="M4 11a9 9 0 0 1 9 9" />
       <path d="M4 5.5a14.5 14.5 0 0 1 14.5 14.5" />
+    </Icon>
+  );
+}
+
+/** 메뉴 패널 여닫기. 접혀 있을 때의 모양이다 */
+export function PanelIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M9.5 4.5v15" />
+    </Icon>
+  );
+}
+
+/** 메뉴 패널이 펴져 있을 때. 왼쪽 칸을 채워 상태를 모양으로 알린다(색을 칠하지 않는다, C9K-407 결정 3) */
+export function PanelOpenIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M9.5 4.5v15" />
+      <path d="M5.5 6.5h2v11h-2z" fill="currentColor" stroke="none" />
+    </Icon>
+  );
+}
+
+export function ArrowUpIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props} width={18} height={18}>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </Icon>
+  );
+}
+
+/** 모의 면접. 말풍선 모양 */
+export function InterviewIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <path d="M5 5h14v10h-9l-5 4V5Z" />
     </Icon>
   );
 }

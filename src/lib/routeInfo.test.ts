@@ -1,24 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { getRouteInfo, topBarHiddenFrom } from "./routeInfo";
+import { getRouteInfo, hidesRail, panelOpenByDefault, panelView, showsChatBar } from "./routeInfo";
 
-/**
- * 상단바가 사라지는 폭은 사이드바가 자리를 잡는 폭과 맞아야 한다. 어긋나면 버튼 없이 사이드바도
- * 없는 구간(내용에 닿을 수 없음)이나, 상단바와 레일이 겹치는 구간이 생긴다.
- */
-describe("topBarHiddenFrom", () => {
-  it("글 상세는 우측 사이드바(목차)가 나오는 xl 부터 상단바가 사라진다", () => {
-    expect(topBarHiddenFrom(getRouteInfo("/blog/some-post"))).toBe("xl");
-  });
+const view = (path: string) => panelView(getRouteInfo(path));
 
-  it("좌측 사이드바가 있는 페이지는 lg 부터 사라진다", () => {
-    for (const path of ["/blog", "/blog/category/spring", "/blog/tag/kotlin", "/projects", "/projects/giftify"]) {
-      expect(topBarHiddenFrom(getRouteInfo(path)), path).toBe("lg");
+describe("panelView", () => {
+  it("글 목록류는 같은 패널(분류, 프로젝트별)을 쓴다", () => {
+    for (const path of ["/blog", "/blog/category/backend", "/blog/tag/kotlin"]) {
+      expect(view(path), path).toEqual({ kind: "blog" });
     }
   });
 
-  it("사이드바가 없는 페이지는 레일이 나오는 md 부터 사라진다", () => {
-    for (const path of ["/", "/interview", "/about-me", "/write"]) {
-      expect(topBarHiddenFrom(getRouteInfo(path)), path).toBe("md");
+  it("글 상세와 프로젝트 소개는 자기 slug 를 들고 간다", () => {
+    expect(view("/blog/some-post")).toEqual({ kind: "post", slug: "some-post" });
+    expect(view("/projects/giftify")).toEqual({ kind: "project", slug: "giftify" });
+    expect(view("/projects")).toEqual({ kind: "projects" });
+  });
+
+  it("첫 화면, 면접, 글쓰기, 없는 주소에는 패널이 없다", () => {
+    for (const path of ["/", "/interview", "/write", "/about-me", "/nope/deep"]) {
+      expect(view(path), path).toBeNull();
+    }
+  });
+});
+
+describe("panelOpenByDefault", () => {
+  it("글 상세와 프로젝트 소개에서만 펴진 채 시작한다", () => {
+    expect(panelOpenByDefault(view("/blog/some-post"))).toBe(true);
+    expect(panelOpenByDefault(view("/projects/giftify"))).toBe(true);
+    for (const path of ["/blog", "/blog/category/backend", "/projects", "/"]) {
+      expect(panelOpenByDefault(view(path)), path).toBe(false);
+    }
+  });
+});
+
+describe("hidesRail, showsChatBar", () => {
+  it("레일은 첫 화면에서만 숨는다", () => {
+    expect(hidesRail(getRouteInfo("/"))).toBe(true);
+    for (const path of ["/blog", "/projects/giftify", "/interview"]) {
+      expect(hidesRail(getRouteInfo(path)), path).toBe(false);
+    }
+  });
+
+  it("채팅바는 자기 입력창이 있는 면접과 글쓰기에서 빠진다", () => {
+    for (const path of ["/interview", "/interview/", "/write"]) {
+      expect(showsChatBar(getRouteInfo(path)), path).toBe(false);
+    }
+    for (const path of ["/", "/blog", "/blog/some-post", "/projects", "/nope"]) {
+      expect(showsChatBar(getRouteInfo(path)), path).toBe(true);
     }
   });
 });

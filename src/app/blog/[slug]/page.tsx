@@ -1,10 +1,20 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllPosts, getAllPostSlugs, getPostBySlug, isVisible, type Post } from '@/lib/content'
+import {
+  getAllPosts,
+  getAllPostSlugs,
+  getPostBySlug,
+  getPostsByProject,
+  getProjectBySlug,
+  isVisible,
+  type Post,
+} from '@/lib/content'
 import { generatePostMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import Giscus from '@/components/Giscus'
+import CardRow from '@/components/board/CardRow'
+import PostCard from '@/components/board/PostCard'
 
 type PageProps = {
   params: Promise<{ slug: string }>
@@ -114,6 +124,10 @@ export default async function BlogPostPage({ params }: PageProps) {
   }
 
   const { prev, next } = getAdjacentPosts(slug, post.category)
+  // 이 글이 속한 프로젝트. 숨긴(draft) 프로젝트로는 잇지 않는다
+  const linked = post.project ? getProjectBySlug(post.project) : undefined
+  const project = linked && !linked.draft ? linked : undefined
+  const projectPosts = project ? getPostsByProject(project.slug, post.slug) : []
 
   return (
     <article className="mx-auto w-full max-w-[var(--width-content)] px-[var(--spacing-page-mobile)] py-12 md:px-[var(--spacing-page)]">
@@ -162,14 +176,11 @@ export default async function BlogPostPage({ params }: PageProps) {
           <time dateTime={post.publishedAt}>{formatDate(post.publishedAt)}</time>
           <span className="text-[var(--text-muted)]">·</span>
           <span>{formatReadingTime(post.readingTime)}</span>
-          {post.project && (
+          {project && (
             <>
               <span className="text-[var(--text-muted)]">·</span>
-              <Link
-                href={`/projects/${post.project}`}
-                className="transition-colors hover:text-[var(--accent)]"
-              >
-                프로젝트: {post.project}
+              <Link href={project.permalink} className="transition-colors hover:text-[var(--accent)]">
+                프로젝트: {project.title}
               </Link>
             </>
           )}
@@ -203,6 +214,30 @@ export default async function BlogPostPage({ params }: PageProps) {
       <div className="prose">
         <MDXContent code={post.code} />
       </div>
+
+      {/* 프로젝트로 가는 버튼과 같은 프로젝트의 글(C9K-398 결정 8) */}
+      {project && (
+        <section className="mt-16 border-t border-[var(--border)] pt-8">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2
+              className="text-post font-bold leading-tight text-[var(--text-primary)]"
+              style={{ fontFamily: 'var(--font-heading)' }}
+            >
+              {projectPosts.length > 0 ? '같은 프로젝트의 글' : '이 글의 프로젝트'}
+            </h2>
+            <Link href={project.permalink} className="filter-chip">
+              {project.title} 프로젝트 보기 →
+            </Link>
+          </div>
+          {projectPosts.length > 0 && (
+            <CardRow label="같은 프로젝트의 글">
+              {projectPosts.map((item) => (
+                <PostCard key={item.slug} post={item} as="h3" />
+              ))}
+            </CardRow>
+          )}
+        </section>
+      )}
 
       {(prev || next) && (
         <nav aria-label="이전 글과 다음 글" className="mt-16 border-t border-[var(--border)] pt-8">

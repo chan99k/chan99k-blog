@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 type TocItem = {
   title: string
@@ -10,10 +10,19 @@ type TocItem = {
 
 type TableOfContentsProps = {
   toc: TocItem[]
+  /** 항목을 눌러 이동한 뒤 부른다. 폰의 메뉴 시트가 스스로 닫히는 데 쓴다 */
+  onNavigate?: () => void
 }
 
-export default function TableOfContents({ toc }: TableOfContentsProps) {
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/**
+ * 목차. 메뉴 패널 안에 놓인다. 읽는 섹션을 강조하고, 그 항목이 패널 안에서 보이도록
+ * 따라 움직인다(C9K-407 결정 12).
+ */
+export default function TableOfContents({ toc, onNavigate }: TableOfContentsProps) {
   const [activeId, setActiveId] = useState<string>('')
+  const navRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     const headingElements = toc.flatMap((item) => {
@@ -50,18 +59,27 @@ export default function TableOfContents({ toc }: TableOfContentsProps) {
     }
   }, [toc])
 
+  // 강조된 항목이 패널의 스크롤 밖에 있으면 안으로 들인다. 페이지 스크롤은 건드리지 않는다
+  useEffect(() => {
+    if (!activeId) return
+    navRef.current
+      ?.querySelector<HTMLElement>('[aria-current="location"]')
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [activeId])
+
   const handleClick = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
     e.preventDefault()
     const id = url.replace('#', '')
     const element = document.getElementById(id)
     if (element) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      element.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
     }
+    onNavigate?.()
   }
 
   if (toc.length === 0) return null
 
-  /** 2줄까지만 보여주고 그 이상은 말줄임표 — 긴 소제목이 TOC를 세로로 길게 밀어내던 문제 */
+  /** 2줄까지만 보여주고 그 이상은 말줄임표. 긴 소제목이 목차를 세로로 길게 밀어내지 않게 한다 */
   const itemClass = (active: boolean) =>
     `block border-l-2 py-1 pl-3 text-[13px] leading-snug transition-colors ${
       active
@@ -76,39 +94,31 @@ export default function TableOfContents({ toc }: TableOfContentsProps) {
     WebkitBoxOrient: 'vertical',
     overflow: 'hidden',
   }
+  const link = (item: TocItem) => {
+    const active = activeId === item.url.replace('#', '')
+    return (
+      <a
+        href={item.url}
+        onClick={(e) => handleClick(e, item.url)}
+        className={itemClass(active)}
+        style={clampStyle}
+        aria-current={active ? 'location' : undefined}
+      >
+        {item.title}
+      </a>
+    )
+  }
 
   return (
-    <nav aria-label="목차" className="sticky top-24 max-h-[calc(100vh-6rem)] overflow-y-auto">
-      <div
-        className="mb-4 text-meta font-bold uppercase tracking-label text-[var(--text-muted)]"
-        style={{ fontFamily: 'var(--font-label)' }}
-      >
-        목차
-      </div>
+    <nav ref={navRef} aria-label="목차">
       <ul className="space-y-1">
         {toc.map((item) => (
           <li key={item.url}>
-            <a
-              href={item.url}
-              onClick={(e) => handleClick(e, item.url)}
-              className={itemClass(activeId === item.url.replace('#', ''))}
-              style={clampStyle}
-            >
-              {item.title}
-            </a>
+            {link(item)}
             {item.items && item.items.length > 0 && (
               <ul className="ml-3 space-y-1">
                 {item.items.map((subItem) => (
-                  <li key={subItem.url}>
-                    <a
-                      href={subItem.url}
-                      onClick={(e) => handleClick(e, subItem.url)}
-                      className={itemClass(activeId === subItem.url.replace('#', ''))}
-                      style={clampStyle}
-                    >
-                      {subItem.title}
-                    </a>
-                  </li>
+                  <li key={subItem.url}>{link(subItem)}</li>
                 ))}
               </ul>
             )}

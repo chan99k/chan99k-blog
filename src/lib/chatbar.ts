@@ -1,0 +1,144 @@
+/**
+ * 채팅바의 제안 줄을 만드는 순수 함수들(C9K-398 결정 1, C9K-412 결정 5).
+ *
+ * 채팅바는 입력 하나로 세 가지를 한다: 화면 이동, 글과 프로젝트 검색, 질문.
+ * 이 조각에서 질문은 답하지 않는다. 질문 줄을 고르면 안내 문구를 돌려줄 뿐이고,
+ * 이 모듈과 채팅바 컴포넌트는 `/api/*` 를 부르지 않는다(ADR-036, chatbar.test.ts 가 검사한다).
+ */
+import { search, type SearchDoc, type SearchHit } from "./search";
+
+export const FREE_QUESTION_NOTICE = "자유 질문은 초대 링크가 있어야 합니다";
+
+/** 제안 줄에 보이는 검색 결과의 상한. 줄이 많으면 화면 아래에서 위로 자라는 목록이 본문을 덮는다 */
+export const SEARCH_ROW_LIMIT = 6;
+
+export interface NavTarget {
+  url: string;
+  label: string;
+  /** 이 낱말들의 앞부분을 입력하면 이동 줄이 뜬다. label 도 포함해서 적는다 */
+  names: string[];
+}
+
+const PUBLIC_TARGETS: NavTarget[] = [
+  { url: "/", label: "홈", names: ["홈", "home"] },
+  { url: "/projects", label: "프로젝트", names: ["프로젝트", "projects"] },
+  { url: "/blog", label: "글", names: ["글", "블로그", "blog"] },
+];
+
+/** 면접은 소유자 전용 화면이라 소유자에게만 이동 줄로 뜬다(C9K-405 결정 5) */
+const OWNER_TARGETS: NavTarget[] = [
+  { url: "/interview", label: "모의 면접", names: ["모의 면접", "면접", "interview"] },
+];
+
+export function navTargets(owner: boolean): NavTarget[] {
+  return owner ? [...PUBLIC_TARGETS, ...OWNER_TARGETS] : PUBLIC_TARGETS;
+}
+
+export type Suggestion =
+  | { kind: "nav"; id: string; url: string; label: string }
+  | { kind: "hit"; id: string; url: string; hit: SearchHit }
+  | { kind: "question"; id: "question"; text: string };
+
+/**
+ * 입력이 문장 형태인가. 문장이면 질문 줄이 맨 위에 온다.
+ *
+ * 형태소를 보지 않는 어림이다. 물음표가 있거나, 낱말이 셋 이상이거나, 흔한 종결 어미로 끝나면
+ * 문장으로 본다. 틀려도 줄의 순서만 달라지고 검색 줄과 질문 줄은 둘 다 목록에 남는다.
+ */
+export function looksLikeSentence(query: string): boolean {
+  const text = query.trim();
+  if (text.length < 4) return false;
+  if (/[?？]/.test(text)) return true;
+  if (text.split(/\s+/).length >= 3) return true;
+  return /(나요|까요|인가요|ㄴ가요|습니까|합니까|세요|어요|아요|해요|했나요|줘요|주세요|입니다|습니다)[.!]?$/.test(text);
+}
+
+function matchesName(name: string, query: string): boolean {
+  return name.toLowerCase().startsWith(query);
+}
+
+/**
+ * 입력 한 줄로 제안 목록을 만든다.
+ *
+ * - 화면 이름의 앞부분을 입력하면 이동 줄이 뜬다
+ * - 검색 줄과 질문 줄이 한 목록에 나온다. 검색 결과가 0건이면 질문 줄만 남는다
+ * - 입력이 문장 형태면 질문 줄이 맨 위에 와서 기본 선택이 된다
+ */
+export function buildSuggestions(input: {
+  query: string;
+  index: readonly SearchDoc[];
+  owner: boolean;
+}): Suggestion[] {
+  const text = input.query.trim();
+  if (text.length === 0) return [];
+
+  const lowered = text.toLowerCase();
+  const nav: Suggestion[] = navTargets(input.owner)
+    .filter((target) => target.names.some((name) => matchesName(name, lowered)))
+    .map((target) => ({ kind: "nav", id: `nav:${target.url}`, url: target.url, label: target.label }));
+
+  const hits: Suggestion[] = search(input.index, text, SEARCH_ROW_LIMIT).map((hit) => ({
+    kind: "hit",
+    id: `hit:${hit.doc.kind}:${hit.doc.slug}`,
+    url: hit.doc.url,
+    hit,
+  }));
+
+  const question: Suggestion = { kind: "question", id: "question", text };
+
+  return looksLikeSentence(text) ? [question, ...nav, ...hits] : [...nav, ...hits, question];
+}
+
+export interface HitRow {
+  text: string;
+  ranges: ReadonlyArray<[number, number]>;
+  /** 줄 오른쪽 꼬리표 */
+  tag: string;
+}
+
+const KIND_LABEL: Record<SearchDoc["kind"], string> = { post: "글", project: "프로젝트" };
+
+/**
+ * 검색 줄 하나에 무엇을 보여 줄지 정한다(C9K-398 정정).
+ * 제목에서 찾았으면 제목을 보여 주고 꼬리표에 종류를 적는다. 본문이나 요약에서 찾았으면
+ * 검색어 앞뒤만 자른 발췌를 보여 주고 꼬리표에 그 글의 제목을 적는다.
+ */
+export function hitRow(hit: SearchHit): HitRow {
+  if (hit.titleRanges.length > 0 || hit.snippetRanges.length === 0) {
+    return { text: hit.doc.title, ranges: hit.titleRanges, tag: KIND_LABEL[hit.doc.kind] };
+  }
+  return { ...cropAround(hit.snippet, hit.snippetRanges), tag: hit.doc.title };
+}
+
+/** 한 줄에 들어가는 발췌 길이. 줄은 넘치면 말줄임표로 잘리므로 검색어가 앞쪽에 와야 보인다 */
+const ROW_LEAD = 14;
+const ROW_LENGTH = 72;
+
+/** 첫 강조 구간이 줄 앞쪽에 오도록 발췌를 다시 자르고, 강조 구간을 새 좌표로 옮긴다 */
+function cropAround(
+  snippet: string,
+  ranges: ReadonlyArray<[number, number]>,
+): Pick<HitRow, "text" | "ranges"> {
+  const start = Math.max(0, ranges[0][0] - ROW_LEAD);
+  const end = Math.min(snippet.length, start + ROW_LENGTH);
+  const prefix = start > 0 ? "…" : "";
+  const suffix = end < snippet.length ? "…" : "";
+  const offset = prefix.length - start;
+  return {
+    text: `${prefix}${snippet.slice(start, end)}${suffix}`,
+    ranges: ranges
+      .filter(([s, e]) => s >= start && e <= end)
+      .map(([s, e]) => [s + offset, e + offset] as [number, number]),
+  };
+}
+
+export type Activation = { type: "navigate"; url: string } | { type: "notice"; message: string };
+
+/**
+ * 제안 줄을 골랐을 때 일어나는 일. 이동이거나 안내 둘 중 하나다.
+ * 질문 줄은 방문자가 누구든(초대 링크로 들어온 사람도) 같은 안내를 받는다. 모델 답은 다음 조각의 일이다.
+ */
+export function activate(suggestion: Suggestion): Activation {
+  if (suggestion.kind === "question") return { type: "notice", message: FREE_QUESTION_NOTICE };
+  return { type: "navigate", url: suggestion.url };
+}

@@ -2,31 +2,33 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { requestChatBarFocus, useChatBarHidden } from "@/components/chat/chatBarStore";
 import {
+  ChevronLeftIcon,
   HomeIcon,
+  PanelIcon,
+  PanelOpenIcon,
   PostIcon,
   ProjectIcon,
+  RssIcon,
   SearchIcon,
-  WriteIcon,
-  ProfileIcon,
 } from "./icons";
+import OwnerMenu from "./OwnerMenu";
 import RailThemeToggle from "./RailThemeToggle";
 
-type RailLinkProps = {
+function RailLink({
+  href,
+  label,
+  active,
+  children,
+}: {
   href: string;
   label: string;
   active: boolean;
   children: React.ReactNode;
-};
-
-function RailLink({ href, label, active, children }: RailLinkProps) {
+}) {
   return (
-    <Link
-      href={href}
-      className="shell-rail-icon"
-      aria-label={label}
-      aria-current={active ? "page" : undefined}
-    >
+    <Link href={href} className="shell-rail-icon" aria-label={label} aria-current={active ? "page" : undefined}>
       {children}
       <span className="shell-tooltip" role="tooltip">
         {label}
@@ -35,97 +37,103 @@ function RailLink({ href, label, active, children }: RailLinkProps) {
   );
 }
 
+export type RailPanelControl = {
+  /** 패널이 지금 펴져 있는가(고정됐거나 겹쳐서 고정됨) */
+  expanded: boolean;
+  onToggle: () => void;
+  onHoverStart: () => void;
+  onHoverEnd: () => void;
+  buttonRef: React.RefObject<HTMLButtonElement | null>;
+};
+
+type Props = {
+  /** 이 화면에 메뉴 패널이 있으면 그 조작. 없으면 null 이고 버튼은 자리를 지킨 채 꺼진다 */
+  panel: RailPanelControl | null;
+  /** 이 화면에 채팅바가 있는가 */
+  chatBar: boolean;
+  /** 첫 화면처럼 레일 자체를 접을 수 있는 화면에서, 맨 위 버튼이 레일을 접는다 */
+  onCollapse?: () => void;
+  navRef?: React.RefObject<HTMLElement | null>;
+};
+
 /**
- * 좌측 아이콘 레일 — 데스크탑/태블릿(>=768px)에서만 보인다.
- * 모바일은 MobileTopBar가 대신한다.
+ * 왼쪽 아이콘 레일(md 이상). 폰은 MobileTopBar 가 대신한다.
+ *
+ * 순서(C9K-398 결정 7): 패널 여닫기, 검색(채팅바), 홈, 프로젝트, 글. 아래쪽에 RSS, 테마,
+ * 그리고 소유자에게만 사용자 아이콘. 칠한 강조는 현재 화면에만 쓴다(C9K-407 결정 3).
  */
-export default function LeftRail() {
-  const pathname = usePathname();
-  const isDev = process.env.NODE_ENV === "development";
+export default function LeftRail({ panel, chatBar, onCollapse, navRef }: Props) {
+  const pathname = usePathname() ?? "/";
+  const chatHidden = useChatBarHidden();
 
   const isHome = pathname === "/";
   const isBlog = pathname === "/blog" || pathname.startsWith("/blog/");
   const isProjects = pathname === "/projects" || pathname.startsWith("/projects/");
-  const isWrite = pathname === "/write";
-  const isAbout = pathname === "/about-me";
 
   return (
-    <nav
-      aria-label="주 메뉴"
-      className="hidden md:flex"
-      style={{
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "space-between",
-        width: "var(--width-rail)",
-        flexShrink: 0,
-        // body가 min-height만 갖고 있어 height:100%는 퍼센트 기준이 없어 auto로
-        // 무너진다(아이콘 콘텐츠 높이만큼인 420px에서 멈추는 원인) — 뷰포트
-        // 기준 sticky로 바꿔 글이 길어도 레일 배경이 항상 뷰포트를 꽉 채운다.
-        position: "sticky",
-        top: "var(--rail-offset, 0px)",
-        height: "calc(100vh - var(--height-bottombar) - var(--rail-offset, 0px))",
-        borderRight: "1px solid var(--border-subtle)",
-        background: "var(--bg-surface)",
-        padding: "12px 0",
-      }}
-    >
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
-        <Link
-          href="/"
-          aria-label="chan99k's 홈"
-          className="shell-rail-icon mb-2"
-          style={{
-            fontFamily: "var(--font-label)",
-            fontWeight: 700,
-            fontSize: "14px",
-            background: "var(--bg-subtle)",
-            color: "var(--accent)",
-          }}
-        >
-          c9
-          <span className="shell-tooltip" role="tooltip">
-            chan99k&apos;s
-          </span>
-        </Link>
+    <nav ref={navRef} aria-label="주 메뉴" className="shell-rail hidden md:flex">
+      <div className="shell-rail-group">
+        {onCollapse ? (
+          <button type="button" className="shell-rail-icon" aria-label="메뉴 접기" onClick={onCollapse}>
+            <ChevronLeftIcon />
+            <span className="shell-tooltip" role="tooltip">
+              메뉴 접기
+            </span>
+          </button>
+        ) : (
+          <button
+            ref={panel?.buttonRef}
+            type="button"
+            className="shell-rail-icon"
+            aria-label={panel?.expanded ? "메뉴 패널 접기" : "메뉴 패널 펴기"}
+            aria-expanded={panel ? panel.expanded : undefined}
+            aria-controls={panel ? "shell-panel" : undefined}
+            disabled={!panel}
+            onClick={panel?.onToggle}
+            onMouseEnter={panel?.onHoverStart}
+            onMouseLeave={panel?.onHoverEnd}
+          >
+            {panel?.expanded ? <PanelOpenIcon /> : <PanelIcon />}
+          </button>
+        )}
+
+        {chatBar && (
+          <button
+            type="button"
+            className="shell-rail-icon"
+            aria-label={chatHidden ? "검색 (채팅바 보이기, ⌘K)" : "검색 (⌘K)"}
+            onClick={requestChatBarFocus}
+          >
+            <SearchIcon />
+            {/* 채팅바를 숨겼을 때만 점을 붙여, 검색이 여기 있다는 것을 알린다 */}
+            {chatHidden && <span className="shell-rail-dot" aria-hidden="true" />}
+            <span className="shell-tooltip" role="tooltip">
+              검색 ⌘K
+            </span>
+          </button>
+        )}
 
         <RailLink href="/" label="홈" active={isHome}>
           <HomeIcon />
         </RailLink>
-        <RailLink href="/blog" label="글" active={isBlog}>
-          <PostIcon />
-        </RailLink>
         <RailLink href="/projects" label="프로젝트" active={isProjects}>
           <ProjectIcon />
         </RailLink>
-        <button
-          type="button"
-          className="shell-rail-icon"
-          aria-label="검색 (⌘K)"
-          onClick={() => {
-            window.dispatchEvent(new CustomEvent("open-search"));
-          }}
-        >
-          <SearchIcon />
-          <span className="shell-tooltip" role="tooltip">
-            검색 ⌘K
-          </span>
-        </button>
-        {/* 면접 연습(/interview)은 여기 두지 않는다. 소유자 면접 메뉴는 로그인한 소유자에게만
-            보여야 하는데(C9K-405 결정 5), 정적 페이지가 그것을 알려면 방문자마다 API 를 불러야
-            한다. 소유자는 알림 링크나 주소로 들어간다 */}
+        <RailLink href="/blog" label="글" active={isBlog}>
+          <PostIcon />
+        </RailLink>
       </div>
 
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
-        {isDev && (
-          <RailLink href="/write" label="글쓰기 (dev)" active={isWrite}>
-            <WriteIcon />
-          </RailLink>
-        )}
+      <div className="shell-rail-group">
+        {/* 피드는 페이지가 아니라 XML 이라 클라이언트 이동(Link)을 쓰지 않는다 */}
+        <a href="/feed.xml" className="shell-rail-icon" aria-label="RSS 피드">
+          <RssIcon width={18} height={18} />
+          <span className="shell-tooltip" role="tooltip">
+            RSS
+          </span>
+        </a>
         <RailThemeToggle />
-        <RailLink href="/about-me" label="프로필" active={isAbout}>
-          <ProfileIcon />
-        </RailLink>
+        <OwnerMenu />
       </div>
     </nav>
   );

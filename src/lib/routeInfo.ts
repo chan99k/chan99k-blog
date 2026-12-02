@@ -1,14 +1,14 @@
 /**
- * pathname 하나로 셸(레일/사이드바/탭/바텀바)이 공통으로 판단해야 하는
+ * pathname 하나로 셸(레일, 메뉴 패널, 채팅바)이 공통으로 판단해야 하는
  * "이 페이지가 무슨 종류인가"를 한 곳에서 계산한다.
  *
- * 각 셸 조각(Sidebar, RightSidebar, BottomBar, TabsRow)이 이 로직을 각자
- * 다시 구현하면 경로 패턴이 흩어진다 — 여기 하나만 고치면 전부 맞는다.
+ * 셸 조각이 이 로직을 각자 다시 구현하면 경로 패턴이 흩어진다. 여기 하나만 고치면 전부 맞는다.
  */
 
 export type RouteInfo =
   | { kind: "home" }
   | { kind: "interview" }
+  | { kind: "write" }
   | { kind: "blogList" }
   | { kind: "blogCategory"; category: string }
   | { kind: "blogTag"; tag: string }
@@ -20,6 +20,7 @@ export type RouteInfo =
 export function getRouteInfo(pathname: string): RouteInfo {
   if (pathname === "/") return { kind: "home" };
   if (pathname === "/interview" || pathname === "/interview/") return { kind: "interview" };
+  if (pathname === "/write" || pathname === "/write/") return { kind: "write" };
 
   if (pathname === "/blog" || pathname === "/blog/") return { kind: "blogList" };
 
@@ -40,42 +41,50 @@ export function getRouteInfo(pathname: string): RouteInfo {
   return { kind: "other" };
 }
 
-/** 좌측 컨텍스트 사이드바를 보여줄 경로인가 (/ , /interview 는 숨긴다) */
-export function showsLeftSidebar(info: RouteInfo): boolean {
-  return (
-    info.kind === "blogList" ||
-    info.kind === "blogCategory" ||
-    info.kind === "blogTag" ||
-    info.kind === "blogPost" ||
-    info.kind === "projectsList" ||
-    info.kind === "projectDetail"
-  );
-}
+/**
+ * 메뉴 패널의 내용은 화면마다 다르다(C9K-398 결정 6).
+ * 내용이 정해지지 않은 화면(첫 화면, 면접, 글쓰기, 404)에는 패널이 없다.
+ */
+export type PanelView =
+  | { kind: "blog" }
+  | { kind: "post"; slug: string }
+  | { kind: "projects" }
+  | { kind: "project"; slug: string };
 
-/** 우측 사이드바를 보여줄 경로인가 (글 상세, 블로그 목록류) */
-export function showsRightSidebar(info: RouteInfo): boolean {
-  return (
-    info.kind === "blogPost" ||
-    info.kind === "blogList" ||
-    info.kind === "blogCategory" ||
-    info.kind === "blogTag"
-  );
+export function panelView(info: RouteInfo): PanelView | null {
+  switch (info.kind) {
+    case "blogList":
+    case "blogCategory":
+    case "blogTag":
+      return { kind: "blog" };
+    case "blogPost":
+      return { kind: "post", slug: info.slug };
+    case "projectsList":
+      return { kind: "projects" };
+    case "projectDetail":
+      return { kind: "project", slug: info.slug };
+    default:
+      return null;
+  }
 }
 
 /**
- * 좁은 화면 상단바(MobileTopBar)가 어느 폭부터 사라지는가.
- * 상단바는 사이드바가 자리를 잡기 전까지만 필요하다 — 글 상세는 우측 사이드바(xl,
- * 목차)가, 좌측 사이드바가 있는 페이지는 lg 가, 그 외에는 레일(md)이 대신한다.
- * 상단바와 레일의 위치 계산(AppShell)이 같은 값을 써야 해서 한 곳에 둔다.
+ * 방문자가 직접 바꾸기 전에 패널이 펴져 있는 화면인가(C9K-407 결정 2).
+ * 글 상세와 프로젝트 소개는 목차를 보며 읽는 화면이라 펴진 채 시작한다.
  */
-export type Breakpoint = "md" | "lg" | "xl";
-
-export function topBarHiddenFrom(info: RouteInfo): Breakpoint {
-  if (info.kind === "blogPost") return "xl";
-  return showsLeftSidebar(info) ? "lg" : "md";
+export function panelOpenByDefault(view: PanelView | null): boolean {
+  return view?.kind === "post" || view?.kind === "project";
 }
 
-/** 탭 행을 보여줄 경로인가 (블로그 목록 전용) */
-export function showsTabs(info: RouteInfo): boolean {
-  return info.kind === "blogList";
+/** 첫 화면에서는 레일을 숨기고 손잡이로 편다(C9K-419 결정 7) */
+export function hidesRail(info: RouteInfo): boolean {
+  return info.kind === "home";
+}
+
+/**
+ * 채팅바를 띄울 화면인가. 면접과 글쓰기는 화면 아래에 자기 입력창이 있어 겹친다.
+ * 면접 화면에 채팅바를 합치는 일은 그 화면을 다시 만드는 조각의 몫이다.
+ */
+export function showsChatBar(info: RouteInfo): boolean {
+  return info.kind !== "interview" && info.kind !== "write";
 }

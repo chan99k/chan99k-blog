@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { createMetadata } from "@/lib/metadata";
 import { getAllProjects } from "@/lib/content";
-import ProjectCard from "@/components/ProjectCard";
+import ProjectCard from "@/components/board/ProjectCard";
 
 export const metadata: Metadata = createMetadata({
   title: "projects",
@@ -27,12 +27,6 @@ export default function ProjectsPage() {
           >
             프로젝트
           </h1>
-          <span
-            className="text-body text-[var(--text-muted)]"
-            style={{ fontFamily: "var(--font-code)" }}
-          >
-            ({projects.length})
-          </span>
         </div>
       </header>
 
@@ -54,7 +48,7 @@ export default function ProjectsPage() {
           </div>
         </div>
       ) : (
-        <div className="mt-12 space-y-6">
+        <div className="board-grid mt-10">
           {projects.map((project) => (
             <ProjectCard key={project.slug} project={project} />
           ))}

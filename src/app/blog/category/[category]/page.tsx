@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CATEGORIES, getPostsByCategory, type Category } from "@/lib/content";
 import { createMetadata } from "@/lib/metadata";
-import PostListClient from "@/components/PostListClient";
+import PostBoard from "@/components/board/PostBoard";
 
 const CATEGORY_LABELS: Record<Category, string> = {
   infra: "인프라",
@@ -45,9 +45,10 @@ export default async function BlogCategoryPage({ params }: PageProps) {
   const label = CATEGORY_LABELS[category as Category];
 
   return (
-    <PostListClient
+    <PostBoard
       posts={posts}
       heading={`${label} 글`}
+      activeCategory={category as Category}
       emptyMessage={`아직 ${label} 카테고리에 작성된 글이 없습니다.`}
     />
   );
