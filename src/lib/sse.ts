@@ -12,6 +12,8 @@ export interface FinishFrame {
   ended?: boolean;
   /** 닫힌 면접의 종료 리포트. 서버가 만들지 못했으면 null */
   report?: ClosingReport | null;
+  /** 닫힌 면접을 서버가 세션 기록으로 남겼는가. 닫히지 않은 턴은 false 다 */
+  recorded?: boolean;
 }
 
 export interface SseCallbacks {

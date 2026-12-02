@@ -61,6 +61,11 @@ export interface UseInterview {
   rememberTurns: (turns: number) => void;
   /** 닫힌 면접의 종료 리포트. 닫히지 않았거나 리포트를 만들지 못했으면 null */
   report: ClosingReport | null;
+  /**
+   * 방금 끝난 면접을 서버가 세션 기록으로 남기지 못했다. 이 탭에서 끝난 면접에만 뜻이 있고,
+   * 새로고침하면 false 로 돌아간다(저장분에 싣지 않는다).
+   */
+  recordFailed: boolean;
 }
 
 export interface UseInterviewOptions {
@@ -93,6 +98,7 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
   const [error, setError] = useState<string | null>(null);
   const [turnsRemaining, setTurnsRemaining] = useState<number | null>(null);
   const [report, setReport] = useState<ClosingReport | null>(null);
+  const [recordFailed, setRecordFailed] = useState(false);
 
   // 서버에 확정된 대화(세션 id + 끝난 턴들). 스트리밍 중 부분 텍스트는 담지 않는다.
   const conversation = useRef<SavedInterview | null>(null);
@@ -175,6 +181,9 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
         }
         if (ended) {
           setReport(closing);
+          // 서버가 명시적으로 false 를 보냈을 때만 실패로 본다. 필드가 없는 응답
+          // (예전 워커, 오늘의 질문)을 실패로 읽지 않는다
+          setRecordFailed(frame.recorded === false);
           setPhase("ended");
         }
       },
@@ -297,5 +306,6 @@ export function useInterview(options: UseInterviewOptions = {}): UseInterview {
     turnsRemaining: turnsRemaining ?? savedTurns,
     rememberTurns,
     report: touched ? report : (restored?.report ?? null),
+    recordFailed: touched ? recordFailed : false,
   };
 }
