@@ -49,6 +49,14 @@ describe("없앤 주소 넘기기", () => {
     expect(res.headers.get("location")).toBe("/interview?q=2026-11-28");
   });
 
+  it("/about-me 는 / 로 넘어간다", async () => {
+    for (const path of ["/about-me", "/about-me/", "/about-me?x=1"]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("location"), path).toBe("/");
+    }
+  });
+
   it("날짜 모양이 아닌 d 는 버린다", async () => {
     for (const d of ["//evil.example", "2026-1-1", "x&next=1"]) {
       const res = await get(`/today?d=${encodeURIComponent(d)}`);

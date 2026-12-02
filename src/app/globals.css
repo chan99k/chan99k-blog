@@ -61,10 +61,8 @@
 
   /* --- 앱 셸 (워크벤치형 레이아웃) --- */
   --width-rail:           56px;  /* 좌측 아이콘 레일 */
-  --width-sidebar:       248px;  /* 좌측 컨텍스트 사이드바 */
-  --width-sidebar-right: 272px;  /* 우측 사이드바 (TOC, 관련 글) */
+  --width-sidebar:       264px;  /* 좌측 메뉴 패널 */
   --height-topbar:        52px;  /* 모바일 상단바 */
-  --height-bottombar:     28px;  /* 하단 상태줄 */
 }
 
 /* --- 라이트 모드 --- */
@@ -90,6 +88,10 @@
      팔레트에서 색을 자유롭게 고를 수 있는 자리가 여기뿐이라 여기만 벗어난다. */
   --glow:            rgba(139, 124, 246, 0.30);
   --glow-wide:       rgba(139, 124, 246, 0.13);
+  /* 채팅바의 유리. 뒤의 본문이 비쳐 보이고, 가장자리만 밝게 잡는다 */
+  --glass:           rgba(255, 255, 255, 0.82);
+  --glass-edge:      rgba(255, 255, 255, 0.85);
+  --accent-soft:     rgba(59, 95, 204, 0.10);   /* 카드의 제목 상자, 고른 제안 줄 */
   --entry-veil:      radial-gradient(
                        ellipse 78% 58% at 50% 34%,
                        rgba(59, 95, 204, 0.075),
@@ -97,7 +99,7 @@
                      );
 }
 
-/* --- 다크 모드 (data-theme 셀렉터 기반, ThemeToggle 제어) --- */
+/* --- 다크 모드 (data-theme 셀렉터 기반, 셸의 테마 토글이 제어) --- */
 [data-theme="dark"] {
   --bg-base:         #171C2A;
   --bg-surface:      #1E2231;
@@ -124,6 +126,9 @@
      쓰고 그 카드는 shadow를 쓰지 않으므로 한 요소에서 둘이 겹치지 않는다. */
   --glow:       rgba(167, 152, 255, 0.26);
   --glow-wide:  rgba(167, 152, 255, 0.11);
+  --glass:      rgba(30, 34, 49, 0.82);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --accent-soft: rgba(123, 159, 212, 0.16);
   --entry-veil: radial-gradient(
                   ellipse 78% 58% at 50% 34%,
                   rgba(123, 159, 212, 0.10),
@@ -591,8 +596,67 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
 }
 
 /* ============================================================
-   앱 셸 (워크벤치형 레이아웃) — src/components/shell/*
+   앱 셸: 레일, 메뉴 패널, 본문 — src/components/shell/*
    ============================================================ */
+
+.shell-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.shell-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* overflow-x 를 hidden 으로 두면 main 이 스크롤 컨테이너가 되어 그 안의 sticky(채팅바, 면접
+   입력창)가 화면이 아니라 움직이지 않는 main 에 붙는다. body 와 같은 이유로 clip 을 쓴다 */
+.shell-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+/* display 는 여기서 정하지 않는다. 층 밖의 규칙이 Tailwind 유틸리티(md:hidden)를 이긴다 */
+.shell-topbar {
+  height: var(--height-topbar);
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+/* body 가 min-height 만 갖고 있어 height:100% 는 기준이 없다. 뷰포트 기준 sticky 로 두어
+   글이 길어도 레일이 항상 화면 높이를 채운다 */
+.shell-rail {
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--width-rail);
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  padding: 12px 0;
+  z-index: 46;
+}
+
+.shell-rail-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
 
 /* 레일 아이콘 공용 버튼 */
 .shell-rail-icon {
@@ -615,9 +679,27 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   color: var(--text-primary);
 }
 
+.shell-rail-icon:disabled {
+  opacity: 0.35;
+  cursor: default;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+/* 칠한 강조는 현재 화면에만 쓴다 */
 .shell-rail-icon[aria-current="page"] {
   color: var(--accent);
-  background: var(--bg-subtle);
+  background: var(--accent-soft);
+}
+
+.shell-rail-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
 }
 
 .shell-rail-icon .shell-tooltip {
@@ -645,52 +727,704 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   transform: translateY(-50%) translateX(0);
 }
 
-/* 우측 사이드바처럼 화면 오른쪽 끝에 붙는 레일 아이콘은 툴팁을 반대쪽(왼쪽)으로 띄운다 —
-   기본 방향 그대로면 뷰포트 밖으로 잘려 나간다 */
-.shell-rail-icon.tooltip-left .shell-tooltip {
-  left: auto;
-  right: calc(100% + 10px);
-  transform: translateY(-50%) translateX(4px);
+/* 첫 화면에서 숨긴 레일을 꺼내는 손잡이 */
+.shell-handle {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  z-index: 46;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 4px 18px -6px var(--glow);
+  cursor: pointer;
 }
 
-.shell-rail-icon.tooltip-left:hover .shell-tooltip,
-.shell-rail-icon.tooltip-left:focus-visible .shell-tooltip {
-  transform: translateY(-50%) translateX(0);
+.shell-handle:hover {
+  color: var(--text-primary);
 }
 
-.shell-sidebar-link {
+/* 첫 화면의 레일과 손잡이는 늘 둘 다 그려져 있고, 여기서 하나만 보인다(LandingRail.tsx).
+   직접 고르기 전("auto")에는 소유자 표시가 있으면 레일, 없으면 손잡이다. 층 밖의 규칙이라
+   Tailwind 유틸리티(md:flex)를 이긴다 */
+.shell-rail[data-landing="closed"],
+html:not([data-owner="1"]) .shell-rail[data-landing="auto"],
+.shell-handle[data-landing="open"],
+html[data-owner="1"] .shell-handle[data-landing="auto"] {
+  display: none;
+}
+
+.shell-section-label {
+  display: block;
+  margin: 0 0 8px;
+  padding: 0 8px;
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* --- 메뉴 패널 --- */
+.shell-panel {
+  display: none;
+  flex-direction: column;
+  width: var(--width-sidebar);
+  flex-shrink: 0;
+  top: 0;
+  height: 100vh;
+  height: 100dvh;
+  border-right: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+/* 겹쳐 뜬 패널: 본문을 밀지 않는다. 폰에서는 메뉴 시트가 대신하므로 md 이상에서만 */
+@media (min-width: 768px) {
+  .shell-panel[data-mode="overlay"] {
+    display: flex;
+    position: fixed;
+    left: var(--width-rail);
+    z-index: 45;
+    box-shadow: 14px 0 34px -14px var(--glow);
+  }
+}
+
+/* 자리를 차지한 패널: 이 폭부터 본문을 옆으로 민다. ShellNav.tsx 의 DOCK_QUERY 와 같은 값이다.
+   정적 HTML 은 창 폭을 모른 채 docked 로 그려지므로, 좁은 창에서는 여기서 걸러 깜빡이지 않게 한다 */
+@media (min-width: 1100px) {
+  .shell-panel[data-mode="docked"] {
+    display: flex;
+    position: sticky;
+  }
+}
+
+/* 하이드레이션 전: 방문자가 기억시킨 선택을 정적 HTML 의 기본값보다 앞세운다(usePanelOpen.ts).
+   하이드레이션 뒤에는 data-mode 가 같은 결과를 내므로 이 두 규칙은 아무것도 바꾸지 않는다 */
+html[data-panel="0"] .shell-panel[data-mode="docked"] {
+  display: none;
+}
+
+@media (min-width: 1100px) {
+  html[data-panel="1"] .shell-panel[data-mode="hidden"] {
+    display: flex;
+    position: sticky;
+  }
+}
+
+.shell-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 10px 24px;
+}
+
+.shell-panel-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 8px;
+  border: none;
+  background: var(--accent);
+  opacity: 0;
+  cursor: col-resize;
+  transition: opacity 120ms ease;
+}
+
+.shell-panel-edge:hover,
+.shell-panel-edge:focus-visible {
+  opacity: 0.5;
+}
+
+.shell-panel-tab {
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.shell-panel-tab:hover {
+  color: var(--text-primary);
+}
+
+.shell-panel-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.shell-panel-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
   font-family: var(--font-body);
-  font-size: var(--text-body);
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  text-align: left;
   word-break: keep-all;
   transition: background 100ms ease, color 150ms ease;
 }
 
-.shell-sidebar-link:hover {
+.shell-panel-link:hover {
   background: var(--bg-subtle);
   color: var(--text-primary);
 }
 
-.shell-sidebar-link[aria-current="page"],
-.shell-sidebar-link.is-active {
+.shell-panel-link[aria-current="page"] {
   color: var(--accent);
   font-weight: 700;
 }
 
+/* --- 소유자 메뉴 --- */
+.shell-owner-menu {
+  position: absolute;
+  left: calc(100% + 12px);
+  bottom: 0;
+  z-index: 60;
+  width: 220px;
+  padding: 10px 8px 8px;
+  border-radius: var(--radius-xl);
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: 0 18px 50px -12px var(--glow);
+}
+
+.shell-owner-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-primary);
+}
+
+.shell-owner-item:hover {
+  background: var(--bg-subtle);
+}
+
+.shell-owner-item svg {
+  color: var(--text-secondary);
+  flex: none;
+}
+
+/* --- 글 상세의 읽기 진행 줄 --- */
+.shell-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.shell-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left;
+}
+
+/* ============================================================
+   채팅바 — src/components/chat/ChatBar.tsx
+   ============================================================ */
+
+/* 본문(main)의 마지막 자식이다. 본문이 짧으면 margin-top:auto 로 바닥에 붙고, 길면 sticky 로
+   화면 아래에 떠 있다. 감싸는 상자는 클릭을 받지 않아, 바 양옆의 본문을 그대로 누를 수 있다 */
+.chatbar-wrap {
+  position: sticky;
+  bottom: 0;
+  z-index: 40;
+  margin-top: auto;
+  display: grid;
+  justify-items: center;
+  padding: 24px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+
+.chatbar {
+  pointer-events: auto;
+  width: min(720px, 100%);
+  padding: 8px;
+  border-radius: 26px;
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow:
+    0 0 0 1px var(--glow-wide),
+    0 10px 40px -6px var(--glow),
+    0 0 80px var(--glow-wide),
+    inset 0 1px 0 var(--glass-edge);
+}
+
+.chatbar-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+}
+
+.chatbar-icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.chatbar-input-row input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  background: none;
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  color: var(--text-primary);
+  outline: none;
+}
+
+.chatbar-input-row input::placeholder {
+  color: var(--text-muted);
+}
+
+/* 입력 칸의 포커스는 바 전체의 테두리로 보인다 */
+.chatbar:focus-within {
+  border-color: var(--accent);
+}
+
+.chatbar-kbd,
+.chatbar-pill kbd {
+  flex: none;
+  font-family: var(--font-code);
+  font-size: 11px;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+@media (max-width: 767px) {
+  .chatbar-kbd {
+    display: none;
+  }
+}
+
+.chatbar-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg-surface);
+  cursor: pointer;
+}
+
+.chatbar-send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chatbar-pill {
+  pointer-events: auto;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 4px 18px -6px var(--glow);
+  cursor: pointer;
+}
+
+.chatbar-pill kbd {
+  border: none;
+  padding: 0;
+}
+
+.chatbar-list {
+  display: grid;
+  gap: 4px;
+  padding: 2px 2px 8px;
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+}
+
+.chatbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.chatbar-row[aria-selected="true"] {
+  background: var(--accent-soft);
+}
+
+.chatbar-row-label,
+.chatbar-row-tag {
+  flex: none;
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.chatbar-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chatbar-row-tag {
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  letter-spacing: 0;
+}
+
+.chatbar-row mark {
+  background: none;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.chatbar-notice {
+  margin: 0;
+  padding: 6px 12px 4px;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--text-secondary);
+  word-break: keep-all;
+}
+
+.chatbar-notice:empty {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .shell-rail-icon .shell-tooltip {
+  .shell-rail-icon .shell-tooltip,
+  .shell-panel-edge {
     transition: none;
   }
 }
 
+/* ============================================================
+   카드 게시판 — src/components/board/*
+   ============================================================ */
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 28px 16px;
+}
+
+.board-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.board-card:hover,
+.board-card:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+/* 제목만 카드 안쪽에 들어앉은 둥근 상자로 색을 다르게 한다. 카드 윗부분 전체를 칠하지 않는다 */
+.board-card-title {
+  margin: 10px 10px 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  font-family: var(--font-heading);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.55;
+  color: var(--text-primary);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.board-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 10px 22px 14px;
+}
+
+.board-card-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+/* 칩은 왼쪽, 날짜는 오른쪽 끝. margin-top:auto 로 카드 바닥에 붙는다 */
+.board-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.board-card-meta time {
+  margin-left: auto;
+  flex: none;
+}
+
+.board-card-meta time:first-child {
+  margin-left: 0;
+}
+
+.board-card-draft {
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius-pill);
+  padding: 0 8px;
+}
+
+/* 올렸을 때만 카드 아래 바깥에 뜨는 줄(태그, 읽는 시간, 기술 스택) */
+.board-card-hover {
+  position: absolute;
+  left: 10px;
+  top: calc(100% + 4px);
+  z-index: 5;
+  max-width: calc(100% - 20px);
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-base);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-code);
+  font-size: var(--text-meta);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.board-card:hover .board-card-hover,
+.board-card:focus-visible .board-card-hover {
+  opacity: 1;
+}
+
+.category-chip {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: var(--radius-pill);
+  padding: 1px 9px;
+  background: hsl(var(--chip-hue, 250) 70% 50% / 0.14);
+  color: color-mix(in oklab, hsl(var(--chip-hue, 250) 70% 45%) 55%, var(--text-primary));
+}
+
+.filter-chip {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 4px 12px;
+  font-family: var(--font-code);
+  font-size: 13px;
+  color: var(--text-secondary);
+  transition: border-color 150ms ease, color 150ms ease;
+}
+
+.filter-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filter-chip[aria-current="page"] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+/* 가로로 넘기는 카드 줄. 아래 여백은 카드 밖에 뜨는 줄이 잘리지 않게 하는 자리다 */
+.card-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-row-scroll {
+  display: flex;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding: 4px 2px 40px;
+  margin-bottom: -36px;
+}
+
+.card-row-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.card-row-scroll > * {
+  flex: 0 0 min(280px, 78vw);
+  height: auto;
+  scroll-snap-align: start;
+}
+
+.card-row-nav {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.card-row-nav:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 767px) {
+  .card-row-nav {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-card,
+  .board-card-hover,
+  .filter-chip {
+    transition: none;
+  }
+}
+
+/* ============================================================
+   첫 화면(포트폴리오) — src/app/page.tsx
+   ============================================================ */
+
+.landing-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: min(72vh, 640px);
+  padding-block: 72px 56px;
+  text-align: center;
+}
+
+/* 표어: 두 줄을 엇갈려 놓는다. 윗줄은 왼쪽으로, 아랫줄은 오른쪽으로 같은 만큼 민다 */
+.landing-motto {
+  --motto-shift: min(1.7em, 7vw);
+  font-family: var(--font-heading);
+  font-size: clamp(30px, 5.6vw, 72px);
+  font-weight: 700;
+  line-height: 1.14;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+}
+
+.landing-motto-line {
+  display: block;
+  white-space: nowrap;
+}
+
+.landing-motto-line:first-child {
+  transform: translateX(calc(var(--motto-shift) * -1));
+}
+
+.landing-motto-line:last-child {
+  transform: translateX(var(--motto-shift));
+  margin-top: 0.06em;
+}
+
+.landing-motto [data-tone="muted"] {
+  color: var(--text-secondary);
+}
+
+.landing-motto [data-tone="accent"] {
+  color: var(--accent);
+}
+
+.landing-motto [data-tone="strong"] {
+  font-weight: 800;
+}
+
+.landing-motto [data-tone="particle"] {
+  font-size: 0.62em;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+  margin-inline: 0.08em;
+}
+
+.landing-intro {
+  max-width: 46ch;
+  margin-top: 24px;
+  font-family: var(--font-body);
+  font-size: clamp(15px, 1.6vw, 19px);
+  line-height: 1.8;
+  color: var(--text-secondary);
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+
+.landing-intro p + p {
+  margin-top: 0.8em;
+}
+
+.landing-tag {
+  border-radius: var(--radius-pill);
+  padding: 3px 12px;
+  background: var(--bg-subtle);
+  font-family: var(--font-code);
+  font-size: 13px;
+  color: var(--text-secondary);
+}

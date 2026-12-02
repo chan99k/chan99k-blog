@@ -24,7 +24,8 @@ phase_1_static_blog:
     - Cloudflare 배포 (blog.chan99k.dev)
       # 2026-08-15: Pages → Workers Static Assets 단일 오리진으로 전환 결정 (ADR-034).
       # 코드·TF는 준비됐고 도메인 전환은 미실행 — 라이브는 아직 Pages다
-    - 전체 라우트 (홈/blog/projects/about-me/404/robots/sitemap/feed)
+    - 전체 라우트 (홈/blog/projects/404/robots/sitemap/feed)
+      # 2026-12-02: /about-me 는 / 로 합쳐졌다. 예전 주소는 워커가 / 로 넘긴다 (ADR-045 결정 1)
     - 다크모드, MDX 렌더링, 코드 하이라이팅
   post_phase1_additions:  # 로드맵 외 선행 구현
     - Giscus 댓글 (Phase 2 항목이었으나 2026-06 선행 구현)
@@ -120,8 +121,12 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         연습이 Claude Code 5시간 한도를 공유한다는 점을 인지하고 쓴다
     - name: 조회수 시스템
       status: not_started  # Workers + KV 필요
-    - name: Cmd+K 검색
-      status: not_started  # 포스트 10+ 이후
+    - name: 채팅바 검색과 이동
+      status: done  # 2026-12-02 (C9K-427). 검색 팔레트를 대신한다. 모델 호출 없음
+      adr: [ADR-045]
+      note: >
+        화면 아래의 채팅바 하나로 글과 프로젝트를 찾고 화면을 옮긴다. ⌘K 는 채팅바를
+        숨기고 보인다. 질문 줄은 초대 링크 안내만 한다(프리셋과 모델 답은 다음 조각).
     - name: 이미지 최적화 파이프라인 (ADR-029)
       status: not_started  # P2.3 Polish — 포스트 10편 또는 이미지 20개 초과 시 착수
     - name: GA4 / GSAP 랜딩 / Leitner Box

@@ -38,7 +38,7 @@ export default function WritePage() {
   }
 
   return (
-    // useSearchParams를 쓰므로 정적 export에서 Suspense 경계가 필요하다 (frontend.md, TabsRow와 같은 패턴)
+    // useSearchParams를 쓰므로 정적 export에서 Suspense 경계가 필요하다 (frontend.md, /interview 와 같은 패턴)
     <Suspense fallback={null}>
       <WriteApp />
     </Suspense>

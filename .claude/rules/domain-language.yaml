@@ -187,6 +187,7 @@ terms:
   Chat:
     ko: 채팅
     definition: 방문자가 채팅바로 묻고 대리인이 공개 자료를 근거로 답하는 기능
+    code: src/components/chat/ChatBar.tsx (채팅바. 지금은 검색과 이동만 한다), src/lib/chatbar.ts
     note: >
       소유자 면접(Interview)과 구분한다. 익명 방문자는 프리셋의 미리 쓴 답만 받고,
       자유 질문은 초대 링크 소지자만 모델로 답을 받는다 (ADR-036, ADR-045).

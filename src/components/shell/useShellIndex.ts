@@ -12,13 +12,16 @@ export type ShellPost = {
   publishedAt: string;
   readingTime: number;
   status: string;
-  toc: { title: string; url: string; items?: { title: string; url: string }[] }[];
+  toc: ShellToc;
 };
+
+export type ShellToc = { title: string; url: string; items?: { title: string; url: string }[] }[];
 
 export type ShellProject = {
   slug: string;
   title: string;
   permalink: string;
+  toc: ShellToc;
 };
 
 export type ShellIndex = {
@@ -29,7 +32,7 @@ export type ShellIndex = {
 const EMPTY: ShellIndex = { posts: [], projects: [] };
 
 // 모듈 스코프 캐시 — 셸은 모든 페이지에서 렌더되므로 네비게이션마다 다시
-// fetch하지 않는다(SearchPalette의 lazy-fetch 캐시와 같은 패턴).
+// fetch하지 않는다(채팅바의 useSearchIndex 캐시와 같은 패턴).
 let cache: ShellIndex | null = null;
 let inflight: Promise<ShellIndex> | null = null;
 
