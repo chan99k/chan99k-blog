@@ -91,7 +91,16 @@ function validEntry(x: unknown): x is FaqEntry {
     Array.isArray(x.blocks) &&
     x.blocks.every((block) => Array.isArray(block) && block.every(validInline)) &&
     Array.isArray(x.sources) &&
-    x.sources.every(validSource)
+    x.sources.every(validSource) &&
+    citesResolve(x)
+  );
+}
+
+/** 본문의 번호 칩이 모두 출처 목록에 있는가. 없는 출처를 가리키는 칩은 눌러도 열릴 곳이 없다 */
+function citesResolve(entry: Record<string, unknown>): boolean {
+  const have = new Set((entry.sources as Array<{ n: number }>).map((s) => s.n));
+  return (entry.blocks as Array<Array<{ t: string; n?: number }>>).every((block) =>
+    block.every((part) => part.t !== "cite" || (part.n !== undefined && have.has(part.n))),
   );
 }
 

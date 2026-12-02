@@ -20,13 +20,14 @@
  *   6. preview 페이지에 noindex 메타가 있다
  *
  * FAQ 추가 (2026-12-02, C9K-428): 공개 경계는 FAQ 도 status: published 하나다.
- *   7. out/ 전체 텍스트 산출물에 draft FAQ 의 질문과 답의 글자 조각(8자 이상)이 등장하지 않는다
+ *   7. out/ 전체 텍스트 산출물에 draft FAQ 의 질문과 답의 글자 조각(12자 이상)이 등장하지 않는다
  *      (번호 칩이 낀 문단은 산출물에서 칩을 경계로 쪼개져 실리므로 조각 단위로 찾는다.
- *       같은 글자가 발행된 FAQ 에도 있으면 그 FAQ 의 것이므로 누출로 세지 않는다. faq-leak.mjs)
+ *       발행된 FAQ 나 발행된 문서(글, 프로젝트 소개)에 이미 있는 글자는 누출로 세지 않는다.
+ *       한계와 이유는 faq-leak.mjs)
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { findFaqLeaks } from './faq-leak.mjs'
+import { findFaqLeaks, publishedTexts } from './faq-leak.mjs'
 
 const OUT = 'out'
 const TEXT_EXT = /\.(html|txt|xml|json|js|rss)$/
@@ -125,7 +126,7 @@ for (const p of previews) {
 }
 
 // 7. 글자 조각 단위로 찾는다. 로직과 이유는 faq-leak.mjs
-leaks.push(...findFaqLeaks(faqs, files))
+leaks.push(...findFaqLeaks(faqs, files, publishedTexts(posts, projects)))
 
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)

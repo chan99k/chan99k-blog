@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { FaqEntry, FaqSource } from "@/lib/faq";
 import { HANDWRITTEN_LABEL, SOURCE_KIND_LABEL } from "@/lib/faq";
 import { openSource } from "./conversationStore";
@@ -19,8 +21,25 @@ export function sourceLabel(source: FaqSource): string {
  * 카드는 눈으로 보는 보조라서 스크린리더에서는 숨긴다(이름에 같은 정보가 있다).
  */
 function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: string }) {
+  // 카드는 position:fixed 로 띄운다. 스크롤하는 대화창 안에 absolute 로 두면 카드 높이만큼 스크롤 영역이
+  // 커져, 스크롤바가 생기는 환경에서 글이 다시 줄바꿈되며 누르려던 칩이 밀린다(click 이 사라진다)
+  const [at, setAt] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+
+  const show = (el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 308));
+    // 위쪽에 자리가 있으면 칩 위에, 없으면 아래에 띄운다
+    setAt(rect.top > 190 ? { left, bottom: window.innerHeight - rect.top + 6 } : { left, top: rect.bottom + 6 });
+  };
+
   return (
-    <span className="chat-cite-wrap">
+    <span
+      className="chat-cite-wrap"
+      onMouseEnter={(e) => show(e.currentTarget)}
+      onMouseLeave={() => setAt(null)}
+      onFocus={(e) => show(e.currentTarget)}
+      onBlur={() => setAt(null)}
+    >
       <button
         type="button"
         className="chat-cite"
@@ -32,14 +51,19 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
       >
         {source.n}
       </button>
-      <span className="chat-cite-card" aria-hidden="true">
-        <span className="chat-cite-card-head">
-          <span className="chat-badge">{SOURCE_KIND_LABEL[source.kind]}</span>
-          <span className="chat-cite-card-title">{source.title}</span>
-        </span>
-        {source.sectionTitle && <span className="chat-cite-card-section">{source.sectionTitle}</span>}
-        <span className="chat-cite-card-text">{citedText(source)}</span>
-      </span>
+      {at &&
+        // body 로 띄운다. 대화창에 backdrop-filter 가 있어 그 안의 fixed 는 화면이 아니라 대화창을 기준으로 놓인다
+        createPortal(
+          <span className="chat-cite-card" aria-hidden="true" style={at}>
+            <span className="chat-cite-card-head">
+              <span className="chat-badge">{SOURCE_KIND_LABEL[source.kind]}</span>
+              <span className="chat-cite-card-title">{source.title}</span>
+            </span>
+            {source.sectionTitle && <span className="chat-cite-card-section">{source.sectionTitle}</span>}
+            <span className="chat-cite-card-text">{citedText(source)}</span>
+          </span>,
+          document.body,
+        )}
     </span>
   );
 }

@@ -300,6 +300,9 @@ export default function ChatBar() {
         <button
           type="button"
           className="chat-resume"
+          // 눌러도 입력 칸의 포커스를 가져가지 않는다. 제안 목록이 열려 있으면 포커스를 잃는 순간 목록이
+          // 닫히며 버튼이 밀려 click 이 사라진다(chatbar-row 와 같은 이유)
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             setExpanded(true);
             // 펴면 포커스는 입력 칸이다(C9K-407 결정 9). 누른 버튼은 사라지므로 두면 포커스가 body 로 떨어진다

@@ -113,6 +113,12 @@ describe("parseFaqPayload (받은 JSON 의 판과 모양을 믿지 않는다)", 
     expect(parsed?.faqs.map((f) => f.id)).toEqual(["a"]);
   });
 
+  it("번호 칩이 없는 출처를 가리키는 항목은 건너뛴다", () => {
+    const dangling = { ...good, id: "dangling", blocks: [[{ t: "text", v: "답" }, { t: "cite", n: 2 }]] };
+    const noSources = { ...good, id: "no-sources", sources: [] };
+    expect(parseFaqPayload(payload({ faqs: [dangling, noSources, good] }))?.faqs.map((f) => f.id)).toEqual(["a"]);
+  });
+
   it("postProjects 가 틀리면 빈 대응으로 둔다", () => {
     expect(parseFaqPayload(payload({ postProjects: "x" }))?.postProjects).toEqual({});
     expect(parseFaqPayload(payload({ postProjects: { a: 1, b: "p" } }))?.postProjects).toEqual({ b: "p" });

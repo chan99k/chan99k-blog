@@ -1309,12 +1309,11 @@ html[data-chat-open] {
 }
 
 .chat-cite-card {
-  display: none;
-  position: absolute;
-  left: 0;
-  top: calc(100% + 6px);
-  z-index: 5;
-  width: min(300px, 70vw);
+  position: fixed;
+  z-index: 70;
+  display: grid;
+  gap: 4px;
+  width: min(300px, calc(100vw - 16px));
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1322,12 +1321,7 @@ html[data-chat-open] {
   box-shadow: 0 8px 24px -8px var(--glow);
   font-size: 13px;
   line-height: 1.5;
-}
-
-.chat-cite-wrap:hover .chat-cite-card,
-.chat-cite-wrap:focus-within .chat-cite-card {
-  display: grid;
-  gap: 4px;
+  pointer-events: none;
 }
 
 .chat-cite-card-head {
