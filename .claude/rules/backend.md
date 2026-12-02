@@ -18,6 +18,7 @@ paths:
 | 배포 구조 | ADR-034 | Pages 폐기, Worker 하나가 `out/` + `/api/*`. 자산 우선(무과금), `run_worker_first` 미사용 |
 | 계층 경계 | ADR-035 | domain → application → infrastructure/interfaces. ESLint `no-restricted-imports`로 기계 검사 |
 | 접근 모델 | ADR-036 | owner(`/admin` Cloudflare Access) + reviewer(초대 링크). **인증 없는 모델 호출 경로 0** |
+| 면접 경로 | ADR-045 결정 1 | 면접은 owner 전용. 화면 `/interview`, API `/api/admin/interview/*`(authMiddleware + ownerOnly). 초대 링크의 쿠키는 403. `/admin?next=` 는 같은 오리진 경로만 받는다 |
 | 질문 SSOT | ADR-037 | 질문은 워커 도메인 소유. 브라우저는 표시용 사본, 전송은 `questionId` |
 | 비용 통제 | ADR-024(개정 036) | owner 카운터 면제, reviewer 총 15턴 AND 21일, 전역 월 15,000원 |
 | RAG | ADR-026 | Cloudflare Vectorize + 4-phase 플로우 (pgvector 아님). 미착수 |

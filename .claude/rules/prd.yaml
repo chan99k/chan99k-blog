@@ -82,8 +82,12 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
       status: deployed  # 2026-08-17 라이브. 프로비저닝·도메인 전환 완료
       adr: [ADR-034 배포구조, ADR-035 계층경계, ADR-036 접근모델, ADR-037 질문 SSOT]
       done:
-        - 루트(`/`)가 면접 진입 화면 — 랜덤 질문 + 답변 입력 → 같은 페이지에서 채팅 전환
-        - owner(/admin Cloudflare Access) + reviewer(초대 링크) 2-tier, 익명은 모델 호출 0
+        - 면접 진입 화면 — 랜덤 질문 + 답변 입력 → 같은 페이지에서 채팅 전환.
+          2026-12-02 `/` 에서 `/interview` 로 옮겼고 owner 전용이 됐다(ADR-045 결정 1, C9K-426).
+          `/interview?q=<질문 id>` 는 그 질문을 고정한다. `/` 는 임시 첫 화면이다(포트폴리오 전환은 다음 조각)
+        - owner(/admin Cloudflare Access) + reviewer(초대 링크) 2-tier, 익명은 모델 호출 0.
+          면접 API 는 `/api/admin/interview/*` 이고 초대 링크의 쿠키로는 부를 수 없다.
+          초대 링크(`/?invite=`)는 안내만 보여 준다(질문 채팅은 뒤 조각)
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
         - 프로비저닝 완료 — KV×4, 시크릿 2종, 코퍼스(발행글 1건+페르소나), 커스텀 도메인
@@ -96,7 +100,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
       status: deployed  # 2026-09-28 라이브, 2026-11-28 owner 실사용 확인
       adr: [ADR-035 계층경계, ADR-036 접근모델, ADR-038 AI Gateway, ADR-041 턴 환불, ADR-042 egress, ADR-043 주체 접두사]
       note: >
-        매일 Cron이 한 편을 골라 Slack으로 알리고(`#hermes` 채널), owner가 `/today`에서
+        매일 Cron이 한 편을 골라 Slack으로 알리고(`#hermes` 채널), owner가 `/interview?q=<날짜>`에서
         음성 또는 타이핑으로 1문항 + 꼬리질문 2~3개에 답한다. 답은 AnswerTurn을 그대로
         재사용하고 프롬프트만 글 한 편으로 좁힌다. 막힘 기록(StuckRecord)은 KV `DRILLS`에
         TTL 없이 쌓이고, 월 단위 export 라우트가 하위 프로젝트 2(Kotlin 백엔드) 이관 경로다.

@@ -117,24 +117,33 @@ self-hosted 애플리케이션을 **hostname + path**(`blog.chan99k.dev/admin`)�
 앱 생성 후 AUD 태그를 `terraform.tfvars`의 `access_aud`에 넣고 `apply` → `wrangler deploy`를
 다시 한다. AUD가 placeholder인 동안 `/admin`은 401이므로 2단 배포는 불가피하다.
 
+면접이 `/interview` 로 옮겨 가면서(ADR-045 결정 1, C9K-426) **같은 앱의 적용 경로에
+`blog.chan99k.dev/interview*` 를 더한다.** 앱을 새로 만들지 않는다. AUD 가 달라지면 워커가
+JWT 를 거부한다. 이 경로를 더하기 전에도 면접 API(`/api/admin/interview/*`)는 owner 쿠키
+없이는 답하지 않으므로, 순서는 배포 먼저, 경로 추가 나중이어도 된다. `/api/*` 에는 걸지 않는다.
+
 ## 검증 (시크릿 창 = 미인증 브라우저)
 
 ```
-GET  https://blog.chan99k.dev/              → 200, 면접 진입 화면
+GET  https://blog.chan99k.dev/              → 200, 첫 화면 (로그인 화면이 아니다)
 GET  https://blog.chan99k.dev/blog/<발행글>  → 200
 GET  https://blog.chan99k.dev/없는경로       → 404 (out/404.html)
 GET  https://blog.chan99k.dev/health        → {"ok":true}
 GET  https://blog.chan99k.dev/api/없는것     → 404 JSON (HTML이면 라우팅이 틀린 것)
 GET  https://blog.chan99k.dev/admin         → cloudflareaccess.com 로그인으로 302
-POST /api/interview/sessions (쿠키 없음)     → 401
+GET  https://blog.chan99k.dev/interview     → cloudflareaccess.com 로그인으로 302 (경로를 더한 뒤)
+GET  https://blog.chan99k.dev/today         → /interview 로 302
+POST /api/admin/interview/sessions (쿠키 없음) → 401
+POST /api/interview/sessions                → 404 (없앤 경로)
 ```
 
-`/`가 열리면서 `/admin`만 막히는지가 핵심이다. 둘 다 막히면 Access를 도메인·워커 단위로
+`/`가 열리면서 `/admin`과 `/interview`만 막히는지가 핵심이다. 둘 다 막히면 Access를 도메인·워커 단위로
 건 것이므로 즉시 되돌린다.
 
-마지막으로 초대 왕복을 1회 돈다 — `scripts/mint-invite.mjs`로 발급 → KV 등록 →
-`?invite=`로 진입 → 실제 한 턴 대화 → `scripts/list-invites.mjs --remote`에 사용턴이
-찍히는지. 여기서 처음으로 Claude 스트리밍 정상 경로가 실측된다.
+마지막으로 두 가지를 1회씩 돈다. 초대 링크: `scripts/mint-invite.mjs`로 발급 → KV 등록 →
+`/?invite=`로 진입 → 안내가 보이고 `scripts/list-invites.mjs`에 방문 시각이 찍히는지.
+초대 링크는 면접을 열지 않으므로(ADR-045 결정 1) 사용턴은 늘지 않는다. 면접: owner 로
+`/interview`에 들어가 실제 한 턴을 주고받는다. Claude 스트리밍 정상 경로는 여기서 실측된다.
 
 ## 경계
 
