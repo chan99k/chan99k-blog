@@ -1,7 +1,7 @@
 import type { ClosingReport } from "../../domain/interview/ClosingReport";
 import type { KeyStore, SessionRecordStore } from "../ports";
 import { answerTurn, type AnswerTurnDeps } from "./AnswerTurn";
-import { recordSession } from "./RecordSession";
+import { recordSession, RecordSessionError, type RecordStage } from "./RecordSession";
 
 export interface AnswerInterviewTurnInput {
   key: string;
@@ -11,11 +11,16 @@ export interface AnswerInterviewTurnInput {
   /** AnswerTurnInput.turnsRemaining 과 같다. owner 는 null */
   turnsRemaining?: number | null;
   /**
-   * 세션 기록을 남기다 실패했을 때 원인을 받는다. 턴은 실패로 끝나지 않으므로(아래 주석)
-   * 이 통로가 없으면 `recorded: false` 의 원인을 볼 방법이 없다. 로그로 남기는 일은
-   * 호출부(라우트)가 한다. application 은 로그를 모른다
+   * 세션 기록을 남기다 실패했을 때 어느 단계였는지와 원인을 받는다. 턴은 실패로 끝나지
+   * 않으므로(아래 주석) 이 통로가 없으면 `recorded: false` 의 원인을 볼 방법이 없다.
+   * 로그로 남기는 일은 호출부(라우트)가 한다. application 은 로그를 모른다
    */
-  onRecordFailure?: (cause: unknown) => void;
+  onRecordFailure?: (failure: RecordFailure) => void;
+}
+
+export interface RecordFailure {
+  stage: RecordStage | "unknown";
+  cause: unknown;
 }
 
 export interface InterviewTurnFinish {
@@ -59,7 +64,11 @@ export async function answerInterviewTurn(
         const record = await recordSession(deps, { session, report, now: input.now });
         return { ended, report, recorded: record !== null };
       } catch (cause) {
-        input.onRecordFailure?.(cause);
+        input.onRecordFailure?.(
+          cause instanceof RecordSessionError
+            ? { stage: cause.stage, cause: cause.cause }
+            : { stage: "unknown", cause },
+        );
         return { ended, report, recorded: false };
       }
     },

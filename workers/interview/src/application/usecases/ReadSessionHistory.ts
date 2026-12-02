@@ -1,5 +1,6 @@
 import type { Message } from "../../domain/interview/Session";
 import {
+  belongsTo,
   summarize,
   type SessionSummary,
   type StoredReport,
@@ -29,9 +30,14 @@ export async function readSessionHistory(
   input: { keyId: string; sessionId: string },
 ): Promise<ReadSessionHistoryResult> {
   const record = await deps.records.findRecord(input.keyId, input.sessionId);
-  if (!record) throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
+  // 기록 본문이 요청과 다른 주체나 세션의 것이면 없는 것으로 본다. 아래의 키 대조도
+  // 기록이 아니라 요청(인증된 주체)을 기준으로 한다. 기록 본문을 기준으로 삼으면
+  // 본문이 통째로 남의 것일 때 대조가 통과해 버린다
+  if (!record || !belongsTo(record, input)) {
+    throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
+  }
 
-  const of = { keyId: record.keyId, sessionId: record.sessionId };
+  const of = { keyId: input.keyId, sessionId: input.sessionId };
   const transcript = record.transcriptKey
     ? await deps.records.readTranscript(of, record.transcriptKey)
     : null;

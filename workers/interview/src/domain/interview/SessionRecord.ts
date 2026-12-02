@@ -98,6 +98,14 @@ export function sessionRecordOf(
   };
 }
 
+/** 이 기록이 그 주체의 그 세션의 것인가. 저장소가 돌려준 기록을 그대로 믿지 않으려고 쓴다 */
+export function belongsTo(
+  record: Pick<SessionRecord, "keyId" | "sessionId">,
+  who: { keyId: string; sessionId: string },
+): boolean {
+  return record.keyId === who.keyId && record.sessionId === who.sessionId;
+}
+
 export function isDeleted(record: SessionRecord): boolean {
   return record.deletedAt !== null;
 }

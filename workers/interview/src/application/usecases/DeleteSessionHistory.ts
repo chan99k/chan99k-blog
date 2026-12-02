@@ -1,4 +1,5 @@
 import {
+  belongsTo,
   isDeleted,
   markDeleted,
   summarize,
@@ -29,14 +30,17 @@ export async function deleteSessionHistory(
   input: DeleteSessionHistoryInput,
 ): Promise<SessionSummary> {
   const record = await deps.records.findRecord(input.keyId, input.sessionId);
-  if (!record) throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
+  // 기준은 기록 본문이 아니라 요청이다(ReadSessionHistory 와 같은 이유)
+  if (!record || !belongsTo(record, input)) {
+    throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
+  }
   if (isDeleted(record)) return summarize(record);
 
-  const of = { keyId: record.keyId, sessionId: record.sessionId };
+  const of = { keyId: input.keyId, sessionId: input.sessionId };
   if (record.transcriptKey) await deps.records.remove(of, record.transcriptKey);
   if (record.reportKey) await deps.records.remove(of, record.reportKey);
   // 기록의 주인을 위에서 확인했으므로 이 세션 id 는 이 주체의 것이다
-  await deps.sessions.remove(record.sessionId);
+  await deps.sessions.remove(input.sessionId);
 
   const deleted = markDeleted(record, input.now.toISOString());
   await deps.records.saveRecord(deleted);

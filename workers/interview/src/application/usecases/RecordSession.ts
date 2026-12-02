@@ -17,6 +17,24 @@ export interface RecordSessionInput {
   now: Date;
 }
 
+/** 기록의 어느 단계인가. 실패를 알릴 때 "어디서"를 말하는 데 쓴다 */
+export type RecordStage = "owner" | "existing" | "transcript" | "report" | "record";
+
+/**
+ * 세션 기록을 남기다 실패했다. 어느 단계였는지와 원인을 든다.
+ * 문구에는 단계만 넣는다. 원인의 문구에는 저장소 키(주체의 주소 포함)가 섞일 수 있어서,
+ * 이 오류를 그대로 로그에 찍어도 그 글자가 따라 나가지 않게 한다. 원인은 cause 로 든다.
+ */
+export class RecordSessionError extends Error {
+  constructor(
+    public readonly stage: RecordStage,
+    cause: unknown,
+  ) {
+    super(`세션 기록 실패 (${stage})`, { cause });
+    this.name = "RecordSessionError";
+  }
+}
+
 /**
  * 끝난 면접을 세션 기록으로 남긴다 (ADR-045 결정 10). 남기지 않았으면 null 을 돌려준다.
  *
@@ -28,7 +46,14 @@ export interface RecordSessionInput {
  * 원문, 리포트, 기록 순서로 쓴다. 기록을 마지막에 써야 목록에 보이는 기록이 항상 읽을 수
  * 있는 원문을 가리킨다. 중간에 실패하면 그때까지 쓴 원문과 리포트를 지우고 실패를 던진다.
  * 기록이 없는 원문은 화면에서 읽을 수도 지울 수도 없어서, 남겨 두면 만료 없이 떠돈다.
- * 닫힌 세션은 다시 답할 수 없으므로 이 함수가 같은 세션으로 다시 불리는 경로도 없다.
+ *
+ * 이미 기록이 있는 세션은 다시 쓰지 않고 있는 기록을 돌려준다. 키가 세션마다 하나로
+ * 정해져 있어서, 두 번째 기록이 실패해 되돌리면 첫 번째 기록이 가리키는 원문을 지우게
+ * 된다. 닫힌 세션은 다시 답할 수 없지만, 마지막 턴 요청이 동시에 둘 들어오면 둘 다
+ * 닫힘 확인을 지나 여기까지 올 수 있다(AnswerTurn 에 잠금이 없다).
+ * NOTE 이 확인과 쓰기 사이에도 잠금은 없다. 두 요청이 모두 "기록 없음"을 본 뒤 한쪽의
+ * 쓰기가 실패하면 여전히 다른 쪽의 원문을 지울 수 있다. KV 에는 조건부 쓰기가 없어
+ * 여기서 닫을 수 없는 틈이고, owner 한 사람이 같은 답을 동시에 두 번 보내야 닿는다.
  */
 export async function recordSession(
   deps: { records: SessionRecordStore; keys: KeyStore },
@@ -36,20 +61,29 @@ export async function recordSession(
 ): Promise<SessionRecord | null> {
   const { session, report } = input;
   const keyId = session.key;
-
-  const owner = await deps.keys.find(keyId);
-  if (!owner || !isOwner(owner)) return null;
-
   const of = { keyId, sessionId: session.sessionId };
+
+  let stage: RecordStage = "owner";
   const written: ArchiveKey[] = [];
   try {
+    const owner = await deps.keys.find(keyId);
+    if (!owner || !isOwner(owner)) return null;
+
+    stage = "existing";
+    const existing = await deps.records.findRecord(keyId, session.sessionId);
+    if (existing) return existing;
+
+    stage = "transcript";
     const transcriptKey = await deps.records.saveTranscript(keyId, transcriptOf(session));
     written.push(transcriptKey);
+
+    stage = "report";
     const reportKey = report
       ? await deps.records.saveReport(keyId, storedReportOf(session, report))
       : null;
     if (reportKey) written.push(reportKey);
 
+    stage = "record";
     const record = sessionRecordOf(session, {
       endedAt: input.now.toISOString(),
       transcriptKey,
@@ -60,6 +94,6 @@ export async function recordSession(
   } catch (cause) {
     // 되돌리는 삭제가 또 실패해도 호출부가 알아야 할 것은 처음의 실패다
     await Promise.allSettled(written.map((key) => deps.records.remove(of, key)));
-    throw cause;
+    throw new RecordSessionError(stage, cause);
   }
 }

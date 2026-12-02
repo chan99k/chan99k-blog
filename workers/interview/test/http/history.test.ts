@@ -3,7 +3,8 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
-import { logRecordFailure } from "../../src/interfaces/http/routes/interview";
+import { createApp } from "../../src/interfaces/http/app";
+import { containerFor } from "../../src/interfaces/http/container";
 
 const ME = "owner:history@example.com";
 const OTHER = "owner:history-other@example.com";
@@ -313,20 +314,50 @@ describe("이전 기록", () => {
   });
 });
 
-describe("기록 실패 로그", () => {
-  it("원인의 이름과 문구를 남기고, 주체의 주소는 가리고, 길이를 자른다", () => {
+describe("기록이 실패한 면접", () => {
+  it("턴은 끝나고 recorded:false 가 나가며, 라우트가 단계와 종류만 로그에 남긴다", async () => {
+    // 기록 저장만 실패하는 저장소를 꽂은 앱. 나머지 어댑터는 워커의 것 그대로다
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          records: {
+            ...container.records,
+            saveRecord: async () => {
+              throw new TypeError(`put failed for session:${ME}:x\n제 답변은 메타스페이스입니다`);
+            },
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const call = (path: string, body: unknown) =>
+      app.request(`${BASE}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify(body),
+      }, env);
+
+    const created = await call("/sessions", { questionId: "java-gc-pause" });
+    const { sessionId } = (await created.json()) as { sessionId: string };
+    mockClaude(`마무리 ${REPORT}`);
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let text: string;
     try {
-      logRecordFailure(new TypeError(`put failed for transcript:${ME}:abc ${"x".repeat(500)}`), ME);
-      logRecordFailure("문자열로 던진 것", ME);
-      const lines = spy.mock.calls.map((call) => String(call[0]));
-      expect(lines[0]).toContain("[history] record failed name=TypeError");
-      expect(lines[0]).toContain("transcript:<key>:abc");
-      expect(lines[0]).not.toContain(ME);
-      expect(lines[0].length).toBeLessThan(260);
-      expect(lines[1]).toContain("name=string");
+      const res = await call(`/sessions/${sessionId}/messages`, { content: "제 답변은 메타스페이스입니다" });
+      expect(res.status).toBe(200);
+      text = await res.text();
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[history] record failed stage=record kind=TypeError"]);
     } finally {
       spy.mockRestore();
     }
+    expect(text).toContain('"ended":true');
+    expect(text).toContain('"recorded":false');
+    expect(text).toContain("총평입니다");
+    // 실패한 세션의 원문과 리포트는 남지 않는다
+    expect(await env.DRILLS.get(`transcript:${ME}:${sessionId}`)).toBeNull();
+    expect(await env.DRILLS.get(`report:${ME}:${sessionId}`)).toBeNull();
   });
 });

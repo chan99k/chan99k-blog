@@ -180,7 +180,7 @@ describe("면접을 끝내면 세션 기록이 생긴다", () => {
       },
     };
     const causes: unknown[] = [];
-    const onRecordFailure = (cause: unknown) => void causes.push(cause);
+    const onRecordFailure = (failure: unknown) => void causes.push(failure);
 
     await startSession(w, { key: ME, now: NOW, sessionId: "ok" });
     const ok = await answerInterviewTurn(
@@ -197,7 +197,8 @@ describe("면접을 끝내면 세션 기록이 생긴다", () => {
     );
     expect((await bad.onComplete(`끝 ${REPORT}`)).recorded).toBe(false);
     expect(causes).toHaveLength(1);
-    expect((causes[0] as Error).message).toBe("KV down");
+    expect(causes[0]).toMatchObject({ stage: "record" });
+    expect(((causes[0] as { cause: Error }).cause).message).toBe("KV down");
     // 실패한 세션의 키는 남지 않는다
     expect(w.records.keys().filter((k) => k.endsWith(":bad"))).toEqual([]);
   });
@@ -350,8 +351,74 @@ describe("지우기", () => {
   });
 });
 
+describe("저장소가 요청과 다른 기록을 돌려줘도 남의 것을 읽거나 지우지 않는다", () => {
+  // 기록 본문이 통째로 남의 것인 경우다. keyId, sessionId, 두 키가 서로는 맞아서
+  // 기록 본문을 기준으로 대조하면 통과해 버린다. 기준은 요청(인증된 주체)이어야 한다
+  async function crossed() {
+    const w = world();
+    await playTurn(w, { key: OTHER, sessionId: "s9", reply: `남의 면접 ${REPORT}` });
+    const theirs = await w.records.findRecord(OTHER, "s9");
+    const records: SessionRecordStore = {
+      ...w.records,
+      findRecord: async (keyId, sessionId) =>
+        keyId === ME && sessionId === "s1" ? theirs : w.records.findRecord(keyId, sessionId),
+    };
+    return { w, deps: { ...w, records } };
+  }
+
+  it("읽기는 없는 기록으로 끝난다", async () => {
+    const { deps } = await crossed();
+    await expect(readSessionHistory(deps, { keyId: ME, sessionId: "s1" })).rejects.toMatchObject({
+      code: "RECORD_NOT_FOUND",
+    });
+  });
+
+  it("지우기는 없는 기록으로 끝나고 남의 원문, 리포트, 진행 세션이 그대로다", async () => {
+    const { w, deps } = await crossed();
+    const before = w.records.keys();
+    await expect(deleteSessionHistory(deps, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toMatchObject({
+      code: "RECORD_NOT_FOUND",
+    });
+    expect(w.records.keys()).toEqual(before);
+    expect(w.sessions.ids()).toEqual(["s9"]);
+    expect((await readSessionHistory(w, { keyId: OTHER, sessionId: "s9" })).messages).toHaveLength(3);
+  });
+});
+
+describe("이미 기록된 세션을 다시 기록하려 할 때", () => {
+  it("두 번째 기록이 실패해도 첫 번째 기록의 원문과 리포트가 남는다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    const before = w.records.keys();
+    const session = (await w.sessions.find("s1"))!;
+    const broken: SessionRecordStore = {
+      ...w.records,
+      saveRecord: async () => {
+        throw new Error("KV down");
+      },
+    };
+    await recordSession(
+      { ...w, records: broken },
+      { session, report: { summary: "a", strengths: "b", weaknesses: "c", next: "d" }, now: NOW },
+    ).catch(() => undefined);
+    expect(w.records.keys()).toEqual(before);
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: "s1" })).messages).toHaveLength(3);
+  });
+
+  it("이미 있는 기록을 그대로 돌려주고 다시 쓰지 않는다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    const first = await w.records.findRecord(ME, "s1");
+    const session = (await w.sessions.find("s1"))!;
+    const again = await recordSession(w, { session, report: null, now: new Date("2026-12-09T00:00:00.000Z") });
+    expect(again).toEqual(first);
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: "s1" })).report).not.toBeNull();
+  });
+});
+
 describe("recordSession 이 중간에 실패하면 아무 키도 남기지 않는다", () => {
   const REPORT_VALUE = { summary: "a", strengths: "b", weaknesses: "c", next: "d" };
+  const STAGE_OF = { saveTranscript: "transcript", saveReport: "report", saveRecord: "record" } as const;
 
   it.each(["saveTranscript", "saveReport", "saveRecord"] as const)("%s 가 실패한 경우", async (failing) => {
     const w = world();
@@ -362,9 +429,29 @@ describe("recordSession 이 중간에 실패하면 아무 키도 남기지 않�
         throw new Error("KV down");
       },
     };
+    const err = await recordSession(
+      { ...w, records: broken },
+      { session, report: REPORT_VALUE, now: NOW },
+    ).catch((e) => e);
+    // 어느 단계였는지 알려 주고, 오류의 문구에는 원인의 글자를 옮기지 않는다
+    expect(err).toMatchObject({ name: "RecordSessionError", stage: STAGE_OF[failing] });
+    expect(err.message).not.toContain("KV down");
+    expect(err.cause.message).toBe("KV down");
+    expect(w.records.keys()).toEqual([]);
+  });
+
+  it("owner 확인이나 기존 기록 확인이 실패해도 단계를 알려 주고 아무것도 쓰지 않는다", async () => {
+    const w = world();
+    const { session } = await startSession(w, { key: ME, now: NOW, sessionId: "s1" });
+    const down = async () => {
+      throw new Error("KV down");
+    };
     await expect(
-      recordSession({ ...w, records: broken }, { session, report: REPORT_VALUE, now: NOW }),
-    ).rejects.toThrow("KV down");
+      recordSession({ ...w, keys: { ...w.keys, find: down } }, { session, report: null, now: NOW }),
+    ).rejects.toMatchObject({ stage: "owner" });
+    await expect(
+      recordSession({ ...w, records: { ...w.records, findRecord: down } }, { session, report: null, now: NOW }),
+    ).rejects.toMatchObject({ stage: "existing" });
     expect(w.records.keys()).toEqual([]);
   });
 
@@ -381,7 +468,7 @@ describe("recordSession 이 중간에 실패하면 아무 키도 남기지 않�
     };
     await expect(
       recordSession({ ...w, records: broken }, { session, report: REPORT_VALUE, now: NOW }),
-    ).rejects.toThrow("KV down");
+    ).rejects.toMatchObject({ stage: "record" });
     expect(w.records.keys()).toEqual(before);
   });
 
@@ -397,18 +484,8 @@ describe("recordSession 이 중간에 실패하면 아무 키도 남기지 않�
         throw new Error("remove down");
       },
     };
-    await expect(
-      recordSession({ ...w, records: broken }, { session, report: null, now: NOW }),
-    ).rejects.toThrow("KV down");
-  });
-});
-
-describe("recordSession", () => {
-  it("같은 세션을 다시 기록하면 같은 키에 덮어쓴다", async () => {
-    const w = world();
-    const { session } = await startSession(w, { key: ME, now: NOW, sessionId: "s1" });
-    await recordSession(w, { session, report: null, now: NOW });
-    await recordSession(w, { session, report: null, now: NOW });
-    expect(w.records.keys()).toEqual([`session:${ME}:s1`, `transcript:${ME}:s1`]);
+    const err = await recordSession({ ...w, records: broken }, { session, report: null, now: NOW }).catch((e) => e);
+    expect(err).toMatchObject({ stage: "record" });
+    expect(err.cause.message).toBe("KV down");
   });
 });
