@@ -69,10 +69,12 @@ export async function openDrill(
 
   // 알림 실패는 삼킨다. 기록은 이미 남았고 owner가 직접 열 수 있다(E2).
   // 제목 대신 slug를 쓴다. post.raw에는 # 제목이 없다(C6).
+  // 링크는 면접 화면의 ?q= 로 간다(ADR-045 결정 1). 오늘의 질문은 따로 id 를 두지 않아
+  // 자연키인 날짜가 그 자리에 들어간다. 예전에 나간 /today?d= 링크는 워커가 넘겨준다
   let notified = true;
   try {
     await deps.notifier.notify({
-      text: `오늘의 질문: ${slug}\nhttps://blog.chan99k.dev/today?d=${date}`,
+      text: `오늘의 질문: ${slug}\nhttps://blog.chan99k.dev/interview?q=${date}`,
     });
   } catch {
     notified = false;
