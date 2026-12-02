@@ -7,6 +7,11 @@ import { useSyncExternalStore } from "react";
  *
  * 화면마다 기본값이 있고(글 상세와 프로젝트 소개는 펴짐), 방문자가 한 번 직접 바꾸면
  * 그 뒤로는 그 선택을 브라우저에 기억해 모든 화면에서 따른다. 탭 선택은 기억하지 않는다.
+ *
+ * 정적 HTML 은 기억을 모르고 화면의 기본값으로 나간다. 그대로 두면 기억과 기본값이 다른
+ * 방문자는 화면을 열 때마다 패널이 나타났다 사라지며 본문이 튄다. 그래서 layout.tsx 의 인라인
+ * 스크립트가 첫 페인트 전에 `<html data-panel>` 에 기억을 심고, globals.css 가 그 값으로
+ * 하이드레이션 전의 모습을 맞춘다. 하이드레이션 뒤에는 React 가 같은 결과를 그린다.
  */
 const KEY = "shell-panel-open";
 type Stored = "1" | "0" | null;
@@ -32,6 +37,8 @@ function write(open: boolean): void {
   } catch {
     // 저장에 실패해도 memory 가 이번 방문의 선택을 들고 있다
   }
+  // 정적 HTML 이 그려질 때 CSS 가 읽는 표시도 같이 맞춘다(layout.tsx 의 인라인 스크립트가 심는다)
+  document.documentElement.setAttribute("data-panel", memory);
   listeners.forEach((listener) => listener());
 }
 

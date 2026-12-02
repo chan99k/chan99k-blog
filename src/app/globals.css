@@ -795,6 +795,19 @@ figure[data-rehype-pretty-code-figure] pre[data-theme="dark"] {
   }
 }
 
+/* 하이드레이션 전: 방문자가 기억시킨 선택을 정적 HTML 의 기본값보다 앞세운다(usePanelOpen.ts).
+   하이드레이션 뒤에는 data-mode 가 같은 결과를 내므로 이 두 규칙은 아무것도 바꾸지 않는다 */
+html[data-panel="0"] .shell-panel[data-mode="docked"] {
+  display: none;
+}
+
+@media (min-width: 1100px) {
+  html[data-panel="1"] .shell-panel[data-mode="hidden"] {
+    display: flex;
+    position: sticky;
+  }
+}
+
 .shell-panel-scroll {
   flex: 1;
   min-height: 0;

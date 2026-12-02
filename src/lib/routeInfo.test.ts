@@ -42,10 +42,10 @@ describe("hidesRail, showsChatBar", () => {
   });
 
   it("채팅바는 자기 입력창이 있는 면접과 글쓰기에서 빠진다", () => {
-    for (const path of ["/interview", "/interview/", "/write"]) {
+    for (const path of ["/interview", "/interview/", "/interview/history", "/interview/review", "/write"]) {
       expect(showsChatBar(getRouteInfo(path)), path).toBe(false);
     }
-    for (const path of ["/", "/blog", "/blog/some-post", "/projects", "/nope"]) {
+    for (const path of ["/", "/blog", "/blog/some-post", "/projects", "/nope", "/interviewer"]) {
       expect(showsChatBar(getRouteInfo(path)), path).toBe(true);
     }
   });

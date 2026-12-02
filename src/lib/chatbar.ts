@@ -8,6 +8,7 @@
 import { search, type SearchDoc, type SearchHit } from "./search";
 
 export const FREE_QUESTION_NOTICE = "자유 질문은 초대 링크가 있어야 합니다";
+export const EXTERNAL_TARGET_NOTICE = "이 사이트 밖의 주소로는 이동하지 않습니다";
 
 /** 제안 줄에 보이는 검색 결과의 상한. 줄이 많으면 화면 아래에서 위로 자라는 목록이 본문을 덮는다 */
 export const SEARCH_ROW_LIMIT = 6;
@@ -53,6 +54,15 @@ export function looksLikeSentence(query: string): boolean {
   return /(나요|까요|인가요|ㄴ가요|습니까|합니까|세요|어요|아요|해요|했나요|줘요|주세요|입니다|습니다)[.!]?$/.test(text);
 }
 
+/**
+ * 같은 사이트 안의 경로인가. `/` 하나로 시작하는 것만 받는다.
+ * `//host` 와 `/\\host` 는 브라우저가 다른 호스트로 읽는다. 검색 인덱스는 빌드 산출물이라
+ * 그런 주소가 들어올 길은 없지만, 채팅바가 바깥으로 보내는 통로가 되지 않게 여기서 한 번 더 거른다.
+ */
+export function isInternalPath(url: string): boolean {
+  return url.startsWith("/") && !url.startsWith("//") && !/[\\\u0000-\u001f]/.test(url);
+}
+
 function matchesName(name: string, query: string): boolean {
   return name.toLowerCase().startsWith(query);
 }
@@ -77,7 +87,11 @@ export function buildSuggestions(input: {
     .filter((target) => target.names.some((name) => matchesName(name, lowered)))
     .map((target) => ({ kind: "nav", id: `nav:${target.url}`, url: target.url, label: target.label }));
 
-  const hits: Suggestion[] = search(input.index, text, SEARCH_ROW_LIMIT).map((hit) => ({
+  const hits: Suggestion[] = search(
+    input.index.filter((doc) => isInternalPath(doc.url)),
+    text,
+    SEARCH_ROW_LIMIT,
+  ).map((hit) => ({
     kind: "hit",
     id: `hit:${hit.doc.kind}:${hit.doc.slug}`,
     url: hit.doc.url,
@@ -140,5 +154,6 @@ export type Activation = { type: "navigate"; url: string } | { type: "notice"; m
  */
 export function activate(suggestion: Suggestion): Activation {
   if (suggestion.kind === "question") return { type: "notice", message: FREE_QUESTION_NOTICE };
+  if (!isInternalPath(suggestion.url)) return { type: "notice", message: EXTERNAL_TARGET_NOTICE };
   return { type: "navigate", url: suggestion.url };
 }

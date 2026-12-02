@@ -19,7 +19,8 @@ export type RouteInfo =
 
 export function getRouteInfo(pathname: string): RouteInfo {
   if (pathname === "/") return { kind: "home" };
-  if (pathname === "/interview" || pathname === "/interview/") return { kind: "interview" };
+  // 면접 아래의 화면(기록, 승인 등)도 같은 종류다. 모두 소유자 화면이고 자기 입력창이나 목록을 갖는다
+  if (pathname === "/interview" || pathname.startsWith("/interview/")) return { kind: "interview" };
   if (pathname === "/write" || pathname === "/write/") return { kind: "write" };
 
   if (pathname === "/blog" || pathname === "/blog/") return { kind: "blogList" };

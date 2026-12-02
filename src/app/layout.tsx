@@ -69,6 +69,10 @@ export default function RootLayout({
                 } else {
                   root.setAttribute('data-theme', theme);
                 }
+                // 메뉴 패널을 접거나 편 선택. 첫 페인트 전에 심어 두면 CSS 가 그 선택대로 그린다.
+                // 하이드레이션 뒤에야 맞추면 패널 폭만큼 본문이 튄다(usePanelOpen.ts)
+                var panel = localStorage.getItem('shell-panel-open');
+                if (panel === '1' || panel === '0') root.setAttribute('data-panel', panel);
                 setTimeout(function() {
                   root.style.setProperty('--theme-transition', 'background 200ms ease, color 200ms ease, border-color 200ms ease');
                 }, 100);

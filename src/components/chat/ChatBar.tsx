@@ -155,8 +155,6 @@ export default function ChatBar() {
   );
 
   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    // 한글 조합을 확정하는 Enter 는 줄을 실행하는 Enter 가 아니다
-    if (e.nativeEvent.isComposing) return;
     if (e.key === "Escape") {
       e.currentTarget.blur();
       return;
@@ -169,6 +167,9 @@ export default function ChatBar() {
       e.preventDefault();
       setSelection({ query, index: (active - 1 + suggestions.length) % suggestions.length });
     } else if (e.key === "Enter") {
+      // 한글 조합을 확정하는 Enter 는 줄을 실행하는 Enter 가 아니다. 화살표는 거르지 않는다.
+      // 한글은 마지막 글자가 늘 조합 중이라, 조합 중의 키를 모두 버리면 줄을 고를 수 없다
+      if (e.nativeEvent.isComposing) return;
       e.preventDefault();
       run(suggestions[active]);
     }

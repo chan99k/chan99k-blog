@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activate,
   buildSuggestions,
+  EXTERNAL_TARGET_NOTICE,
   FREE_QUESTION_NOTICE,
   hitRow,
   looksLikeSentence,
@@ -160,6 +161,19 @@ describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", (
     }
     expect(FREE_QUESTION_NOTICE).toBe("자유 질문은 초대 링크가 있어야 합니다");
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("사이트 밖으로 나가는 주소는 줄로 뜨지 않고, 골라도 이동하지 않는다", () => {
+    const outside = ["//evil.example/x", "https://evil.example/", "/\\evil.example", "javascript:alert(1)", ""];
+    const index = outside.map((url, i) => doc({ slug: `out${i}`, title: `바깥 글 ${i}`, url }));
+    const rows = buildSuggestions({ query: "바깥", index: [...index, doc({ slug: "in", title: "바깥 아닌 글" })], owner: false });
+    expect(rows.filter((row) => row.kind === "hit").map((row) => (row.kind === "hit" ? row.url : ""))).toEqual(["/blog/in"]);
+
+    for (const url of outside) {
+      const forged: Suggestion = { kind: "nav", id: "nav:x", url, label: "x" };
+      expect(activate(forged), JSON.stringify(url)).toEqual({ type: "notice", message: EXTERNAL_TARGET_NOTICE });
+    }
+    expect(activate({ kind: "nav", id: "nav:/blog", url: "/blog", label: "글" })).toEqual({ type: "navigate", url: "/blog" });
   });
 
   it("채팅바 소스가 부르는 주소는 검색 인덱스뿐이다", () => {
