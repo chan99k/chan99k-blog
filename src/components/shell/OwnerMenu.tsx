@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { InterviewIcon, ProfileIcon, WriteIcon } from "./icons";
+import { HistoryIcon, InterviewIcon, ProfileIcon, WriteIcon } from "./icons";
 import { useDismiss } from "./useDismiss";
 import { useOwnerHint } from "./useOwnerHint";
 
@@ -24,6 +24,8 @@ export default function OwnerMenu() {
   const isDev = process.env.NODE_ENV === "development";
   const items = [
     { href: "/interview", label: "모의 면접", icon: <InterviewIcon /> },
+    // 면접 기록(C9K-418 결정 8). 지난 면접의 대화와 리포트를 다시 읽는 화면이다
+    { href: "/interview/history", label: "면접 기록", icon: <HistoryIcon /> },
     ...(isDev ? [{ href: "/write", label: "글쓰기", icon: <WriteIcon /> }] : []),
   ];
 

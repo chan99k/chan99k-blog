@@ -59,6 +59,14 @@ const REQUESTS: Array<{ name: string; path: string; init?: RequestInit }> = [
     path: "/api/admin/interview/sessions/any/messages",
     init: { method: "POST", headers: json, body: JSON.stringify({ content: "자유롭게 물어봐도 되나요?" }) },
   },
+  { name: "면접 기록 목록", path: "/api/admin/interview/history" },
+  { name: "이전 기록", path: "/api/admin/interview/history/legacy" },
+  { name: "면접 기록 상세", path: "/api/admin/interview/history/00000000-0000-4000-8000-000000000000" },
+  {
+    name: "면접 기록 지우기",
+    path: "/api/admin/interview/history/00000000-0000-4000-8000-000000000000",
+    init: { method: "DELETE" },
+  },
   { name: "오늘의 질문 열기", path: "/api/admin/drill/open", init: { method: "POST" } },
   { name: "오늘의 질문 읽기", path: "/api/admin/drill/2026-12-02" },
   {
