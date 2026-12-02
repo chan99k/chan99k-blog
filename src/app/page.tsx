@@ -24,7 +24,7 @@ const SECTION_TITLE =
  * 첫 화면. 포트폴리오 본체다(ADR-045 결정 1). `/about-me` 가 여기로 합쳐졌다.
  *
  * 표어와 소개 뒤로 프로젝트 장면(LandingStory)이 이어지고 끝에 글 하이라이트가 온다. 장면의
- * 순서와 노출은 프로젝트 파일의 landingOrder 와 landing 이 정한다. 장면의 내용은 정적 HTML 에
+ * 순서와 노출은 프로젝트 파일의 landingOrder 와 showOnLanding 이 정한다. 장면의 내용은 정적 HTML 에
  * 모두 있어서, JS 가 없거나 움직임을 줄이는 설정에서도 펼쳐진 모습으로 읽힌다.
  *
  * 비어 있는 구획은 그리지 않는다. 발행된 글이 없으면 글 구획이 없고, 자기소개를 아직 쓰지
@@ -35,7 +35,15 @@ export default function HomePage() {
   const posts = highlightPosts(getAllPosts());
   // 장면 카드가 글로 연결될 수 있는지 판단할 때 쓴다. 발행된 글의 slug 만 클라이언트로 간다
   const publishedPostSlugs = getAllPosts().map((post) => post.slug);
-  const storyProjects = projects.map(({ slug, permalink, startDate, endDate }) => ({ slug, permalink, startDate, endDate }));
+  const storyProjects = projects.map(({ slug, title, summary, techStack, permalink, startDate, endDate }) => ({
+    slug,
+    title,
+    summary,
+    techStack,
+    permalink,
+    startDate,
+    endDate,
+  }));
 
   return (
     <>

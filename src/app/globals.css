@@ -1355,7 +1355,10 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: min(72vh, 640px);
+  /* 화면 하나를 채운다. 첫 화면에는 장면이 보이지 않아, 하이드레이션 때 장면이 펼친 모습에서
+     닫힌 모습으로 바뀌어도 화면에서 움직이는 것이 없다(layout-shift) */
+  min-height: 100vh;
+  min-height: 100dvh;
   padding-block: 72px 56px;
   text-align: center;
 }
@@ -1598,6 +1601,17 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   outline: none;
 }
 
+/* 아직 펼쳐지기 전의 편지지도 키보드 포커스를 받으면 열린 모습으로 보인다 */
+.landing-letter:focus-visible {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+.landing-brag[data-shown]:focus-within {
+  opacity: 1;
+  transform: none;
+}
+
 .landing-letter:focus-visible,
 .landing-brag-card[data-linked]:focus-visible {
   outline: 2px solid var(--accent);
@@ -1793,13 +1807,16 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
     translate 180ms ease;
 }
 
+/* 장면 색은 밝아서 글자로는 대비가 모자란다(2.57:1). 본문 색과 섞어 4.5:1 이상으로 맞춘다 */
 .landing-brag-card .code-label {
-  color: var(--c1);
+  color: color-mix(in oklab, var(--c1) 55%, var(--text-primary));
 }
 
 .landing-brag-title {
   display: block;
   margin: 4px 0 8px;
+  font-family: inherit;
+  font-weight: 700;
   font-size: clamp(18px, 2vw, 22px);
   line-height: 1.45;
   word-break: keep-all;
@@ -1971,10 +1988,16 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   pointer-events: none;
 }
 
+/* 옅어진 채로 키보드 포커스를 받으면 보인다 */
+.landing-timeline[data-idle="true"]:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .landing-timeline ul {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 0;
   margin: 0;
   padding: 8px 4px;
   list-style: none;
@@ -1982,6 +2005,7 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
 
 .landing-timeline a {
   display: flex;
+  min-height: 28px;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;

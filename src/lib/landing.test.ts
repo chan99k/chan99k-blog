@@ -4,7 +4,7 @@ import { INTRO, MOTTO, POSTS_SECTION } from "./profile";
 
 const item = (slug: string, featured = false) => ({ slug, featured });
 
-const project = (slug: string, extra: { landingOrder?: number; landing?: boolean; startDate?: string } = {}) => ({
+const project = (slug: string, extra: { landingOrder?: number; showOnLanding?: boolean; startDate?: string } = {}) => ({
   slug,
   startDate: "2026-01-01",
   ...extra,
@@ -20,10 +20,10 @@ describe("landingProjects", () => {
     expect(result.map((x) => x.slug)).toEqual(["a", "b", "c"]);
   });
 
-  it("landing 이 false 인 프로젝트는 뺀다. 값을 바꾸는 것만으로 노출이 바뀐다", () => {
-    const items = [project("a", { landingOrder: 1 }), project("b", { landingOrder: 2, landing: false })];
+  it("showOnLanding 이 false 인 프로젝트는 뺀다. 값을 바꾸는 것만으로 노출이 바뀐다", () => {
+    const items = [project("a", { landingOrder: 1 }), project("b", { landingOrder: 2, showOnLanding: false })];
     expect(landingProjects(items).map((x) => x.slug)).toEqual(["a"]);
-    items[1].landing = true;
+    items[1].showOnLanding = true;
     expect(landingProjects(items).map((x) => x.slug)).toEqual(["a", "b"]);
   });
 

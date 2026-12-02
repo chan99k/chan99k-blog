@@ -101,9 +101,9 @@ const projects = defineCollection({
       demo: s.string().url().optional(),
       featured: s.boolean().default(false),
       /** 랜딩(/)의 순서. 작을수록 위다. 사람이 시간과 중요도를 보고 정한다. 비우면 맨 뒤 */
-      landingOrder: s.number().optional(),
+      landingOrder: s.number().int().optional(),
       /** 랜딩(/)에 장면으로 보일지. false 면 목록과 소개 페이지에는 남고 랜딩에서만 빠진다 */
-      landing: s.boolean().default(true),
+      showOnLanding: s.boolean().default(true),
       teamSize: s.number().optional(),
       highlights: s.array(s.string()).default([]),
       coverImage: s.string().optional(),

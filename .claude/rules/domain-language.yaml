@@ -277,7 +277,7 @@ terms:
 
   LandingOrder:
     ko: 랜딩 순서와 노출
-    definition: 프로젝트 frontmatter 의 landingOrder(작을수록 위, 비우면 맨 뒤)와 landing(false 면 랜딩에서만 뺀다)
+    definition: 프로젝트 frontmatter 의 landingOrder(정수, 작을수록 위, 비우면 맨 뒤)와 showOnLanding(false 면 랜딩에서만 뺀다)
 
 # ── Phase 2 예약 용어 (착수 시 구체화) ─────────────────────
 #   Interview(AI 모의면접), InterviewKey(체험 키, ADR-023),

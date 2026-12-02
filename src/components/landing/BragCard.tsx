@@ -19,7 +19,7 @@ export default function BragCard({ brag, href, side }: { brag: Brag; href?: stri
   const inner = (
     <>
       <span className="code-label">{`// ${brag.tag}`}</span>
-      <b className="landing-brag-title">{brag.title}</b>
+      <h3 className="landing-brag-title">{brag.title}</h3>
       <p>{brag.body}</p>
       {href && (
         <span className="landing-go" aria-hidden="true">

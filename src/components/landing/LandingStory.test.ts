@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SCENES } from "./scenes";
-import { visibleBrags } from "@/lib/landing/spec";
+import { visibleBrags, type Brag, type SceneRegistry } from "@/lib/landing/spec";
+import GiftifyArt from "./scenes/GiftifyArt";
 import LandingStory from "./LandingStory";
 
 /**
@@ -10,13 +11,24 @@ import LandingStory from "./LandingStory";
  * 그래서 이 결과가 곧 "움직임을 줄이는 설정에서 모든 장면의 내용이 보인다"와 "JS 가 없어도 읽힌다"의
  * 검사다. 브라우저에서의 같은 확인은 PR 본문에 적는다.
  */
-const projects = Object.keys(SCENES).map((slug) => ({
+const project = (slug: string, title = slug) => ({
   slug,
+  title,
+  summary: `${title} 요약 문장`,
+  techStack: ["Kotlin", "Spring"],
   permalink: `/projects/${slug}`,
   startDate: "2026-01-01",
-}));
-const html = renderToStaticMarkup(createElement(LandingStory, { projects, publishedPostSlugs: [] }));
+});
+const render = (slugs: string[], extra: { registry?: SceneRegistry; published?: string[] } = {}) =>
+  renderToStaticMarkup(
+    createElement(LandingStory, {
+      projects: slugs.map((slug) => project(slug)),
+      publishedPostSlugs: extra.published ?? [],
+      registry: extra.registry,
+    }),
+  );
 
+const html = render(Object.keys(SCENES));
 const text = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 const rendered = text(html);
 
@@ -70,28 +82,54 @@ describe("펼쳐진 모습(서버 렌더, 움직임 줄임)", () => {
 });
 
 describe("순서와 노출은 프로젝트 목록이 정한다", () => {
-  const render = (slugs: string[]) =>
-    renderToStaticMarkup(
-      createElement(LandingStory, {
-        projects: slugs.map((slug) => ({ slug, permalink: `/projects/${slug}`, startDate: "2026-01-01" })),
-        publishedPostSlugs: [],
-      }),
-    );
-
   it("받은 순서대로 그리고, 목록에 없는 프로젝트는 그리지 않는다", () => {
     const out = render(["washfit", "giftify"]);
     expect(out.indexOf('id="scene-washfit"')).toBeLessThan(out.indexOf('id="scene-giftify"'));
     expect(out).not.toContain('id="scene-startup"');
   });
 
-  it("장면 규격이 없는 프로젝트는 건너뛴다. 아무것도 없으면 아무것도 그리지 않는다", () => {
-    expect(render(["no-such-project"])).toBe("");
+  it("프로젝트가 없으면 아무것도 그리지 않는다", () => {
+    expect(render([])).toBe("");
+  });
+});
+
+describe("장면 규격이 없는 프로젝트", () => {
+  it("프로젝트 파일의 제목, 요약, 소개 링크로 기본 장면이 나온다", () => {
+    const out = text(render(["no-spec-yet"]));
+    expect(out).toContain('id="scene-no-spec-yet"');
+    expect(out).toContain(">no-spec-yet</h2>");
+    expect(out).toContain("no-spec-yet 요약 문장");
+    expect(out).toContain('href="/projects/no-spec-yet"');
+    expect(out).toContain('href="#scene-no-spec-yet"');
   });
 });
 
 describe("글이 연결된 카드", () => {
-  it("발행된 글이 연결되면 카드 전체가 링크다", () => {
-    // 규격에 글을 연결한 카드가 없어서(사람이 채운다) 렌더 결과로는 링크 카드가 없음을 확인한다
-    expect(html).not.toContain("data-linked");
+  const brag = (postSlug?: string): Brag => ({ id: "b", tag: "태그", title: "제목입니다", body: "본문입니다", postSlug });
+  const registryWith = (b: Brag): SceneRegistry => ({
+    fixture: { slug: "fixture", name: "픽스처", colors: ["#ff0000", "#00ff00"], Art: GiftifyArt, paragraphs: ["문단"], brags: [b] },
+  });
+
+  it("발행된 글이 연결되면 카드 전체가 그 글로 가는 링크다", () => {
+    const out = render(["fixture"], { registry: registryWith(brag("a-post")), published: ["a-post"] });
+    const card = out.match(/<a [^>]*data-brag-card[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
+    expect(card).toContain('href="/blog/a-post"');
+    expect(card).toContain("data-linked");
+    expect(card).toContain("제목입니다");
+    expect(card).toContain("본문입니다");
+  });
+
+  it("글이 발행되지 않았으면 눌리지 않는 카드다", () => {
+    const out = render(["fixture"], { registry: registryWith(brag("draft-post")), published: [] });
+    expect(out).not.toContain("data-linked");
+    expect(out).toContain("<article");
+  });
+
+  it("글이 연결되지 않은 카드는 눌리지 않는다", () => {
+    expect(render(["fixture"], { registry: registryWith(brag()) })).not.toContain("data-linked");
+  });
+
+  it("자랑거리 제목은 제목 요소다", () => {
+    expect(render(["fixture"], { registry: registryWith(brag()) })).toContain('<h3 class="landing-brag-title">제목입니다</h3>');
   });
 });

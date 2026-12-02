@@ -81,17 +81,14 @@ export function bragHref(brag: Pick<Brag, "postSlug">, publishedSlugs: ReadonlyS
 export type SceneRegistry = Readonly<Record<string, SceneSpec>>;
 
 /**
- * 랜딩에 올릴 프로젝트와 장면 규격을 짝짓는다. 프로젝트의 순서를 그대로 지키고, 규격이 없는
- * 프로젝트는 건너뛴다(그릴 장면이 없다). 순서와 노출은 프로젝트 데이터가 정하고 장면 쪽은 모른다.
+ * 랜딩에 올릴 프로젝트와 장면 규격을 짝짓는다. 프로젝트의 순서를 그대로 지킨다. 규격이 없는
+ * 프로젝트는 fallback 이 만든 기본 장면으로 나온다. 그래서 프로젝트 파일만 만들어도 랜딩에 나타나고,
+ * 순서와 노출은 프로젝트 데이터(landingOrder, showOnLanding)만으로 정해진다. 장면 쪽은 모른다.
  */
 export function resolveScenes<P extends { slug: string }>(
   projects: readonly P[],
   registry: SceneRegistry,
+  fallback: (project: P) => SceneSpec,
 ): Array<{ project: P; spec: SceneSpec }> {
-  const out: Array<{ project: P; spec: SceneSpec }> = [];
-  for (const project of projects) {
-    const spec = registry[project.slug];
-    if (spec) out.push({ project, spec });
-  }
-  return out;
+  return projects.map((project) => ({ project, spec: registry[project.slug] ?? fallback(project) }));
 }

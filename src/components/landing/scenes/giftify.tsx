@@ -4,6 +4,8 @@ import GiftifyArt from "./GiftifyArt";
 /**
  * 근거는 깃 이력(PR 162, 201, 305)과 저장소 docs/reports 의 측정 기록이다(C9K-419 2026-12-01 댓글).
  * 숫자는 거기서 옮겼고, 켜고 끈 비교는 한 번씩 잰 값이다. 측정한 날짜는 적지 않는다(결정 9).
+ * 기록으로 확인되지 않는 표현은 싣지 않는다. 확인한 것은 PR 162(파일 533개 재구성), PR 201(중복 방지 키를
+ * 주문 ID 로), PR 305(주문 취소에서 지갑 복원까지 이벤트 연결, PG 환불 호출은 그 PR 에 없다)까지다.
  */
 export const giftify: SceneSpec = {
   slug: "giftify",
@@ -20,8 +22,8 @@ export const giftify: SceneSpec = {
     {
       id: "structure",
       tag: "구조",
-      title: "한 달짜리 프로젝트에 MSA 가 맞을까",
-      body: "Spring Modulith 를 제안하고 작은 예제 프로젝트로 팀을 설득했습니다. 파일 533개를 옮겨 다섯 모듈로 재구성했습니다.",
+      title: "이 프로젝트에 MSA 가 맞을까",
+      body: "Spring Modulith 를 제안하고 팀을 설득했습니다. 파일 533개를 재구성했습니다.",
     },
     {
       id: "recording",
@@ -40,9 +42,9 @@ export const giftify: SceneSpec = {
     {
       id: "cancel",
       tag: "취소",
-      title: "부분 취소는 왜 지갑에 반영되지 않았을까",
-      body: "주문 취소, 결제 취소와 이력 저장, 잔액 복원을 이벤트로 이었습니다.",
-      evidence: { kind: "flow", nodes: ["주문 취소 요청", "결제 취소와 이력 저장", "취소 이벤트", "지갑 잔액 복원"] },
+      title: "주문을 취소하면 지갑 잔액은 어떻게 돌아올까",
+      body: "주문 취소에서 지갑 잔액 복원까지를 이벤트로 이었습니다.",
+      evidence: { kind: "flow", nodes: ["주문 취소 요청", "취소 이벤트", "지갑 잔액 복원"] },
     },
     {
       id: "load",
@@ -62,7 +64,7 @@ export const giftify: SceneSpec = {
       id: "memory",
       tag: "메모리",
       title: "JVM 옵션 하나로 메모리를 얼마나 줄일 수 있을까",
-      body: "Java 25 의 compact object headers 를 끈 상태와 켠 상태에 같은 부하(가상 사용자 120명)를 한 번씩 걸어 비교했습니다. 힙 사용량은 259MB 에서 223MB 로 14% 줄었고 가장 긴 GC 멈춤은 91ms 에서 69ms 로 짧아졌습니다. 처리량은 초당 46.6건과 45.4건으로 차이가 거의 없었고, GC 에 쓴 전체 시간은 4.18초에서 4.61초로 오히려 늘었습니다. 클래스 395개의 평균 인스턴스 크기는 29.7B 에서 25.8B 로 줄었습니다.",
+      body: "Java 25 의 compact object headers 를 끈 상태와 켠 상태에 같은 부하를 한 번씩 걸어 비교했습니다. 힙 사용량은 259MB 에서 223MB 로 14% 줄었고 가장 긴 GC 멈춤은 91ms 에서 69ms 로 짧아졌습니다. 처리량은 초당 46.6건과 45.4건으로 차이가 거의 없었고, GC 에 쓴 전체 시간은 4.18초에서 4.61초로 오히려 늘었습니다. 클래스 395개의 평균 인스턴스 크기는 29.7B 에서 25.8B 로 줄었습니다.",
       evidence: {
         kind: "bars",
         rows: [

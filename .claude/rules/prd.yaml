@@ -127,10 +127,10 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
       adr: [ADR-045]
       note: >
         프로젝트마다 장면(Scene) 하나와 자랑거리 카드가 이어지고 실이 내려간다. 순서와 노출은
-        프로젝트 frontmatter 의 landingOrder 와 landing 이 정한다. 그림 부품은 스크롤 진행도 하나만
+        프로젝트 frontmatter 의 landingOrder 와 showOnLanding 이 정한다. 그림 부품은 스크롤 진행도 하나만
         받는 SceneArt 규격이라 부품 하나만 바꿔 갈아 끼운다(src/lib/landing/spec.ts).
-        Giftify 가 문법의 기준이고 나머지 장면은 자리 표시 그림이다. 장면 규격은 있으나
-        프로젝트 파일(content/projects/<slug>.mdx)이 있어야 나타난다. 지금은 Giftify 뿐이다.
+        Giftify 가 문법의 기준이고 나머지 장면은 자리 표시 그림이다. 장면 규격이 없는 프로젝트는
+        프로젝트 파일의 제목, 요약, 기간으로 기본 장면이 나온다. 규격은 Giftify 하나뿐이다.
         화면 녹화 근거는 파일(src)이 없으면 카드를 내보내지 않는다.
     - name: 이미지 최적화 파이프라인 (ADR-029)
       status: not_started  # P2.3 Polish — 포스트 10편 또는 이미지 20개 초과 시 착수
