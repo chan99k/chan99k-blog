@@ -1,4 +1,4 @@
-import { SELF, fetchMock } from "cloudflare:test";
+import { env, SELF, fetchMock } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
@@ -8,10 +8,18 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * 화면이 무엇을 부르든, 쿠키 없는 요청이 워커의 어느 경로로 와도 모델 호출이 0 이어야 한다.
  * 모델 주소로 나가는 요청을 가로채 세고, 끝에서 0 인지 본다. 가로채지 않은 다른 외부 요청은
  * disableNetConnect 가 막아 던지므로, 그 경우에는 응답이 5xx 가 되어 아래 단언에 걸린다.
+ *
+ * 이 테스트는 인증이 사라졌을 때 실패해야 쓸모가 있다. 그러려면 인증 말고는 모델 호출을 막는
+ * 것이 없어야 한다. 그래서 페르소나를 심어 두고(없으면 모델 직전에서 멈춘다), 세션을 만든 응답의
+ * id 로 답변을 이어 보낸다(없는 세션 id 는 404 로 끝난다). 면접 경로의 authMiddleware 와
+ * ownerOnly 를 떼어 내면 이 파일이 실패하는 것을 확인했다(2026-12-02): 세션이 201 로 만들어진다.
+ * 그때도 답변은 한도 판정이 키 레코드를 찾지 못해 401 로 한 번 더 막혔고 모델 카운터는 0 이었다.
+ * 그러니 이 파일이 잡는 것은 "인증이 빠졌다"이고, 모델 카운터는 그 뒤의 방어선까지 뚫렸을 때 오른다.
  */
 let modelCalls = 0;
 
-beforeAll(() => {
+beforeAll(async () => {
+  await env.CORPUS.put("persona:default", "너는 채용 면접관이다");
   fetchMock.activate();
   fetchMock.disableNetConnect();
   fetchMock
@@ -70,6 +78,24 @@ describe("익명 요청은 모델을 부르지 않는다", () => {
     expect(res.status).toBeLessThan(500);
     // 스트림으로 답하는 경로가 익명에게 열려 있지 않다
     expect(res.headers.get("content-type") ?? "").not.toContain("text/event-stream");
+  });
+
+  it("세션을 만들고 그 id 로 답변을 이어 보내도 막힌다", async () => {
+    const created = await SELF.fetch("https://example.com/api/admin/interview/sessions", {
+      method: "POST",
+      headers: json,
+      body: JSON.stringify({ mode: "standard" }),
+    });
+    // 인증이 빠져 세션이 만들어졌다면 그 id 로, 아니면 아무 id 로 답변을 보낸다.
+    // 단언은 두 요청을 모두 보낸 뒤에 한다. 먼저 단언하면 답변 요청이 나가지 않아
+    // 아래의 모델 카운터 검사가 아무것도 보지 못한다
+    const body = (await created.json().catch(() => ({}))) as { sessionId?: string };
+    const answered = await SELF.fetch(
+      `https://example.com/api/admin/interview/sessions/${body.sessionId ?? "any"}/messages`,
+      { method: "POST", headers: json, body: JSON.stringify({ content: "자유롭게 물어봐도 되나요?" }) },
+    );
+    await answered.text();
+    expect([created.status, answered.status]).toEqual([401, 401]);
   });
 
   it("위의 요청을 모두 보낸 뒤에도 모델 호출은 0 이다", () => {

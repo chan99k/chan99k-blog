@@ -3,7 +3,7 @@ import { verifyInvite } from "../../../application/usecases/VerifyInvite";
 import { sign } from "../../../infrastructure/crypto/token";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
-import { secondsUntil, sessionCookie } from "../cookie";
+import { clearOwnerHintCookie, secondsUntil, sessionCookie } from "../cookie";
 import { parseJsonBody } from "../body";
 
 /** 쿠키·토큰이 초대보다 오래 살지 않게 하는 상한 */
@@ -27,6 +27,8 @@ invite.post("/api/invite/verify", async (c) => {
   const ttl = secondsUntil(new Date(record.expiresAt), now, MAX_TOKEN_TTL_SEC);
   const token = await sign(record.key, c.env.TOKEN_SIGNING_SECRET, ttl);
   c.header("Set-Cookie", sessionCookie(token, ttl));
+  // 세션 쿠키가 초대의 것으로 바뀐다. owner 표시가 남아 있으면 메뉴만 보이고 API 는 403 을 낸다
+  c.header("Set-Cookie", clearOwnerHintCookie(), { append: true });
 
   return c.json({
     tier: record.tier,

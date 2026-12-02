@@ -24,6 +24,11 @@ export function ownerHintCookie(maxAgeSec: number): string {
   return `${OWNER_HINT_COOKIE}=1; Secure; SameSite=Strict; Path=/; Max-Age=${maxAgeSec}`;
 }
 
+/** owner 표시를 지운다. 세션 쿠키가 owner 의 것이 아니게 될 때 함께 보낸다 */
+export function clearOwnerHintCookie(): string {
+  return `${OWNER_HINT_COOKIE}=; Secure; SameSite=Strict; Path=/; Max-Age=0`;
+}
+
 /** 만료 시각까지 남은 초. 상한을 넘기지 않도록 잘라낸다. */
 export function secondsUntil(deadline: Date, now: Date, capSec: number): number {
   const remaining = Math.floor((deadline.getTime() - now.getTime()) / 1000);
