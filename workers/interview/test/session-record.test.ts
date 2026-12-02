@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { historyStats, topicCounts, weekStartOf, weeklyCounts } from "../src/domain/interview/HistoryStats";
-import { groupLegacy } from "../src/domain/interview/LegacyRecord";
+import { groupByDrillDay } from "../src/domain/drill/DrillDayRecord";
 import { newSession, withAssistantMessage, withUserMessage } from "../src/domain/interview/Session";
 import {
   belongsTo,
@@ -257,7 +257,7 @@ describe("HistoryStats", () => {
   });
 });
 
-describe("groupLegacy", () => {
+describe("groupByDrillDay", () => {
   const stuck = (over: Partial<StuckRecord>): StuckRecord => ({
     schemaVersion: 1,
     id: "id",
@@ -275,7 +275,7 @@ describe("groupLegacy", () => {
   });
 
   it("날짜별로 묶고 최근 날짜를 앞에, 턴은 순서대로 둔다", () => {
-    const grouped = groupLegacy([
+    const grouped = groupByDrillDay([
       stuck({ date: "2026-09-23", turn: 3, answer: "셋" }),
       stuck({ date: "2026-09-24", turn: 2, postSlug: "b", answer: "다음 날" }),
       stuck({ date: "2026-09-23", turn: 2, answer: "둘" }),
@@ -287,7 +287,7 @@ describe("groupLegacy", () => {
   });
 
   it("주체와 내부 id 는 싣지 않는다", () => {
-    const [group] = groupLegacy([stuck({})]);
+    const [group] = groupByDrillDay([stuck({})]);
     expect(JSON.stringify(group)).not.toContain("owner:x");
     expect(group.turns[0]).toEqual({
       turn: 2,

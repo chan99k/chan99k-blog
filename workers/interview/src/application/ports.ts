@@ -149,7 +149,7 @@ export interface DrillStore {
   saveStuck(record: StuckRecord): Promise<void>;
   /** yearMonth는 "YYYY-MM". (date, turn) 순으로 돌려준다 */
   listStuck(keyId: string, yearMonth: string): Promise<StuckRecord[]>;
-  /** 그 주체의 막힘 기록 전부. (date, turn) 순이다. 기록 화면의 "이전 기록"이 쓴다 */
+  /** 그 주체의 막힘 기록 전부. (date, turn) 순이다. 기록 화면의 "오늘의 질문 기록"이 쓴다 */
   listAllStuck(keyId: string): Promise<StuckRecord[]>;
   findCursor(keyId: string): Promise<DrillCursor | null>;
   saveCursor(keyId: string, cursor: DrillCursor): Promise<void>;

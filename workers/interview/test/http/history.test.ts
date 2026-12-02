@@ -79,7 +79,7 @@ async function finishInterview(as: string, lastWords: string, questionId = "java
 
 const ROUTES: [string, string][] = [
   ["GET", "/history"],
-  ["GET", "/history/legacy"],
+  ["GET", "/history/drills"],
   ["GET", `/history/${UNKNOWN_ID}`],
   ["DELETE", `/history/${UNKNOWN_ID}`],
 ];
@@ -283,7 +283,7 @@ describe("지우기", () => {
   });
 });
 
-describe("이전 기록", () => {
+describe("오늘의 질문 기록", () => {
   it("막힘 기록을 날짜별로 묶어 돌려주고, 다른 소유자에게는 보이지 않는다", async () => {
     const drills = kvDrillStore(env.DRILLS);
     const base = {
@@ -300,7 +300,7 @@ describe("이전 기록", () => {
     await drills.saveStuck({ ...base, date: "2026-10-05", turn: 3, answer: "셋째 턴" });
     await drills.saveStuck({ ...base, date: "2026-10-05", turn: 2, answer: "둘째 턴" });
 
-    const res = await SELF.fetch(`${BASE}/history/legacy`, { headers: { cookie } });
+    const res = await SELF.fetch(`${BASE}/history/drills`, { headers: { cookie } });
     expect(res.status).toBe(200);
     const raw = await res.text();
     expect(raw).not.toContain(ME);
@@ -309,7 +309,7 @@ describe("이전 기록", () => {
     expect(day?.postSlug).toBe("post-b");
     expect(day?.turns.map((t) => t.answer)).toEqual(["둘째 턴", "셋째 턴"]);
 
-    const theirs = await SELF.fetch(`${BASE}/history/legacy`, { headers: { cookie: otherCookie } });
+    const theirs = await SELF.fetch(`${BASE}/history/drills`, { headers: { cookie: otherCookie } });
     expect(((await theirs.json()) as { records: unknown[] }).records).toEqual([]);
   });
 });

@@ -4,11 +4,11 @@ import Link from "next/link";
 import {
   barPercents,
   listHistory,
-  listLegacy,
+  listDrillDays,
   seoulDay,
   topicLabel,
   type HistoryStats,
-  type LegacyRecord,
+  type DrillDayRecord,
   type SessionSummary,
 } from "@/lib/historyApi";
 import LoadNotice from "./LoadNotice";
@@ -23,8 +23,8 @@ interface Props {
 
 export default function HistoryList({ loginHref }: Props) {
   const [history] = useLoad(listHistory);
-  // 이전 기록은 따로 부른다. 한쪽이 실패해도 다른 쪽은 보인다
-  const [legacy] = useLoad(listLegacy);
+  // 오늘의 질문 기록은 따로 부른다. 한쪽이 실패해도 다른 쪽은 보인다
+  const [drillDays] = useLoad(listDrillDays);
 
   if (history.phase !== "ready") return <LoadNotice state={history} loginHref={loginHref} />;
   const { sessions, stats } = history.data;
@@ -50,17 +50,17 @@ export default function HistoryList({ loginHref }: Props) {
         )}
       </section>
 
-      <section aria-labelledby="history-legacy">
-        <h2 id="history-legacy" className="code-label mb-2">
-          {"// 이전 기록"}
+      <section aria-labelledby="history-drills">
+        <h2 id="history-drills" className="code-label mb-2">
+          {"// 오늘의 질문 기록"}
         </h2>
         <p className="mb-4 text-meta text-[var(--text-muted)]" style={LABEL}>
-          오늘의 질문에 답한 기록입니다. 세션 기록과 따로 저장되고, 여기서는 읽기만 할 수 있습니다.
+          오늘의 질문에 답한 턴을 날짜별로 묶었습니다. 세션 기록과 따로 저장되고, 여기서는 읽기만 할 수 있습니다.
         </p>
-        {legacy.phase === "ready" ? (
-          <Legacy records={legacy.data} />
+        {drillDays.phase === "ready" ? (
+          <DrillDays records={drillDays.data} />
         ) : (
-          <LoadNotice state={legacy} loginHref={loginHref} />
+          <LoadNotice state={drillDays} loginHref={loginHref} />
         )}
       </section>
     </div>
@@ -177,9 +177,9 @@ const VERDICT: Record<string, string> = {
   wrong: "틀림",
 };
 
-function Legacy({ records }: { records: LegacyRecord[] }) {
+function DrillDays({ records }: { records: DrillDayRecord[] }) {
   if (records.length === 0) {
-    return <p className="text-body text-[var(--text-secondary)]">이전 기록이 없습니다.</p>;
+    return <p className="text-body text-[var(--text-secondary)]">오늘의 질문에 답한 기록이 아직 없습니다.</p>;
   }
   return (
     <ul className="flex flex-col">

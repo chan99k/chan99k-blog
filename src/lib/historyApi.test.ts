@@ -3,7 +3,7 @@ import {
   barPercents,
   deleteHistory,
   listHistory,
-  listLegacy,
+  listDrillDays,
   readHistory,
   seoulDay,
   topicLabel,
@@ -35,10 +35,10 @@ describe("historyApi", () => {
     expect(fetch).toHaveBeenCalledWith("/api/admin/interview/history", { credentials: "include" });
   });
 
-  it("이전 기록은 records 를 꺼내 돌려준다", async () => {
+  it("오늘의 질문 기록은 records 를 꺼내 돌려준다", async () => {
     const fetch = mockFetch(json(200, { records: [{ date: "2026-09-23", postSlug: "a", turns: [] }] }));
-    expect(await listLegacy()).toEqual([{ date: "2026-09-23", postSlug: "a", turns: [] }]);
-    expect(fetch).toHaveBeenCalledWith("/api/admin/interview/history/legacy", { credentials: "include" });
+    expect(await listDrillDays()).toEqual([{ date: "2026-09-23", postSlug: "a", turns: [] }]);
+    expect(fetch).toHaveBeenCalledWith("/api/admin/interview/history/drills", { credentials: "include" });
   });
 
   it("상세는 세션 id 경로를 GET 한다", async () => {

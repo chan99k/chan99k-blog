@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import { deleteSessionHistory } from "../../../application/usecases/DeleteSessionHistory";
 import { listHistory } from "../../../application/usecases/ListHistory";
-import { listLegacyRecords } from "../../../application/usecases/ListLegacyRecords";
+import { listDrillDayRecords } from "../../../application/usecases/ListDrillDayRecords";
 import { readSessionHistory } from "../../../application/usecases/ReadSessionHistory";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
@@ -17,7 +17,7 @@ function validSessionId(raw: string): string {
 
 /**
  * 면접 기록 (owner 전용, ADR-045 결정 10). 지난 면접의 목록과 통계, 한 세션의 대화와
- * 리포트, 세션별 지우기, 이전 기록.
+ * 리포트, 세션별 지우기, 오늘의 질문 기록.
  *
  * 이 함수는 미들웨어를 걸지 않는다. routes/interview.ts 가 `/api/admin/interview/*` 에
  * authMiddleware 와 ownerOnly 를 건 **같은 인스턴스**를 받아 그 아래에 경로만 더한다.
@@ -39,9 +39,9 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
     return c.json({ sessions, stats });
   });
 
-  // /:sessionId 보다 먼저 등록한다. 아니면 "legacy"가 세션 id 자리에 잡힌다
-  interview.get("/api/admin/interview/history/legacy", async (c) => {
-    const records = await listLegacyRecords(c.get("container"), { keyId: c.get("key") });
+  // /:sessionId 보다 먼저 등록한다. 아니면 "drills"가 세션 id 자리에 잡힌다
+  interview.get("/api/admin/interview/history/drills", async (c) => {
+    const records = await listDrillDayRecords(c.get("container"), { keyId: c.get("key") });
     return c.json({ records });
   });
 

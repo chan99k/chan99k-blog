@@ -1,5 +1,5 @@
 import type { HistoryStats } from "@interview-domain/interview/HistoryStats";
-import type { LegacyRecord } from "@interview-domain/interview/LegacyRecord";
+import type { DrillDayRecord } from "@interview-domain/drill/DrillDayRecord";
 import type {
   SessionSummary,
   StoredReport,
@@ -14,7 +14,7 @@ import { throwFromResponse, type ChatMessage } from "./interviewApi";
  */
 const HISTORY_API = "/api/admin/interview/history";
 
-export type { HistoryStats, LegacyRecord, SessionSummary, Topic };
+export type { HistoryStats, DrillDayRecord, SessionSummary, Topic };
 
 export interface HistoryList {
   /** 목록의 question 은 100글자에서 잘려 있을 수 있다. 온전한 문장은 상세의 대화에 있다 */
@@ -42,10 +42,10 @@ export async function listHistory(): Promise<HistoryList> {
   return res.json();
 }
 
-export async function listLegacy(): Promise<LegacyRecord[]> {
-  const res = await fetch(`${HISTORY_API}/legacy`, { credentials: "include" });
+export async function listDrillDays(): Promise<DrillDayRecord[]> {
+  const res = await fetch(`${HISTORY_API}/drills`, { credentials: "include" });
   if (!res.ok) return throwFromResponse(res);
-  return ((await res.json()) as { records: LegacyRecord[] }).records;
+  return ((await res.json()) as { records: DrillDayRecord[] }).records;
 }
 
 export async function readHistory(sessionId: string): Promise<HistoryDetail> {

@@ -128,7 +128,7 @@ export const unsupportedDrillStore: DrillStore = {
   saveDrill: unsupported,
   saveStuck: unsupported,
   listStuck: unsupported,
-  // 기록 화면의 "이전 기록"이 부른다. 로컬에는 오늘의 질문이 없으니 기록도 없다.
+  // 기록 화면의 "오늘의 질문 기록"이 부른다. 로컬에는 오늘의 질문이 없으니 기록도 없다.
   // 던지면 기록 화면이 통째로 실패해 보여서, 이 메서드만 빈 목록을 돌려준다
   listAllStuck: async () => [],
   findCursor: unsupported,
