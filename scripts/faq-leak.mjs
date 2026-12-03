@@ -9,8 +9,9 @@
  * - MIN_PIECE(12자) 미만의 조각은 찾지 않는다. 짧은 조각은 우연히 겹치기 쉬워 발행된 글과 8자만 겹쳐도
  *   빌드(배포)가 멈췄다. 올릴수록 오탐은 줄고 검사 밖이 늘어난다. 칩이 낀 문단에서 칩 앞뒤의 짧은 조각은
  *   검사 밖이 되지만, 보통 긴 조각이 같은 문단에 있어 함께 잡힌다.
- * - 발행된 문서(글, 프로젝트 소개)의 글자에 이미 있는 조각은 누출이 아니다(publishedTexts). draft FAQ 에만
- *   있는 글자를 찾는다. 그 글자가 우연히 발행 문서에도 있으면 산출물에 있어도 구별할 수 없다.
+ * - 발행된 문서(글, 프로젝트 소개)의 글자와 preview 글의 제목, 요약에 이미 있는 조각은 누출이 아니다
+ *   (publishedTexts). draft FAQ 에만 있는 글자를 찾는다. 그 글자가 우연히 공개된 글자에도 있으면 산출물에
+ *   있어도 구별할 수 없다.
  */
 
 export const MIN_PIECE = 12
@@ -37,8 +38,10 @@ export function faqPieces(faq) {
 }
 
 /**
- * 발행된 문서가 화면에 싣는 글자. `.velite` 의 레코드에서 얻는다(산출물에서 거꾸로 추리지 않는다).
- * 글은 status 가 published, 프로젝트는 draft 가 아닌 것만 모은다.
+ * 공개된 문서가 화면에 싣는 글자. `.velite` 의 레코드에서 얻는다(산출물에서 거꾸로 추리지 않는다).
+ * 글은 status 가 published, 프로젝트는 draft 가 아닌 것을 모은다.
+ * preview 글은 상세 페이지가 제목과 요약만 보여 주므로(blog/[slug]/page.tsx 의 PreviewNotice) 그 둘만 더한다.
+ * 본문(paragraphs)은 공개가 아니라서 더하지 않는다. 더하면 본문을 옮겨 쓴 draft FAQ 의 누출을 놓친다.
  */
 export function publishedTexts(posts, projects) {
   const pick = (doc) => [
@@ -51,6 +54,7 @@ export function publishedTexts(posts, projects) {
   ]
   return [
     ...posts.filter((p) => p.status === 'published').flatMap(pick),
+    ...posts.filter((p) => p.status === 'preview').flatMap((p) => [p.title, p.summary]),
     ...projects.filter((p) => p.draft !== true).flatMap(pick),
   ].filter((t) => typeof t === 'string' && t.length > 0)
 }

@@ -111,4 +111,42 @@ describe('publishedTexts', () => {
     for (const t of ['발행 제목', '발행 요약', '발행 문단', '공개 프로젝트', '프로젝트 요약', '하이라이트', '프로젝트 문단']) expect(all).toContain(t)
     for (const t of ['초안 제목', '초안 요약', '초안 문단', '숨긴 프로젝트', '숨김 요약', '숨긴 문단']) expect(all).not.toContain(t)
   })
+  it('preview 글은 공개인 제목과 요약만 모으고 본문 문단은 뺀다', () => {
+    const texts = publishedTexts(
+      [
+        {
+          status: 'preview',
+          title: '준비 중인 글 제목',
+          summary: '준비 중인 글 요약',
+          role: '역할',
+          tags: ['태그'],
+          paragraphs: [{ text: '아직 공개하지 않은 본문 문단' }],
+        },
+      ],
+      [],
+    )
+    expect(texts).toEqual(['준비 중인 글 제목', '준비 중인 글 요약'])
+  })
+})
+
+describe('findFaqLeaks: preview 글의 공개 글자', () => {
+  const preview = {
+    status: 'preview',
+    title: '멱등성 키로 중복 결제를 막은 이야기',
+    summary: '결제 요청이 두 번 와도 한 번만 처리되게 만든 과정을 정리한다',
+    paragraphs: [{ text: '이 문단은 preview 라서 아직 공개되지 않은 본문이다' }],
+  }
+  const docTexts = publishedTexts([preview], [])
+
+  it('draft FAQ 가 preview 글의 제목이나 요약을 쓰면 누출로 세지 않는다(오탐 방지)', () => {
+    const f = faq('d', 'draft', '멱등성 키로 중복 결제를 막은 이야기', [[text('결제 요청이 두 번 와도 한 번만 처리되게 만든 과정을 정리한다')]])
+    const files = [file('out/blog/idem.html', `<h1>${preview.title}</h1><p>${preview.summary}</p>`)]
+    expect(findFaqLeaks([f], files, docTexts)).toEqual([])
+  })
+
+  it('draft FAQ 가 preview 글의 본문을 옮겨 쓰고 그 글자가 산출물에 있으면 여전히 잡는다', () => {
+    const f = faq('d', 'draft', '질문입니다 길게 씁니다', [[text('이 문단은 preview 라서 아직 공개되지 않은 본문이다')]])
+    const files = [file('out/faq.json', '이 문단은 preview 라서 아직 공개되지 않은 본문이다')]
+    expect(findFaqLeaks([f], files, docTexts)).toHaveLength(1)
+  })
 })
