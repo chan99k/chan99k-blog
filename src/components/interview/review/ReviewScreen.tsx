@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { seoulDay, topicLabel, type SessionSummary } from "@/lib/historyApi";
@@ -90,14 +90,30 @@ function ReviewBody({
   const [approved, setApproved] = useState(0);
   const sectionRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  // 정한 카드 다음에 포커스를 둘 카드. null 이면 구획 제목이다. n 은 같은 대상을 다시 고를 때도
+  // 효과가 돌게 하는 차례 번호다
+  const [focusTarget, setFocusTarget] = useState<{ key: string | null; n: number } | null>(null);
+
+  // 포커스는 React 가 정한 카드를 지운 뒤(커밋 뒤)에 옮긴다. 예전에는 requestAnimationFrame 으로 구획의
+  // 첫 textarea 를 찾았는데, 다음 카드가 아니라 맨 앞 카드로 갔고(C9K-439), 커밋보다 먼저 돌면 사라질
+  // 카드의 비활성 textarea 를 고를 수 있었다. 효과는 커밋 뒤에 돌아 그 순서에 기대지 않는다
+  useEffect(() => {
+    if (focusTarget === null) return;
+    const card =
+      focusTarget.key === null
+        ? null
+        : sectionRef.current?.querySelector<HTMLElement>(`[data-candidate="${CSS.escape(focusTarget.key)}"] textarea`);
+    (card ?? headingRef.current)?.focus();
+  }, [focusTarget]);
 
   function decided(sessionId: string, candidate: CandidateView) {
     if (candidate.status === "approved") setApproved((n) => n + 1);
-    // 정한 카드가 사라지면 포커스가 본문으로 떨어진다. 다음 카드의 문단 칸으로, 없으면 구획 제목으로 옮긴다
-    requestAnimationFrame(() => {
-      const next = sectionRef.current?.querySelector("textarea") ?? headingRef.current;
-      next?.focus();
-    });
+    // 정한 카드가 사라지면 포커스가 본문으로 떨어진다. 화면 순서에서 다음 카드의 문단 칸으로, 마지막
+    // 카드였으면 앞 카드로, 남은 카드가 없으면 구획 제목으로 옮긴다
+    const order = list.pending.flatMap((g) => g.candidates.map((c) => candidateKey(g.sessionId, c.id)));
+    const at = order.indexOf(candidateKey(sessionId, candidate.id));
+    const next = at === -1 ? null : (order[at + 1] ?? order[at - 1] ?? null);
+    setFocusTarget((prev) => ({ key: next, n: (prev?.n ?? 0) + 1 }));
     const pending = list.pending
       .map((g) =>
         g.sessionId === sessionId ? { ...g, candidates: g.candidates.filter((c) => c.id !== candidate.id) } : g,
@@ -189,6 +205,11 @@ function ReviewBody({
   );
 }
 
+/** 화면 안에서 후보 카드를 가리키는 값. 후보 id 는 세션 안에서만 유일해 세션 id 를 붙인다 */
+function candidateKey(sessionId: string, candidateId: string): string {
+  return `${sessionId}/${candidateId}`;
+}
+
 function SessionLine({ session, sessionId }: { session: SessionSummary | null; sessionId: string }) {
   const href = `/interview/history?s=${encodeURIComponent(sessionId)}`;
   if (!session) {
@@ -276,7 +297,7 @@ function CandidateCard({
   }
 
   return (
-    <li className="grid gap-4 md:grid-cols-2">
+    <li className="grid gap-4 md:grid-cols-2" data-candidate={candidateKey(sessionId, candidate.id)}>
       <div>
         <p className="mb-2 text-meta text-[var(--text-muted)]" style={LABEL} id={`${id}-quote`}>
           근거가 된 답변 ({candidate.evidence.turn}번째 답)
