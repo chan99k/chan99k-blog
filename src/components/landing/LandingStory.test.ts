@@ -51,11 +51,6 @@ describe("펼쳐진 모습(서버 렌더, 움직임 줄임)", () => {
         }
       });
 
-      it("파일이 없는 화면 녹화 카드는 내보내지 않는다", () => {
-        for (const brag of spec.brags) {
-          if (brag.evidence?.kind === "recording" && !brag.evidence.src) expect(rendered).not.toContain(brag.title);
-        }
-      });
     });
   }
 
@@ -101,6 +96,32 @@ describe("장면 규격이 없는 프로젝트", () => {
     expect(out).toContain("no-spec-yet 요약 문장");
     expect(out).toContain('href="/projects/no-spec-yet"');
     expect(out).toContain('href="#scene-no-spec-yet"');
+  });
+});
+
+describe("화면 녹화 근거", () => {
+  const rec = (src?: string): SceneRegistry => ({
+    fixture: {
+      slug: "fixture",
+      name: "픽스처",
+      colors: ["#ff0000", "#00ff00"],
+      Art: GiftifyArt,
+      paragraphs: ["문단"],
+      brags: [{ id: "r", tag: "화면", title: "녹화 카드 제목", body: "녹화 카드 본문", evidence: { kind: "recording", caption: "녹화 설명", src } }],
+    },
+  });
+
+  it("파일이 없으면 카드를 내보내지 않는다", () => {
+    const out = render(["fixture"], { registry: rec() });
+    expect(out).not.toContain("녹화 카드 제목");
+    expect(out).not.toContain("<video");
+  });
+
+  it("파일이 있으면 카드와 video 를 내보낸다", () => {
+    const out = render(["fixture"], { registry: rec("/rec.mp4") });
+    expect(out).toContain("녹화 카드 제목");
+    expect(out).toContain('src="/rec.mp4"');
+    expect(out).toContain("녹화 설명");
   });
 });
 

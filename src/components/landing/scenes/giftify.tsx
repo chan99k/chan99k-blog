@@ -4,6 +4,8 @@ import GiftifyArt from "./GiftifyArt";
 /**
  * 근거는 깃 이력(PR 162, 201, 305)과 저장소 docs/reports 의 측정 기록이다(C9K-419 2026-12-01 댓글).
  * 숫자는 거기서 옮겼고, 켜고 끈 비교는 한 번씩 잰 값이다. 측정한 날짜는 적지 않는다(결정 9).
+ * 화면 녹화 카드는 녹화 파일이 생긴 뒤에 이 목록에 더한다(근거 부품 evidence.kind "recording" 은 이미 있다).
+ * 파일 없는 카드를 미리 두면 문구가 공개 번들에 실린다.
  * 기록으로 확인되지 않는 표현은 싣지 않는다. 확인한 것은 PR 162(파일 533개 재구성), PR 201(중복 방지 키를
  * 주문 ID 로), PR 305(주문 취소에서 지갑 복원까지 이벤트 연결, PG 환불 호출은 그 PR 에 없다)까지다.
  */
@@ -24,14 +26,6 @@ export const giftify: SceneSpec = {
       tag: "구조",
       title: "이 프로젝트에 MSA 가 맞을까",
       body: "Spring Modulith 를 제안하고 팀을 설득했습니다. 파일 533개를 재구성했습니다.",
-    },
-    {
-      id: "recording",
-      tag: "화면",
-      title: "펀딩은 실제 화면에서 어떻게 이어질까",
-      body: "소스 코드로 서버를 띄워 녹화한 화면입니다.",
-      // 사람이 채울 자리. 녹화 파일을 public/ 에 넣고 src 를 적으면 카드가 나타난다. 지금은 내보내지 않는다
-      evidence: { kind: "recording", caption: "Giftify 에서 펀딩이 이어지는 화면 녹화" },
     },
     {
       id: "payment",
