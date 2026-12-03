@@ -144,6 +144,18 @@ export function setsMatchingKeys(entries) {
  * @returns {{ local: boolean, persistTo: string | undefined, dryRun: boolean } | { error: string }}
  */
 export function parseExportArgs(argv) {
+  // 모르는 플래그나 낱말(--dryrun 같은 오타)을 통과시키면 시험 실행이 실제 실행이 된다. 멈춘다.
+  // --persist-to 바로 뒤의 값은 디렉터리라서 건너뛴다
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]
+    if (arg === '--persist-to') {
+      i++
+      continue
+    }
+    if (arg !== '--local' && arg !== '--dry-run') {
+      return { error: `[expressions] 모르는 인자입니다: ${arg}. 쓸 수 있는 것: --dry-run, --local, --persist-to <dir>` }
+    }
+  }
   const local = argv.includes('--local')
   const dryRun = argv.includes('--dry-run')
   const at = argv.indexOf('--persist-to')

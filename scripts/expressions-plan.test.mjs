@@ -220,6 +220,22 @@ describe('parseExportArgs (C9K-439)', () => {
     expect(parseExportArgs(['--local', '--persist-to'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
   })
 
+  it('모르는 플래그(--dryrun 같은 오타)는 실제 실행으로 흘리지 않고 멈춘다', () => {
+    expect(parseExportArgs(['--dryrun'])).toEqual({ error: expect.stringContaining('--dryrun') })
+    expect(parseExportArgs(['--local', '--persist-to', '/tmp/x', '--dry_run'])).toEqual({
+      error: expect.stringContaining('--dry_run'),
+    })
+    expect(parseExportArgs(['stray'])).toEqual({ error: expect.stringContaining('stray') })
+  })
+
+  it('--persist-to 의 값은 모르는 플래그로 세지 않는다', () => {
+    expect(parseExportArgs(['--local', '--persist-to', '/tmp/x'])).toEqual({
+      local: true,
+      persistTo: '/tmp/x',
+      dryRun: false,
+    })
+  })
+
   it('--local 없이 --persist-to 를 주면 운영을 읽게 되므로 멈춘다', () => {
     expect(parseExportArgs(['--persist-to', '/tmp/x'])).toEqual({ error: expect.stringContaining('--local 과 함께') })
   })
