@@ -81,6 +81,10 @@ console.log(`만료       : ${expiresAt} (${days}일)`);
 console.log(`\n이력서에 넣을 링크:`);
 console.log(`  https://blog.chan99k.dev/?invite=${token}`);
 console.log(`\nKV 레코드 등록 명령:`);
+// 초대 레코드는 만료 90일 뒤에 KV 가 지운다(ADR-045 결정 4). 워커가 레코드를 다시 쓸 때도 같은 기한을 건다
+// (src/infrastructure/kv/KvKeyStore.ts, 계산의 SSOT 는 src/domain/chat/Retention.ts 의 inviteRecordRetainUntil).
+const RETENTION_DAYS = 90;
+const expiration = Math.floor((Date.parse(expiresAt) + RETENTION_DAYS * 86400_000) / 1000);
 console.log(
-  `  npx wrangler kv key put -c wrangler.deploy.toml --binding KEYS '${key}' '${JSON.stringify(record)}'\n`,
+  `  npx wrangler kv key put -c wrangler.deploy.toml --binding KEYS --expiration ${expiration} '${key}' '${JSON.stringify(record)}'\n`,
 );

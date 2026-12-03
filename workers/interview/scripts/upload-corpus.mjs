@@ -6,15 +6,20 @@
 //       terraform apply로 wrangler.deploy.toml 생성(실 KV ID가 여기 있다).
 // 멱등: 기존 키 덮어쓰기. posts:index 미사용(Worker는 KV.list로 조회).
 // 발행글이 아닌 posts: 키는 지운다. draft로 내린 글이 면접관 자료에 남지 않게 하려는 것이다(C9K-264).
+// 채팅의 공개 자료(public:)도 함께 올린다(조각 5, C9K-432). 묶음이 상한을 넘으면 아무것도 쓰기 전에 멈춘다.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planCorpus } from "./corpus-plan.mjs";
+import { planCorpus, planPublicCorpus, PUBLIC_PREFIX } from "./corpus-plan.mjs";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
-const POSTS = JSON.parse(readFileSync(join(REPO_ROOT, ".velite", "posts.json"), "utf8"));
+const readVelite = (name) => JSON.parse(readFileSync(join(REPO_ROOT, ".velite", `${name}.json`), "utf8"));
+const POSTS = readVelite("posts");
+const PROJECTS = readVelite("projects");
+const FAQS = readVelite("faq");
+const EXPRESSIONS = readVelite("expressions");
 const SOUL = join(REPO_ROOT, "SOUL.md");
 const tmp = mkdtempSync(join(tmpdir(), "corpus-"));
 
@@ -57,22 +62,26 @@ function kvListKeys(prefix) {
   return JSON.parse(out).map((k) => k.name);
 }
 
-// 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행글만 올리고 나머지 posts: 키는 지운다).
-// FAQ 는 올리지 않는다. planCorpus 는 FAQ 를 다룰 줄 알지만(draft 는 목록에 없다) 워커가 아직 읽지 않는 키를
-// 지금 올리면 조각 5 가 자료를 `public:` 접두사로 가를 때 이전 작업이 생긴다. 조각 5 가 FAQ 목록을
-// planCorpus 세 번째 인자로 넘기고 `faq:` 대신 정해진 접두사를 목록 조회에 넣어 켠다(C9K-399 결정 7).
+// 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행된 것만 올리고 나머지는 지운다).
+// 계획을 둘 다 먼저 세운다. 공개 묶음이 상한을 넘어 던지면 KV 에 아무것도 쓰지 않은 채 멈춘다.
+// 소개 문단(about)은 아직 넘기지 않는다. 소개 본문은 src/lib/profile.ts 에 있고 비어 있다(소유자가 쓰는 중).
 const plan = planCorpus(POSTS, kvListKeys("posts:"));
+const publicPlan = planPublicCorpus(
+  { posts: POSTS, projects: PROJECTS, faqs: FAQS, expressions: EXPRESSIONS, about: [] },
+  kvListKeys(PUBLIC_PREFIX),
+);
+console.log(`공개 묶음: 약 ${publicPlan.tokens}토큰`);
 
-// 1) 발행글 본문
-for (const { key, body } of plan.put) {
-  const f = join(tmp, `${key.replace(":", "-")}.txt`);
+// 1) 발행글 본문(면접관)과 공개 자료(채팅)
+for (const { key, body } of [...plan.put, ...publicPlan.put]) {
+  const f = join(tmp, `${key.replace(/:/g, "-")}.txt`);
   writeFileSync(f, body);
   kvPut(key, f);
   console.log(`uploaded ${key}`);
 }
 
-// 2) 발행글이 아닌 글 키 삭제 (draft로 내렸거나 slug가 바뀐 글)
-for (const key of plan.del) {
+// 2) 발행된 것이 아닌 키 삭제 (draft로 내렸거나 slug가 바뀐 것)
+for (const key of [...plan.del, ...publicPlan.del]) {
   kvDelete(key);
   console.log(`deleted ${key}`);
 }
@@ -81,4 +90,7 @@ for (const key of plan.del) {
 kvPut("persona:default", SOUL);
 console.log("uploaded persona:default");
 
-console.log(`\n완료: 발행글 ${plan.put.length}건 + 페르소나 1건, 삭제 ${plan.del.length}건`);
+console.log(
+  `\n완료: 발행글 ${plan.put.length}건 + 공개 자료 ${publicPlan.put.length}건 + 페르소나 1건, ` +
+    `삭제 ${plan.del.length + publicPlan.del.length}건`,
+);
