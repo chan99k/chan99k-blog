@@ -3,11 +3,13 @@ import {
   isDeleted,
   isKnownRecord,
   markDeleted,
+  recordDamage,
   summarize,
+  type SessionRecord,
   type SessionSummary,
 } from "../../domain/interview/SessionRecord";
 import { isOwnedBy } from "../../domain/interview/Session";
-import { AppError, CorruptRecordError } from "../../errors";
+import { AppError, IncompleteDeleteError, type LeftoverPart } from "../../errors";
 import type { CandidateStore, SessionRecordStore, SessionStore } from "../ports";
 
 export interface DeleteSessionHistoryInput {
@@ -30,41 +32,50 @@ export interface DeleteSessionHistoryInput {
  * 순서: 원문, 리포트, 후보, 진행 세션 사본을 지운 뒤에 기록을 고친다. 중간에 실패하면 기록이
  * 지워지지 않은 채로 남아 다시 누르면 처음부터 다시 지운다. 이미 지운 세션을 다시 지워도 성공한다.
  *
- * 기록 본문이 손상된 경우(JSON 이 아니다)에는 원문과 리포트를 지우고 나서 실패를 던진다.
- * 소유자가 지우라고 한 글자가, 기록 본문이 깨졌다는 이유로 만료 없이 남지 않게 하려는
- * 것이다. 자리는 요청의 주체와 세션 id 로만 계산하므로 남의 것은 지워지지 않는다.
+ * 기록 본문이 손상된 경우(JSON 이 아니거나, 객체가 아니거나, 읽을 줄 아는 판인데 모양이
+ * 틀리다. recordDamage)에는 원문, 리포트, 후보, 진행 세션의 사본을 지우고 마지막에 기록 키도
+ * 지운다. 손상된 기록은 요약을 만들 수 없어 남겨 봐야 목록에 나오지 않고, 남은 키는 화면에서
+ * 치울 길이 없다. 그래서 돌려주는 요약이 없다(null). 자리는 요청의 주체와 세션 id 로만
+ * 계산하므로 남의 것은 지워지지 않는다. 앞의 넷 가운데 하나라도 지우지 못하면 기록 키를 남기고
+ * 무엇이 남았는지를 든 IncompleteDeleteError 를 던진다. 기록 키가 남아 있으니 목록이 계속
+ * 치울 대상으로 보여 주고, 다시 누르면 처음부터 다시 지운다.
  *
  * 저장소가 실패해 기록을 읽지 못한 경우에는 아무것도 지우지 않고 그대로 던진다. 기록이
  * 멀쩡할 수 있고, 모르는 판일 수도 있다. 화면이 실패라고 답하는데 되돌릴 수 없는 삭제가
  * 이미 일어나 있으면 안 된다. 둘을 가르는 것은 포트의 Stored 다(손상은 corrupt, 저장소의
  * 실패는 예외).
  *
- * 기록이 없거나, 읽을 줄 모르는 판이거나, 본문이 남의 것이면 아무것도 지우지 않고 404 다.
+ * 기록이 없거나, 판이 없거나 읽을 줄 모르는 판이거나, 본문이 남의 것이면 아무것도 지우지
+ * 않고 404 다.
  * 읽을 줄 모르는 판은 이 코드보다 새 코드가 쓴 기록이다(롤백 중일 수 있다). 무엇이 딸려
  * 있는지 모르는 채로 지우지 않는다.
  */
 export async function deleteSessionHistory(
   deps: { records: SessionRecordStore; sessions: SessionStore; candidates: CandidateStore },
   input: DeleteSessionHistoryInput,
-): Promise<SessionSummary> {
-  const of = { keyId: input.keyId, sessionId: input.sessionId };
-
+): Promise<SessionSummary | null> {
   // 저장소가 실패하면 여기서 던져지고 아무것도 지워지지 않는다
   const found = await deps.records.findRecord(input.keyId, input.sessionId);
-  if (found.kind === "corrupt") {
-    await Promise.allSettled([
-      deps.records.removeTranscript(of),
-      deps.records.removeReport(of),
-      deps.candidates.remove(of),
-      removeOwnLiveSession(deps.sessions, input),
-    ]);
-    throw new CorruptRecordError("record");
+  const damaged =
+    found.kind === "corrupt" || (found.kind === "value" && recordDamage(found.value) === "damaged");
+  if (damaged) {
+    await purgeDamaged(deps, input);
+    return null;
   }
   const record = found.kind === "value" ? found.value : null;
   // 기준은 기록 본문이 아니라 요청이다(ReadSessionHistory 와 같은 이유)
   if (!isKnownRecord(record) || !belongsTo(record, input)) {
     throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
   }
+  return deleteKnown(deps, input, record);
+}
+
+async function deleteKnown(
+  deps: { records: SessionRecordStore; sessions: SessionStore; candidates: CandidateStore },
+  input: DeleteSessionHistoryInput,
+  record: SessionRecord,
+): Promise<SessionSummary> {
+  const of = { keyId: input.keyId, sessionId: input.sessionId };
   if (isDeleted(record)) {
     // 이미 지운 세션도 후보 문서는 다시 지운다. 분류가 지우기와 겹쳐 지운 뒤에 저장한 문서가 있을 수 있고,
     // 그 문서는 화면에서 치울 다른 길이 없다. 없는 것을 지우는 일은 조용히 성공한다
@@ -84,6 +95,31 @@ export async function deleteSessionHistory(
   const deleted = markDeleted(record, input.now.toISOString());
   await deps.records.saveRecord(deleted);
   return summarize(deleted);
+}
+
+/**
+ * 손상된 기록을 치운다. 원문, 리포트, 후보, 진행 세션의 사본을 함께 지우고, 모두 지워졌을 때만
+ * 기록 키를 지운다. 남은 것이 있으면 그 목록을 든 실패를 던진다.
+ */
+async function purgeDamaged(
+  deps: { records: SessionRecordStore; sessions: SessionStore; candidates: CandidateStore },
+  who: { keyId: string; sessionId: string },
+): Promise<void> {
+  const of = { keyId: who.keyId, sessionId: who.sessionId };
+  const parts: [LeftoverPart, Promise<void>][] = [
+    ["transcript", deps.records.removeTranscript(of)],
+    ["report", deps.records.removeReport(of)],
+    ["candidates", deps.candidates.remove(of)],
+    ["live", removeOwnLiveSession(deps.sessions, who)],
+  ];
+  const settled = await Promise.allSettled(parts.map(([, done]) => done));
+  const remaining = parts.filter((_, i) => settled[i].status === "rejected").map(([part]) => part);
+  if (remaining.length > 0) throw new IncompleteDeleteError([...remaining, "record"]);
+  try {
+    await deps.records.removeRecord(who.keyId, who.sessionId);
+  } catch {
+    throw new IncompleteDeleteError(["record"]);
+  }
 }
 
 /**

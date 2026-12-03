@@ -1,0 +1,42 @@
+/**
+ * 오류를 로그에 남길 때 쓰는 안전한 낱말. 오류의 문구는 싣지 않는다.
+ *
+ * 문구에는 저장소 키(주체의 주소가 들어 있다, 예: session:owner:{이메일}:{id})나 대화의
+ * 글자가 섞일 수 있고, 가리는 방식은 인코딩이나 대소문자가 다른 모양을 놓친다. 남기는 것은
+ * 오류의 종류(name)처럼 정해진 모양(영문자로 시작하는 영문자와 숫자, 40자까지)의 낱말뿐이고,
+ * 그 모양이 아니면 "other" 로 적는다. 줄바꿈이 섞여 로그 줄이 갈리는 일도 그래서 없다.
+ *
+ * 실제 Workers KV 가 던지는 문구에 키가 들어가는지는 확인하지 못했다(2026-12-03). 로컬
+ * 런타임(workerd)이 직접 만드는 KV 문구는 "KV {method} failed: 414 UTF-8 encoded length of N
+ * exceeds key length limit…" 처럼 키 대신 길이를 싣는다. 그 밖의 실패는 상류 응답의 상태 문구를
+ * 붙이는데, 운영 KV 서비스가 무엇을 돌려주는지는 문서에서 찾지 못했다. 들어간다고 보고 싣지 않는다.
+ */
+const SAFE = /^[A-Za-z][A-Za-z0-9]{0,39}$/;
+
+export function safeWord(value: unknown): string {
+  return typeof value === "string" && SAFE.test(value) ? value : "other";
+}
+
+/** 로그에 실을 오류의 종류. Error 가 아니면 "other" 다 */
+export function failureKind(cause: unknown): string {
+  return cause instanceof Error ? safeWord(cause.name) : "other";
+}
+
+/**
+ * 라우트의 모양. Hono 가 등록할 때의 경로(`/api/admin/interview/history/:sessionId`)라서
+ * 요청의 실제 값(세션 id 등)이 들어 있지 않다. 그래도 정해진 글자만 받는다
+ */
+const ROUTE = /^\/[A-Za-z0-9/:*_.-]{0,200}$/;
+
+function safeRoute(value: unknown): string {
+  return typeof value === "string" && ROUTE.test(value) ? value : "other";
+}
+
+/** 처리되지 않은 오류의 로그 한 줄. 종류, 메서드, 라우트의 모양만 싣는다 */
+export function unhandledLine(err: unknown, at: { method: string; route: string }): string {
+  return `[unhandled] kind=${failureKind(err)} method=${safeWord(at.method)} route=${safeRoute(at.route)}`;
+}
+
+export function logUnhandled(err: unknown, at: { method: string; route: string }): void {
+  console.error(unhandledLine(err, at));
+}

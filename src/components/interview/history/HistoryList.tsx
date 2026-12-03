@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import {
   barPercents,
   listHistory,
   listDrillDays,
+  purgeUnreadable,
   seoulDay,
   topicLabel,
   type HistoryStats,
@@ -23,16 +26,21 @@ interface Props {
 }
 
 export default function HistoryList({ loginHref }: Props) {
-  const [history] = useLoad(listHistory);
+  const [history, setHistory] = useLoad(listHistory);
   // 오늘의 질문 기록은 따로 부른다. 한쪽이 실패해도 다른 쪽은 보인다
   const [drillDays] = useLoad(listDrillDays);
 
   if (history.phase !== "ready") return <LoadNotice state={history} loginHref={loginHref} />;
   const { sessions, stats } = history.data;
+  const unreadable = history.data.unreadable ?? [];
 
   return (
     <div className="flex flex-col gap-12">
       <Stats stats={stats} />
+
+      {unreadable.length > 0 ? (
+        <UnreadableRecords ids={unreadable} loginHref={loginHref} onSettled={setHistory} />
+      ) : null}
 
       <section aria-labelledby="history-sessions">
         <h2 id="history-sessions" className="code-label mb-4">
@@ -65,6 +73,98 @@ export default function HistoryList({ loginHref }: Props) {
         )}
       </section>
     </div>
+  );
+}
+
+/**
+ * 손상돼 목록에 넣지 못한 기록. 무엇을 물었는지조차 읽을 수 없어서 하나씩 보여 주지 않고
+ * 건수와 지우기만 둔다. 지우면 그 세션의 원문, 리포트, 깨진 기록 키가 모두 사라진다.
+ */
+function UnreadableRecords({
+  ids,
+  loginHref,
+  onSettled,
+}: {
+  ids: string[];
+  loginHref: string;
+  onSettled: (list: Awaited<ReturnType<typeof listHistory>>) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [problem, setProblem] = useState<{ message: string; login: boolean } | null>(null);
+
+  async function purge() {
+    setDeleting(true);
+    setProblem(null);
+    try {
+      const { failed, error } = await purgeUnreadable(ids);
+      if (failed.length > 0) setProblem({ message: messageFor(error), login: needsOwnerLogin(error) });
+      // 성공했든 일부만 지웠든 목록을 다시 불러 남은 것을 보여 준다
+      onSettled(await listHistory());
+      setConfirming(false);
+    } catch (e) {
+      setProblem({ message: messageFor(e), login: needsOwnerLogin(e) });
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="history-unreadable" className="border-y border-[var(--border-subtle)] py-4">
+      <h2 id="history-unreadable" className="text-body text-[var(--text-secondary)]" style={BODY}>
+        읽을 수 없는 기록 {ids.length}건
+      </h2>
+      <p className="mt-1 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+        저장된 기록이 손상돼 목록과 통계에 넣지 못했습니다.
+      </p>
+      {confirming ? (
+        <div className="mt-3 flex flex-col gap-3">
+          <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+            이 기록들과 딸린 대화 원문, 종료 리포트를 모두 지웁니다. 되돌릴 수 없습니다.
+          </p>
+          <div className="flex gap-4 text-meta" style={LABEL}>
+            <button
+              type="button"
+              onClick={() => void purge()}
+              disabled={deleting}
+              className="underline underline-offset-4 disabled:opacity-50"
+            >
+              {deleting ? "지우는 중…" : "지우기"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              disabled={deleting}
+              className="text-[var(--text-muted)] underline underline-offset-4"
+            >
+              취소
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setConfirming(true)}
+          className="mt-3 text-meta text-[var(--text-muted)] underline underline-offset-4"
+          style={LABEL}
+        >
+          읽을 수 없는 기록 지우기
+        </button>
+      )}
+      {problem ? (
+        <p role="alert" className="mt-3 text-body leading-relaxed text-[var(--text-muted)]">
+          {problem.message}
+          {problem.login ? (
+            <>
+              {" "}
+              <a href={loginHref} className="underline underline-offset-4">
+                로그인하러 가기
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

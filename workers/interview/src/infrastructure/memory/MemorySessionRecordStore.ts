@@ -39,6 +39,7 @@ export function memorySessionRecordStore(): SessionRecordStore & {
     keys: () => [...entries.keys()].sort(),
     putRaw: (key, value, metadata) => void entries.set(key, { value, metadata }),
     findRecord: async (keyId, sessionId) => read(recordKey(keyId, sessionId)),
+    removeRecord: async (keyId, sessionId) => void entries.delete(recordKey(keyId, sessionId)),
     saveRecord: async (record) => {
       entries.set(recordKey(record.keyId, record.sessionId), {
         value: JSON.stringify(record),

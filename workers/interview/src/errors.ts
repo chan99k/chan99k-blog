@@ -18,7 +18,8 @@ export class AppError extends Error {
 }
 
 /**
- * 저장소의 값이 손상돼 있다(JSON 이 아니다). AppError 가 아니라서 화면에는 500 으로 나가고
+ * 저장소의 값이 손상돼 있다(JSON 이 아니거나, 객체가 아니거나, 읽을 줄 아는 판인데 모양이 틀리다.
+ * recordDamage). AppError 가 아니라서 화면에는 500 으로 나가고
  * 로그에 남는다. 없는 기록(404)으로 숨기지 않는 이유는 손상이 눈에 띄어야 해서다.
  * 문구에는 무엇이 손상됐는지만 넣고 자리(키)나 내용은 넣지 않는다.
  */
@@ -26,5 +27,21 @@ export class CorruptRecordError extends Error {
   constructor(what: "record") {
     super(`저장된 값이 손상됐습니다 (${what})`);
     this.name = "CorruptRecordError";
+  }
+}
+
+/** 손상된 기록을 치우다 남은 것. 지우는 순서와 같다 */
+export type LeftoverPart = "transcript" | "report" | "candidates" | "live" | "record";
+
+/**
+ * 손상된 기록을 치우다 일부를 지우지 못했다. 화면에는 500 과 코드만 나가고, 무엇이 남았는지는
+ * 라우트가 로그로 남긴다(application 은 로그를 쓰지 않는다). details 에 싣지 않는 이유:
+ * 화면이 알아야 할 것은 "다시 누르면 된다"뿐이다.
+ * 기록 키는 마지막에 지우므로, 이 오류가 나면 기록 키는 항상 남아 있고 다시 지울 수 있다.
+ */
+export class IncompleteDeleteError extends AppError {
+  constructor(public readonly remaining: LeftoverPart[]) {
+    super("DELETE_INCOMPLETE", 500, "기록의 일부를 지우지 못했습니다. 잠시 뒤 다시 지워 주세요");
+    this.name = "IncompleteDeleteError";
   }
 }

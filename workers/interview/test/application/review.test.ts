@@ -504,12 +504,28 @@ describe("다시 보기, 지우기, 통계에 후보가 붙는다", () => {
     expect(w.candidates.keys()).toEqual([candidateKey({ keyId: ME, sessionId: S1 })]);
   });
 
-  it("기록이 손상됐으면 후보까지 치우고 실패를 던진다", async () => {
+  it("기록이 손상됐으면 후보와 깨진 기록 키까지 치운다", async () => {
     const w = await world();
     await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
     w.records.putRaw(`session:${ME}:${S1}`, "{깨짐");
-    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW })).rejects.toBeInstanceOf(CorruptRecordError);
+    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW })).toBeNull();
     expect(w.candidates.keys()).toEqual([]);
+    expect(await w.records.findRecord(ME, S1)).toEqual({ kind: "missing" });
+  });
+
+  it("기록이 손상됐는데 후보를 지우지 못하면 candidates 가 남았다고 알리고 기록 키를 남긴다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    w.records.putRaw(`session:${ME}:${S1}`, "{깨짐");
+    const candidates: CandidateStore = {
+      ...w.candidates,
+      remove: async () => {
+        throw new Error("KV 일시 오류");
+      },
+    };
+    const err = await deleteSessionHistory({ ...w, candidates }, { keyId: ME, sessionId: S1, now: NOW }).catch((e) => e);
+    expect(err).toMatchObject({ name: "IncompleteDeleteError", remaining: ["candidates", "record"] });
+    expect((await w.records.findRecord(ME, S1)).kind).toBe("corrupt");
   });
 
   it("통계에 상태별 후보 건수가 붙고, 후보 목록을 못 읽으면 그것만 null 이다", async () => {

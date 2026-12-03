@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   failureKind,
+  incompleteDeleteLine,
   listSkippedLine,
   logListSkipped,
   logRecordFailure,
@@ -128,6 +129,22 @@ describe("읽지 못한 구획의 로그", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("손상된 기록의 지우기가 일부 실패한 로그", () => {
+  it("세션 id 와 남은 구획만 싣는다", () => {
+    expect(incompleteDeleteLine("11111111-1111-4111-8111-111111111111", ["transcript", "record"])).toBe(
+      "[history] delete incomplete session=11111111-1111-4111-8111-111111111111 remaining=transcript,record",
+    );
+  });
+
+  it("세션 id 가 UUID 모양이 아니면 other 로 적는다", () => {
+    expect(incompleteDeleteLine(`owner:${EMAIL}`, ["record"])).toBe("[history] delete incomplete session=other remaining=record");
+  });
+
+  it("구획 이름도 정해진 모양이 아니면 other 다", () => {
+    expect(incompleteDeleteLine("11111111-1111-4111-8111-111111111111", [`owner:${EMAIL}`])).toContain("remaining=other");
   });
 });
 

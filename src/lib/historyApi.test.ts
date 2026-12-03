@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   barPercents,
   deleteHistory,
+  deleteThenRefresh,
+  purgeUnreadable,
   listHistory,
   listDrillDays,
   readHistory,
@@ -50,7 +52,7 @@ describe("historyApi", () => {
   it("지우기는 같은 경로에 DELETE 를 보내고 지운 뒤의 요약을 돌려준다", async () => {
     const fetch = mockFetch(json(200, { session: { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" } }));
     const session = await deleteHistory(ID);
-    expect(session.deletedAt).toBe("2026-12-03T00:00:00.000Z");
+    expect(session?.deletedAt).toBe("2026-12-03T00:00:00.000Z");
     expect(fetch).toHaveBeenCalledWith(`/api/admin/interview/history/${ID}`, {
       method: "DELETE",
       credentials: "include",
@@ -79,6 +81,86 @@ describe("historyApi", () => {
     const err = await deleteHistory(ID).catch((e) => e);
     expect(err).toMatchObject({ code: "RECORD_NOT_FOUND", status: 404 });
     expect(needsOwnerLogin(err)).toBe(false);
+  });
+});
+
+describe("손상된 기록의 지우기", () => {
+  it("깨진 기록을 통째로 치운 지우기는 요약 없이 null 을 돌려준다", async () => {
+    mockFetch(json(200, { session: null }));
+    expect(await deleteHistory(ID)).toBeNull();
+  });
+
+  it("목록의 읽을 수 없는 기록을 하나씩 지우고, 실패한 것은 건너뛰어 따로 알려 준다", async () => {
+    const OTHER_ID = "22222222-3333-4444-8555-666666666666";
+    const THIRD_ID = "33333333-4444-4555-8666-777777777777";
+    const fetch = mockFetch(
+      json(200, { session: null }),
+      json(500, { error: "DELETE_INCOMPLETE", message: "일부를 지우지 못했습니다" }),
+      json(200, { session: null }),
+    );
+    const result = await purgeUnreadable([ID, OTHER_ID, THIRD_ID]);
+    expect(result.failed).toEqual([OTHER_ID]);
+    expect(result.error).toMatchObject({ code: "DELETE_INCOMPLETE" });
+    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      [`/api/admin/interview/history/${ID}`, "DELETE"],
+      [`/api/admin/interview/history/${OTHER_ID}`, "DELETE"],
+      [`/api/admin/interview/history/${THIRD_ID}`, "DELETE"],
+    ]);
+  });
+
+  it("모두 지우면 실패가 없다", async () => {
+    mockFetch(json(200, { session: null }));
+    expect(await purgeUnreadable([ID])).toEqual({ failed: [], error: null });
+  });
+});
+
+describe("상세 화면의 지우기", () => {
+  const detail = {
+    session: { sessionId: ID, deletedAt: null },
+    messages: [{ role: "assistant", content: "질문" }],
+    report: { summary: "총평" },
+    candidates: [],
+    unreadable: [],
+    unavailable: [],
+  } as never;
+
+  it("성공하면 지운 뒤의 요약을 돌려주고 상세를 다시 부르지 않는다", async () => {
+    const fetch = mockFetch(json(200, { session: { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" } }));
+    const outcome = await deleteThenRefresh(ID, detail);
+    expect(outcome).toMatchObject({ ok: true, session: { deletedAt: "2026-12-03T00:00:00.000Z" } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("실패하면 상세를 다시 불러 지금 남은 것을 보여 준다(이미 사라진 원문을 그대로 두지 않는다)", async () => {
+    const fresh = {
+      session: { sessionId: ID, deletedAt: null },
+      messages: null,
+      report: { summary: "총평" },
+      candidates: [],
+      unreadable: ["transcript"],
+      unavailable: [],
+    };
+    const fetch = mockFetch(json(500, { error: "INTERNAL_ERROR", message: "서버 내부 오류" }), json(200, fresh));
+    const outcome = await deleteThenRefresh(ID, detail);
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.error).toMatchObject({ code: "INTERNAL_ERROR" });
+    expect(outcome.detail).toEqual(fresh);
+    expect(fetch.mock.calls[1]).toEqual([`/api/admin/interview/history/${ID}`, { credentials: "include" }]);
+  });
+
+  it("다시 부르기도 실패하면 지금 내용을 모른다고 보여 준다. 예전 원문을 남기지 않는다", async () => {
+    mockFetch(json(500, { error: "INTERNAL_ERROR" }), json(500, { error: "INTERNAL_ERROR" }));
+    const outcome = await deleteThenRefresh(ID, detail);
+    expect(outcome.ok).toBe(false);
+    if (outcome.ok) return;
+    expect(outcome.detail).toMatchObject({
+      messages: null,
+      report: null,
+      candidates: null,
+      unreadable: [],
+      unavailable: ["transcript", "report", "candidates"],
+    });
   });
 });
 

@@ -3,9 +3,14 @@ import { deleteSessionHistory } from "../../../application/usecases/DeleteSessio
 import { listHistory } from "../../../application/usecases/ListHistory";
 import { listDrillDayRecords } from "../../../application/usecases/ListDrillDayRecords";
 import { readSessionHistory } from "../../../application/usecases/ReadSessionHistory";
-import { AppError } from "../../../errors";
+import { AppError, IncompleteDeleteError } from "../../../errors";
 import type { AppEnv } from "../app";
-import { logListSkipped, logUnavailableSections, logUnreadableSections } from "../record-log";
+import {
+  logIncompleteDelete,
+  logListSkipped,
+  logUnavailableSections,
+  logUnreadableSections,
+} from "../record-log";
 
 // 세션 id 는 서버가 crypto.randomUUID() 로 만든다. 그 모양이 아니면 저장소를 읽지 않는다
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -29,14 +34,16 @@ function validSessionId(raw: string): string {
  */
 export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
   interview.get("/api/admin/interview/history", async (c) => {
-    const { sessions, stats, skipped } = await listHistory(c.get("container"), {
+    const { sessions, stats, skipped, unreadable } = await listHistory(c.get("container"), {
       keyId: c.get("key"),
       now: new Date(),
     });
-    // 빠진 기록은 화면으로 보내지 않고 로그로 남긴다. 손상된 기록을 소유자가 실제로
-    // 지나는 길은 목록이라, 여기에 흔적이 없으면 건수가 줄어든 이유를 볼 방법이 없다
+    // 빠진 기록은 로그로 남긴다. 손상된 기록을 소유자가 실제로 지나는 길은 목록이라, 여기에
+    // 흔적이 없으면 건수가 줄어든 이유를 볼 방법이 없다.
     logListSkipped(skipped);
-    return c.json({ sessions, stats });
+    // 화면에는 손상된 기록의 세션 id 만 보낸다. 소유자가 그 존재를 알고 지우기로 치울 수 있게
+    // 하려는 것이다. 지우기 라우트가 받는 모양(UUID)이 아닌 키는 눌러도 지울 수 없어 뺀다
+    return c.json({ sessions, stats, unreadable: unreadable.filter((id) => SESSION_ID.test(id)) });
   });
 
   // /:sessionId 보다 먼저 등록한다. 아니면 "drills"가 세션 id 자리에 잡힌다
@@ -53,12 +60,20 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
     return c.json(result);
   });
 
+  // 손상된 기록을 치웠으면 요약이 없어 session 이 null 이다
   interview.delete("/api/admin/interview/history/:sessionId", async (c) => {
-    const session = await deleteSessionHistory(c.get("container"), {
-      keyId: c.get("key"),
-      sessionId: validSessionId(c.req.param("sessionId")),
-      now: new Date(),
-    });
-    return c.json({ session });
+    const sessionId = validSessionId(c.req.param("sessionId"));
+    try {
+      const session = await deleteSessionHistory(c.get("container"), {
+        keyId: c.get("key"),
+        sessionId,
+        now: new Date(),
+      });
+      return c.json({ session });
+    } catch (e) {
+      // 무엇이 남았는지는 응답에 싣지 않고 로그로 남긴다. 응답은 onError 가 만든다
+      if (e instanceof IncompleteDeleteError) logIncompleteDelete(sessionId, e.remaining);
+      throw e;
+    }
   });
 }

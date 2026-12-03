@@ -58,10 +58,11 @@ export type Stored =
 export interface SkippedRecord {
   sessionId: string;
   /**
-   * version: 읽을 줄 모르는 판. unreadable: JSON 이 아니거나 모양이 틀리거나 본문의 주인이
-   * 자리와 다르다. error: 읽다가 저장소가 실패했다
+   * version: 판이 없거나 읽을 줄 모르는 판. unreadable: 손상됐다(JSON 이 아니거나, 객체가
+   * 아니거나, 읽을 줄 아는 판인데 모양이 틀리다). 지우기로 치울 수 있는 것은 이것뿐이다.
+   * foreign: 멀쩡한 기록인데 본문의 주인이 자리와 다르다. error: 읽다가 저장소가 실패했다
    */
-  reason: "version" | "unreadable" | "error";
+  reason: "version" | "unreadable" | "foreign" | "error";
 }
 
 export interface RecordListing {
@@ -83,6 +84,11 @@ export interface SessionRecordStore {
    * 도메인의 isKnownRecord, belongsTo 로 한다. 저장소가 실패했을 때만 던진다
    */
   findRecord(keyId: string, sessionId: string): Promise<Stored>;
+  /**
+   * 기록 자리를 통째로 지운다. 이미 없어도 조용히 성공한다. 손상된 기록을 치울 때만 쓴다.
+   * 멀쩡한 기록의 지우기는 기록을 남기고 지운 시각만 적는다(markDeleted)
+   */
+  removeRecord(keyId: string, sessionId: string): Promise<void>;
   /** 기록을 쓰고, 목록이 기록을 하나씩 다시 읽지 않도록 목록용 요약도 함께 맞춘다 */
   saveRecord(record: SessionRecord): Promise<void>;
   /**

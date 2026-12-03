@@ -520,14 +520,17 @@ describe("기록 자리에 JSON 이 아닌 값이 있을 때", () => {
     expect(w.records.keys()).toEqual([`report:${ME}:s1`, `session:${ME}:s1`, `transcript:${ME}:s1`]);
   });
 
-  it("목록에서는 빠지고, 상세와 지우기는 실패한다(없는 기록으로 숨기지 않는다)", async () => {
+  it("목록에서는 빠져 치울 대상으로 알려지고, 상세는 실패하며, 지우기는 기록 키까지 치운다", async () => {
     const w = await corrupted();
-    expect((await listHistory(w, { keyId: ME, now: NOW })).sessions).toEqual([]);
+    const list = await listHistory(w, { keyId: ME, now: NOW });
+    expect(list.sessions).toEqual([]);
+    expect(list.unreadable).toEqual(["s1"]);
+    // 상세는 없는 기록으로 숨기지 않는다
     await expect(readSessionHistory(w, { keyId: ME, sessionId: "s1" })).rejects.toMatchObject({ name: "CorruptRecordError" });
     expect(w.records.keys()).toHaveLength(3);
-    // 지우기는 실패로 끝나지만 원문과 리포트는 지운다(아래 "기록 본문이 깨진 세션의 지우기")
-    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toMatchObject({ name: "CorruptRecordError" });
-    expect(w.records.keys()).toEqual([`session:${ME}:s1`]);
+    // 지우기는 성공하고, 요약을 만들 수 없으니 null 을 돌려준다(아래 "기록 본문이 깨진 세션의 지우기")
+    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect(w.records.keys()).toEqual([]);
   });
 });
 
@@ -724,32 +727,41 @@ describe("목록에서 빠진 기록을 알려 준다", () => {
     expect(list.sessions.map((s) => s.sessionId)).toEqual(["ok"]);
     expect([...list.skipped].sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
       { sessionId: "broken", reason: "unreadable" },
-      { sessionId: "foreign", reason: "unreadable" },
+      { sessionId: "foreign", reason: "foreign" },
       { sessionId: "future", reason: "version" },
     ]);
+    // 화면이 치울 수 있는 것은 손상된 기록뿐이다. 모르는 판과 주인이 다른 기록은 넣지 않는다
+    expect(list.unreadable).toEqual(["broken"]);
   });
 
   it("빠진 것이 없으면 빈 목록이다", async () => {
     const w = world();
     await playTurn(w, { key: ME, sessionId: "ok", reply: `끝 ${REPORT}` });
-    expect((await listHistory(w, { keyId: ME, now: NOW })).skipped).toEqual([]);
+    expect(await listHistory(w, { keyId: ME, now: NOW })).toMatchObject({ skipped: [], unreadable: [] });
+  });
+
+  it("읽다가 저장소가 실패한 기록은 치울 대상이 아니다", async () => {
+    const w = world();
+    const records: SessionRecordStore = {
+      ...w.records,
+      listSummaries: async () => ({ summaries: [], skipped: [{ sessionId: "flaky", reason: "error" }] }),
+    };
+    expect((await listHistory({ ...w, records }, { keyId: ME, now: NOW })).unreadable).toEqual([]);
   });
 });
 
 describe("기록 본문이 깨진 세션의 지우기", () => {
-  it("실패로 끝나지만 그 세션의 원문과 리포트, 진행 세션의 사본은 지운다", async () => {
+  it("그 세션의 원문, 리포트, 진행 세션의 사본, 깨진 기록 키를 모두 지운다. 다른 세션은 그대로다", async () => {
     const w = world();
     await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
     await playTurn(w, { key: ME, sessionId: "s2", reply: `끝 ${REPORT}` });
     w.records.putRaw(`session:${ME}:s1`, "{깨진 값");
 
-    const err = await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW }).catch((e) => e);
-    // 없는 기록(404)으로 숨기지 않는다. 문구에 자리나 내용이 없다
-    expect(err).toMatchObject({ name: "CorruptRecordError" });
-    expect(err).not.toBeInstanceOf(AppError);
-    expect(err.message).not.toContain(ME);
-    expect(w.records.keys()).toEqual([`report:${ME}:s2`, `session:${ME}:s1`, `session:${ME}:s2`, `transcript:${ME}:s2`]);
+    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect(w.records.keys()).toEqual([`report:${ME}:s2`, `session:${ME}:s2`, `transcript:${ME}:s2`]);
     expect(w.sessions.ids()).toEqual(["s2"]);
+    // 다시 눌러도 없는 기록(404)이다
+    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toMatchObject({ code: "RECORD_NOT_FOUND" });
   });
 
   it("기록이 없거나, 모르는 판이거나, 본문이 남의 것이면 아무것도 지우지 않는다", async () => {
@@ -778,7 +790,7 @@ describe("기록을 읽다 실패한 지우기는 남의 진행 세션을 건드
     // 같은 세션 id 의 진행 세션이 OTHER 의 것이다
     await startSession(w, { key: OTHER, now: NOW, sessionId: "shared-id" });
     w.records.putRaw(`session:${ME}:shared-id`, "{깨진 값");
-    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: "shared-id", now: NOW })).rejects.toThrow();
+    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "shared-id", now: NOW })).toBeNull();
     expect(w.sessions.ids()).toEqual(["shared-id"]);
   });
 });
@@ -813,7 +825,7 @@ describe("기록을 읽다 저장소가 잠깐 실패한 지우기", () => {
     expect(await readSessionHistory(w, { keyId: ME, sessionId: "s1" })).toEqual(before);
   });
 
-  it("기록이 JSON 이 아닐 때만 원문과 리포트가 지워진다", async () => {
+  it("기록이 손상됐을 때만 원문과 리포트가 지워진다", async () => {
     const w = world();
     await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
     w.records.putRaw(`session:${ME}:s1`, "{깨진 값");
@@ -825,10 +837,8 @@ describe("기록을 읽다 저장소가 잠깐 실패한 지우기", () => {
     expect(w.sessions.ids()).toEqual(["s1"]);
 
     // 다시 시도: 읽혔고 값이 깨져 있다. 이제 지운다
-    await expect(deleteSessionHistory(deps, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toMatchObject({
-      name: "CorruptRecordError",
-    });
-    expect(w.records.keys()).toEqual([`session:${ME}:s1`]);
+    expect(await deleteSessionHistory(deps, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect(w.records.keys()).toEqual([]);
     expect(w.sessions.ids()).toEqual([]);
   });
 
@@ -856,5 +866,113 @@ describe("기록을 읽다 저장소가 잠깐 실패한 지우기", () => {
     await expect(deleteSessionHistory(deps, { keyId: ME, sessionId: "s1", now: NOW })).rejects.toMatchObject({ code: "RECORD_NOT_FOUND" });
     expect(w.records.keys()).toEqual(keys);
     expect(w.sessions.ids()).toEqual(["s1"]);
+  });
+});
+
+describe("기록 자리에 JSON 이지만 객체가 아닌 값이 있을 때", () => {
+  it.each([
+    ["null", "null"],
+    ["숫자", "42"],
+    ["배열", "[1,2]"],
+    ["판은 맞는데 모양이 틀린 객체", JSON.stringify({ schemaVersion: 1, sessionId: "s1" })],
+  ])("%s: 목록은 치울 대상으로 알리고, 상세는 없는 기록으로 숨기지 않으며, 지우기가 모두 치운다", async (_case, raw) => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    await playTurn(w, { key: ME, sessionId: "s2", reply: `끝 ${REPORT}` });
+    w.records.putRaw(`session:${ME}:s1`, raw);
+
+    const list = await listHistory(w, { keyId: ME, now: NOW });
+    expect(list.sessions.map((s) => s.sessionId)).toEqual(["s2"]);
+    expect(list.unreadable).toEqual(["s1"]);
+    await expect(readSessionHistory(w, { keyId: ME, sessionId: "s1" })).rejects.toMatchObject({ name: "CorruptRecordError" });
+
+    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect(w.records.keys()).toEqual([`report:${ME}:s2`, `session:${ME}:s2`, `transcript:${ME}:s2`]);
+    expect(w.sessions.ids()).toEqual(["s2"]);
+  });
+});
+
+describe("손상된 기록을 지우다 일부가 실패할 때", () => {
+  async function damaged() {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    w.records.putRaw(`session:${ME}:s1`, "{깨진 값");
+    return w;
+  }
+  const down = async () => {
+    throw new Error(`KV DELETE failed for report:${ME}:s1`);
+  };
+
+  it("남은 구획을 알려 주는 실패로 끝나고, 기록 키를 남겨 다시 지울 수 있게 한다", async () => {
+    const w = await damaged();
+    const err = await deleteSessionHistory(
+      { ...w, records: { ...w.records, removeReport: down } },
+      { keyId: ME, sessionId: "s1", now: NOW },
+    ).catch((e) => e);
+    expect(err).toMatchObject({ name: "IncompleteDeleteError", code: "DELETE_INCOMPLETE", status: 500, remaining: ["report", "record"] });
+    expect(err.message).not.toContain(ME);
+    // 응답에 실리는 details 도 비어 있다
+    expect(err.details).toBeUndefined();
+    expect(w.records.keys()).toEqual([`report:${ME}:s1`, `session:${ME}:s1`]);
+    expect(w.sessions.ids()).toEqual([]);
+
+    // 저장소가 돌아오면 다시 눌러 마저 지운다
+    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect(w.records.keys()).toEqual([]);
+  });
+
+  it("진행 세션의 사본을 지우지 못하면 live 가 남았다고 알린다", async () => {
+    const w = await damaged();
+    const sessions = { ...w.sessions, remove: down };
+    const err = await deleteSessionHistory({ ...w, sessions }, { keyId: ME, sessionId: "s1", now: NOW }).catch((e) => e);
+    expect(err.remaining).toEqual(["live", "record"]);
+    expect(w.records.keys()).toEqual([`session:${ME}:s1`]);
+  });
+
+  it("기록 키만 지우지 못하면 record 만 남았다고 알린다", async () => {
+    const w = await damaged();
+    const err = await deleteSessionHistory(
+      { ...w, records: { ...w.records, removeRecord: down } },
+      { keyId: ME, sessionId: "s1", now: NOW },
+    ).catch((e) => e);
+    expect(err.remaining).toEqual(["record"]);
+    expect(w.records.keys()).toEqual([`session:${ME}:s1`]);
+  });
+});
+
+describe("상세는 아는 필드만 내보낸다", () => {
+  it("원문의 메시지에 더 있는 필드는 응답에 싣지 않는다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    w.records.putRaw(
+      `transcript:${ME}:s1`,
+      JSON.stringify({
+        schemaVersion: 1,
+        sessionId: "s1",
+        messages: [
+          { role: "assistant", content: "질문", at: "2026-12-02T00:00:00.000Z", secret: "속마음" },
+          { role: "user", content: "답", tokens: 9 },
+        ],
+        extra: "버려질 값",
+      }),
+    );
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: "s1" });
+    expect(detail.messages).toEqual([
+      { role: "assistant", content: "질문" },
+      { role: "user", content: "답" },
+    ]);
+    expect(JSON.stringify(detail)).not.toContain("속마음");
+    expect(JSON.stringify(detail)).not.toContain("버려질 값");
+  });
+
+  it("sessionId 가 없는 리포트는 읽지 못한 구획이다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    w.records.putRaw(
+      `report:${ME}:s1`,
+      JSON.stringify({ schemaVersion: 1, date: "2026-12-02", question: "q", summary: "a", strengths: "b", weaknesses: "c", next: "d" }),
+    );
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: "s1" });
+    expect(detail).toMatchObject({ report: null, unreadable: ["report"] });
   });
 });
