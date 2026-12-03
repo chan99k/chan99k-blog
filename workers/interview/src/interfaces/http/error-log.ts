@@ -47,7 +47,14 @@ export function failureFields(cause: unknown): string {
  */
 const ROUTE = /^\/[A-Za-z0-9/:*_.-]{0,200}$/;
 
-/** 등록 경로에는 세션 id 가 들어갈 수 없다(C9K-450). 실수로 실제 값이 들어와도 UUID 모양이면 싣지 않는다 */
+/**
+ * 등록 경로에는 세션 id 가 들어갈 수 없다(C9K-450). 실수로 실제 값이 들어와도 UUID 모양이면 싣지 않는다.
+ *
+ * record-log.ts 의 SESSION_ID 와 일부러 다르다(C9K-452). 이쪽은 문자열 안에서 UUID 를 *찾아* 거르는 거부
+ * 패턴이라 앵커가 없고 대소문자를 가리지 않는다. 놓치면 값이 로그에 나가므로 넓게 잡는 쪽이 안전하다.
+ * 저쪽은 값 하나가 서버가 만든 UUID 인지 *판별*해 허용하는 패턴이라 앵커가 있고 소문자만 받는다. 합치면
+ * 앵커를 붙인 쪽은 경로 속 UUID 를 못 찾고, 뗀 쪽은 "id 뒤에 글자가 붙은 값"까지 허용한다
+ */
 const UUID_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function safeRoute(value: unknown): string {

@@ -17,6 +17,7 @@ export function logRecordFailure(failure: { stage: string; cause: unknown }): vo
   console.error(recordFailureLine(failure));
 }
 
+/** 값 하나가 서버가 만든 세션 id(소문자 UUID)인지 판별한다. error-log.ts 의 UUID_SHAPE(문자열 안에서 찾기)와 다른 이유는 거기에 적었다(C9K-452) */
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** 한 줄에 싣는 세션 id 의 수. 나머지는 건수만 남긴다 */
 const LOGGED_IDS = 10;

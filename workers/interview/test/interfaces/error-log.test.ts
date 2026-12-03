@@ -67,4 +67,11 @@ describe("AppError 의 code", () => {
     }
     expect(failureFields(new Sub())).toBe("kind=Sub code=DELETE_INCOMPLETE");
   });
+
+  it("등록 경로에 UUID 모양이 섞이면 대소문자와 위치를 가리지 않고 싣지 않는다 (C9K-452)", () => {
+    const at = (route: string) => unhandledLine(new Error("x"), { method: "GET", route, stage: "handler" });
+    expect(at("/api/history/11111111-1111-4111-8111-111111111111")).toContain("route=other");
+    expect(at("/api/history/11111111-1111-4111-8111-11111111111F/detail")).toContain("route=other");
+    expect(at("/api/admin/interview/history/:sessionId")).toContain("route=/api/admin/interview/history/:sessionId");
+  });
 });
