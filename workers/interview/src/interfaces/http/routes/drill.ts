@@ -113,4 +113,12 @@ export function logCronFailed(err: unknown): void {
   console.error(cronFailedLine(err));
 }
 
+/**
+ * cron 의 결과를 로그로 남기다 실패했다. 오늘의 질문을 열었는지는 저장소가 안다. 로그가 던진 것을
+ * 처리되지 않은 거부로 흘리지 않고 같은 모양의 한 줄로 남긴다
+ */
+export function logCronLogFailed(err: unknown): void {
+  console.error(`[drill] cron log failed ${failureFields(err)}`);
+}
+
 export default drill;

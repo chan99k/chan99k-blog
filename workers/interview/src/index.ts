@@ -1,7 +1,7 @@
 import { openDrill } from "./application/usecases/OpenDrill";
 import { createApp, guardThrownValues } from "./interfaces/http/app";
 import { containerFor } from "./interfaces/http/container";
-import { logCronFailed, logOpen } from "./interfaces/http/routes/drill";
+import { logCronFailed, logCronLogFailed, logOpen } from "./interfaces/http/routes/drill";
 import type { Env } from "./types";
 
 // Durable Object 클래스는 엔트리에서 내보내야 런타임이 찾는다.
@@ -29,10 +29,10 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     const keyId = "owner:" + env.OWNER_EMAIL.toLowerCase();
     ctx.waitUntil(
-      openDrill(containerFor(env), { keyId, now: new Date(controller.scheduledTime) }).then(
-        (result) => logOpen("cron", result),
-        logCronFailed,
-      ),
+      openDrill(containerFor(env), { keyId, now: new Date(controller.scheduledTime) })
+        .then((result) => logOpen("cron", result), logCronFailed)
+        // then 의 두 갈래 가운데 하나가 던지면 위에서는 잡히지 않는다. 열기는 끝났으니 따로 남긴다
+        .catch(logCronLogFailed),
     );
   },
 } satisfies ExportedHandler<Env>;

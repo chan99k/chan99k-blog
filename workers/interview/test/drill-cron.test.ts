@@ -94,4 +94,26 @@ describe("scheduled() 가 실패할 때", () => {
       error.mockRestore();
     }
   });
+
+  it("성공 로그를 남기다 던져도 잡혀서 한 줄로 남는다", async () => {
+    await env.CORPUS.put("posts:a", "본문 a");
+    fetchMock
+      .get("https://hooks.slack.com")
+      .intercept({ path: "/services/T000/B000/secret", method: "POST" })
+      .reply(200, "ok");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {
+      throw new RangeError("log sink failed");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runCron();
+      expect(error.mock.calls.map((c) => c.map(String).join(" "))).toEqual([
+        "[drill] cron log failed kind=RangeError",
+      ]);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
 });
+
