@@ -8,11 +8,16 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const ENTRY_SCRIPTS = ['build', 'deploy', 'deploy:check']
 const FILE_EXT = '(?:mjs|cjs|js|mts|ts|tsx)'
+// package.json 명령에 적히지 않아도 빌드 도구(velite, next, postcss, mdx)가 직접 읽는 설정 파일.
+// 추적이 여기서도 출발해야 이 파일들이 import 하는 파일을 놓치지 않는다.
+const CONFIG_ENTRY_FILES = ['velite.config.ts', 'next.config.ts', 'postcss.config.mjs', 'mdx-components.tsx']
 
 /**
  * 진입 스크립트(build, deploy, deploy:check)가 실행하는 모든 파일을 따라간 집합.
  * - npm 라이프사이클 훅: 따라가는 모든 스크립트의 pre/post 짝(prebuild, postbuild, postdeploy ...)
  * - `npm run X` 간접 호출
+ * - `npm run --silent X`, `npm run -s X` 처럼 플래그가 붙은 호출
+ * - 설정 파일(CONFIG_ENTRY_FILES)이 import 하는 파일: velite, next, postcss 가 명령에 안 적힌 채 읽는다
  * - 명령에 적힌 스크립트 파일(.mjs/.js/.ts 등)과, 그 파일의 상대 경로 import:
  *   `from '...'`, 부수효과 `import '...'`, 동적 `import('...')`, `require('...')`, 큰따옴표 포함
  * pkg 와 파일 읽기를 주입받아 실제 레포 없이도 각 경로를 검사할 수 있다.
@@ -27,7 +32,7 @@ export function traceBuildFiles(pkg, read, exists) {
     const cmd = pkg.scripts[name]
     visitScript(`pre${name}`)
     visitScript(`post${name}`)
-    for (const m of cmd.matchAll(/npm\s+run(?:-script)?\s+([\w:.-]+)/g)) visitScript(m[1])
+    for (const m of cmd.matchAll(/npm\s+run(?:-script)?(?:\s+-{1,2}[\w-]+)*\s+([\w:.-]+)/g)) visitScript(m[1])
     for (const m of cmd.matchAll(/npm\s+(test|start)\b/g)) visitScript(m[1])
     for (const m of cmd.matchAll(new RegExp(`(?:^|[\\s"'=])((?:\\./)?[\\w./-]+\\.${FILE_EXT})(?=$|[\\s"'])`, 'g'))) {
       const f = m[1].replace(/^\.\//, '')
@@ -45,6 +50,7 @@ export function traceBuildFiles(pkg, read, exists) {
     }
   }
   for (const name of ENTRY_SCRIPTS) visitScript(name)
+  for (const f of CONFIG_ENTRY_FILES) if (exists(f)) visitFile(f)
   return [...files]
 }
 
@@ -217,6 +223,28 @@ describe('traceBuildFiles: 누락 방지 추적의 범위', () => {
   it('.mjs 가 아닌 스크립트와 확장자 없는 import 도 따라간다', () => {
     const files = { 'scripts/t.ts': "import './u'", 'scripts/u.ts': '', 'tools/v.js': '' }
     expect(trace({ build: 'tsx scripts/t.ts', deploy: 'node ./tools/v.js' }, files)).toEqual(['scripts/t.ts', 'scripts/u.ts', 'tools/v.js'])
+  })
+
+  it('npm run 에 플래그가 붙어도 스크립트를 따라간다 (--silent, -s)', () => {
+    const files = { 'scripts/gen.mjs': '' }
+    expect(trace({ build: 'npm run --silent gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
+    expect(trace({ build: 'npm run -s gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
+    expect(trace({ build: 'npm run --silent --if-present gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
+  })
+
+  it('설정 파일이 import 하는 파일을 따라간다', () => {
+    const files = {
+      'velite.config.ts': "import { x } from './lib/schema'",
+      'lib/schema.ts': '',
+      'next.config.ts': "import './lib/next-extra.mjs'",
+      'lib/next-extra.mjs': '',
+      'postcss.config.mjs': '',
+      'mdx-components.tsx': "import { C } from './lib/mdx-c'",
+      'lib/mdx-c.ts': '',
+    }
+    expect(trace({ build: 'next build' }, files)).toEqual(
+      ['lib/mdx-c.ts', 'lib/next-extra.mjs', 'lib/schema.ts', 'mdx-components.tsx', 'next.config.ts', 'postcss.config.mjs', 'velite.config.ts'],
+    )
   })
 
   it('존재하지 않는 경로는 무시한다', () => {
