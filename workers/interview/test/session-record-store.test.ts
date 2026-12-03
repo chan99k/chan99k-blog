@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, it, expect } from "vitest";
 import type { SessionRecordStore } from "../src/application/ports";
-import type { SessionRecord, StoredReport } from "../src/domain/interview/SessionRecord";
+import { KNOWN_TOPIC_VALUES, type SessionRecord, type StoredReport } from "../src/domain/interview/SessionRecord";
 import { INTERVIEW_QUESTIONS } from "../src/domain/interview/Question";
 import { newSession } from "../src/domain/interview/Session";
 import { kvDrillStore } from "../src/infrastructure/kv/KvDrillStore";
@@ -9,6 +9,7 @@ import {
   FALLBACK_BATCH,
   KV_METADATA_LIMIT_BYTES,
   LIST_QUESTION_CHARS,
+  LIST_TOPIC_CHARS,
   kvSessionRecordStore,
   listMetaOf,
   readMeta,
@@ -272,6 +273,15 @@ describe.each<[string, (tag: string) => Harness]>([
       { sessionId: "rv", reason: "version" },
       { sessionId: "shape", reason: "unreadable" },
     ]);
+  });
+
+  it.each(KNOWN_TOPIC_VALUES)("아는 주제(%s)는 목록용 요약에서 잘리지 않고 그대로 읽힌다", (topic) => {
+    // 주제 열거값에 LIST_TOPIC_CHARS 를 넘는 값을 더하면 요약에서 잘려 목록과 통계에서 "기타"가 된다.
+    // 그때는 상한을 올리고 metadata 의 바이트 한도 계산(KvSessionRecordStore 의 주석)을 다시 본다
+    expect([...topic].length).toBeLessThanOrEqual(LIST_TOPIC_CHARS);
+    const meta = listMetaOf(record("owner:x", "s1", { topic }));
+    expect(meta.topic).toBe(topic);
+    expect(readMeta(meta, "s1")).toMatchObject({ kind: "summary", summary: { topic } });
   });
 
   it("이 코드가 모르는 주제의 기록도 목록에 나오고 기타로 보인다. 저장된 값은 요약에도 그대로다", async () => {

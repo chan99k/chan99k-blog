@@ -16,6 +16,9 @@ const KNOWN_TOPICS: Record<Topic, true> = {
   unknown: true,
 };
 
+/** 아는 주제 전부. 목록용 요약의 주제 길이 상한을 테스트가 이것으로 본다 */
+export const KNOWN_TOPIC_VALUES: readonly Topic[] = Object.keys(KNOWN_TOPICS) as Topic[];
+
 export function isTopic(value: unknown): value is Topic {
   return typeof value === "string" && Object.hasOwn(KNOWN_TOPICS, value);
 }
