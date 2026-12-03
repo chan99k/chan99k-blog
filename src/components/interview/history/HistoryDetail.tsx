@@ -4,7 +4,7 @@ import { useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
 import { deleteHistory, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
-import { statusLabel, type CandidateView } from "@/lib/reviewApi";
+import { emptyReason, EXPORT_HINT, statusLabel, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
 import { useLoad } from "./useLoad";
@@ -123,6 +123,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         </h2>
         <Candidates
           candidates={detail.candidates}
+          dropped={detail.droppedCandidates}
           deleted={deleted}
           hasTranscript={session.hasTranscript}
           unreadable={unreadable.includes("candidates")}
@@ -196,12 +197,14 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
  */
 function Candidates({
   candidates,
+  dropped,
   deleted,
   hasTranscript,
   unreadable,
   unavailable,
 }: {
   candidates: CandidateView[] | null;
+  dropped: number | undefined;
   deleted: boolean;
   hasTranscript: boolean;
   unreadable: boolean;
@@ -241,34 +244,42 @@ function Candidates({
   if (candidates.length === 0) {
     return (
       <p className="text-body text-[var(--text-secondary)]" style={BODY}>
-        이 면접의 답변에서는 고를 문단이 없었습니다.
+        {emptyReason(dropped)}
       </p>
     );
   }
+  const anyApproved = candidates.some((c) => c.status === "approved");
   return (
-    <ul className="flex flex-col gap-6">
-      {candidates.map((c) => (
-        <li key={c.id} className="flex flex-col gap-2">
-          <p className="text-meta text-[var(--text-muted)]" style={LABEL}>
-            {statusLabel(c.status)}
-            {c.decidedAt ? ` / ${seoulDay(c.decidedAt)}` : ""}
-            {c.status === "approved" && c.approvedText !== c.text ? " / 고쳐서 승인" : ""}
-          </p>
-          <p
-            className={
-              c.status === "discarded"
-                ? "whitespace-pre-wrap leading-relaxed text-[var(--text-muted)]"
-                : "whitespace-pre-wrap leading-relaxed text-[var(--text-primary)]"
-            }
-            style={BODY}
-          >
-            {c.status === "approved" ? c.approvedText : c.text}
-          </p>
-          <p className="whitespace-pre-wrap text-meta leading-relaxed text-[var(--text-muted)]" style={BODY}>
-            근거: {c.evidence.quote}
-          </p>
-        </li>
-      ))}
-    </ul>
+    <div className="flex flex-col gap-6">
+      {anyApproved ? (
+        <p className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+          {EXPORT_HINT}
+        </p>
+      ) : null}
+      <ul className="flex flex-col gap-6">
+        {candidates.map((c) => (
+          <li key={c.id} className="flex flex-col gap-2">
+            <p className="text-meta text-[var(--text-muted)]" style={LABEL}>
+              {statusLabel(c.status)}
+              {c.decidedAt ? ` / ${seoulDay(c.decidedAt)}` : ""}
+              {c.status === "approved" && c.approvedText !== c.text ? " / 고쳐서 승인" : ""}
+            </p>
+            <p
+              className={
+                c.status === "discarded"
+                  ? "whitespace-pre-wrap leading-relaxed text-[var(--text-muted)]"
+                  : "whitespace-pre-wrap leading-relaxed text-[var(--text-primary)]"
+              }
+              style={BODY}
+            >
+              {c.status === "approved" ? c.approvedText : c.text}
+            </p>
+            <p className="whitespace-pre-wrap text-meta leading-relaxed text-[var(--text-muted)]" style={BODY}>
+              근거: {c.evidence.quote}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

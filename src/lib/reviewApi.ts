@@ -34,7 +34,14 @@ export async function listReview(): Promise<ReviewList> {
 }
 
 /** 그 면접에서 후보를 뽑는다. 모델을 한 번 부르고 면접 예산에서 나간다 */
-export async function classifySession(sessionId: string): Promise<{ candidates: CandidateView[]; truncated: boolean }> {
+export interface ClassifyResult {
+  candidates: CandidateView[];
+  truncated: boolean;
+  /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 예전 워커의 응답에는 없다 */
+  dropped?: number;
+}
+
+export async function classifySession(sessionId: string): Promise<ClassifyResult> {
   const res = await fetch(`${REVIEW_API}/sessions/${encodeURIComponent(sessionId)}/classify`, {
     method: "POST",
     credentials: "include",
@@ -87,4 +94,14 @@ export function approvalSummary(counts: CandidateCounts | null | undefined): str
   if (!counts || counts.total === 0) return null;
   const percent = Math.round((counts.approved / counts.total) * 100);
   return `표현 후보 ${counts.total}개 가운데 ${counts.approved}개 승인 (${percent}%), 대기 ${counts.pending}개, 버림 ${counts.discarded}개`;
+}
+
+/** 승인한 문단이 공개되려면 남은 일. 스크립트가 KV 에 쓰지 않아 화면은 옮겼는지 알 수 없으므로 고정 안내다 */
+export const EXPORT_HINT = "승인한 문단은 아직 파일이 아닙니다. 맥에서 node scripts/export-expressions.mjs 를 돌려 옮깁니다.";
+
+/** 후보가 0개인 결과의 설명. 버린 항목이 있으면 그 수를 말한다 */
+export function emptyReason(dropped: number | undefined): string {
+  return dropped && dropped > 0
+    ? `고를 문단이 없었습니다. 모델이 낸 ${dropped}개는 근거가 답변에 그대로 있지 않거나 형식이 틀려 버렸습니다.`
+    : "고를 문단이 없었습니다.";
 }

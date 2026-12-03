@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { MAX_CANDIDATE_CHARS } from "@interview-domain/interview/Candidate";
 import {
   approvalOf,
+  emptyReason,
   approvalSummary,
   classifySession,
   decideCandidate,
@@ -86,5 +87,13 @@ describe("statusLabel / approvalSummary", () => {
 
   it("화면의 글자 수 상한이 워커와 같다", () => {
     expect(MAX_APPROVED_CHARS).toBe(MAX_CANDIDATE_CHARS);
+  });
+});
+
+describe("emptyReason", () => {
+  it("버린 항목이 있으면 그 수와 이유를 말한다", () => {
+    expect(emptyReason(2)).toContain("2개는 근거가 답변에 그대로 있지 않거나");
+    expect(emptyReason(0)).toBe("고를 문단이 없었습니다.");
+    expect(emptyReason(undefined)).toBe("고를 문단이 없었습니다.");
   });
 });

@@ -11,6 +11,8 @@ import {
   approvalOf,
   classifySession,
   decideCandidate,
+  emptyReason,
+  EXPORT_HINT,
   listReview,
   MAX_APPROVED_CHARS,
   type CandidateView,
@@ -79,9 +81,12 @@ function ReviewBody({
   loginHref: string;
 }) {
   // 뽑았는데 고를 문단이 없던 면접. 목록에서 빠지므로 한 줄로 알린다
-  const [empty, setEmpty] = useState<string[]>([]);
+  const [empty, setEmpty] = useState<{ sessionId: string; dropped: number | undefined }[]>([]);
+  // 이번에 승인한 수. 승인한 후보는 목록에서 빠지므로, 파일로 옮기는 일이 남았다는 것을 따로 알린다
+  const [approved, setApproved] = useState(0);
 
   function decided(sessionId: string, candidate: CandidateView) {
+    if (candidate.status === "approved") setApproved((n) => n + 1);
     const pending = list.pending
       .map((g) =>
         g.sessionId === sessionId ? { ...g, candidates: g.candidates.filter((c) => c.id !== candidate.id) } : g,
@@ -90,12 +95,12 @@ function ReviewBody({
     onChange({ ...list, pending });
   }
 
-  function classified(session: SessionSummary, candidates: CandidateView[]) {
+  function classified(session: SessionSummary, candidates: CandidateView[], dropped: number | undefined) {
     const unclassified = list.unclassified.filter((s) => s.sessionId !== session.sessionId);
     const pending = candidates.length > 0
       ? [{ sessionId: session.sessionId, session, candidates }, ...list.pending]
       : list.pending;
-    if (candidates.length === 0) setEmpty((ids) => [...ids, session.sessionId]);
+    if (candidates.length === 0) setEmpty((items) => [...items, { sessionId: session.sessionId, dropped }]);
     onChange({ pending, unclassified });
   }
 
@@ -116,11 +121,16 @@ function ReviewBody({
             ))}
           </ul>
         )}
-        {empty.length > 0 ? (
-          <p role="status" className="mt-4 text-meta text-[var(--text-muted)]" style={LABEL}>
-            방금 뽑은 면접 {empty.length}개에서는 고를 문단이 없었습니다.
+        {approved > 0 ? (
+          <p role="status" className="mt-4 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+            {approved}개를 승인했습니다. {EXPORT_HINT}
           </p>
         ) : null}
+        {empty.map((item) => (
+          <p key={item.sessionId} role="status" className="mt-4 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+            방금 뽑은 면접: {emptyReason(item.dropped)}
+          </p>
+        ))}
       </section>
 
       <section aria-labelledby="review-unclassified">
@@ -296,7 +306,7 @@ function Unclassified({
   loginHref,
 }: {
   session: SessionSummary;
-  onDone: (session: SessionSummary, candidates: CandidateView[]) => void;
+  onDone: (session: SessionSummary, candidates: CandidateView[], dropped: number | undefined) => void;
   loginHref: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -306,8 +316,8 @@ function Unclassified({
     setBusy(true);
     setProblem(null);
     try {
-      const { candidates } = await classifySession(session.sessionId);
-      onDone(session, candidates);
+      const { candidates, dropped } = await classifySession(session.sessionId);
+      onDone(session, candidates, dropped);
     } catch (e) {
       setProblem(problemOf(e));
       setBusy(false);

@@ -34,6 +34,8 @@ export interface HistoryDetail {
    * 예전 워커는 항상 빈 배열을 보냈다
    */
   candidates: CandidateView[] | null;
+  /** 후보를 뽑을 때 버린 항목의 수. 예전 워커의 응답에는 없다 */
+  droppedCandidates?: number;
   /** 저장된 값이 손상돼 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
   unreadable?: ("transcript" | "report" | "candidates")[];
   /** 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 다시 시도하면 된다 */
