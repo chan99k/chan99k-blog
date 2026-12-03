@@ -93,6 +93,11 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
           DRILLS KV 에 만료 없이 남고 `/interview/history` 에서 다시 읽는다. 세션별 지우기,
           주별 세션 수와 주제 분포, 오늘의 질문 기록(오늘의 질문 답변) 보기가 있다.
           API 는 `/api/admin/interview/history*` 이고 owner 전용이다. 배포 전이다
+        - 표현 후보와 승인(조각 7b, C9K-430). `/interview/review` 에서 끝난 면접의 소유자 답변으로 후보를
+          뽑고(소유자가 누를 때만, 예산 4턴), 근거 구절과 나란히 보며 고쳐서 승인하거나 버린다. 후보는 DRILLS KV 의
+          candidate:{keyId}:{sessionId} 에 있다. 승인한 문단은 맥의 scripts/export-expressions.mjs 가
+          content/expressions/ 의 draft 파일로 옮기고 소유자가 published 로 바꾼다. 다시 보기에 후보와 처리 결과,
+          통계에 승인 비율이 붙는다. API 는 `/api/admin/interview/review*`. 배포 전이다
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
         - 프로비저닝 완료 — KV×4, 시크릿 2종, 코퍼스(발행글 1건+페르소나), 커스텀 도메인
@@ -100,7 +105,10 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - Access 경로 게이팅 실측 — `/`는 200, `/admin`만 cloudflareaccess 로그인으로 302
       remaining:
         - 실측 미완: Claude 스트리밍 정상 경로 (초대 왕복 1회 필요)
-        - 면접 기록의 표현 후보와 승인(조각 7b, C9K-430), 리포트 내려받기, 객체 스토리지 이전
+        - 리포트 내려받기, 객체 스토리지 이전
+        - 조각 7b 의 남은 것(C9K-430): 오늘의 질문 답변을 분류기에 넣기, 질문 후보와 답하지 못한 질문(조각 5 뒤),
+          FAQ 로 올리기와 피할 표현 사전 후보, 오늘의 질문 알림과 질문 선택 페이지의 같은 질문 목록,
+          채팅에서 승인된 표현을 배지와 날짜로 인용하기(조각 5)
         - 발행글 3건이 draft — 발행 시 코퍼스 재업로드 필요
     - name: 오늘의 질문 (드릴 루틴, 면접 코치 하위 프로젝트 1)
       status: deployed  # 2026-09-28 라이브, 2026-11-28 owner 실사용 확인
@@ -136,6 +144,16 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         번호 칩과 오른쪽 출처 패널, llms.txt, CORPUS 계획 함수의 FAQ 처리(업로드 연결은 조각 5).
         대처 방식 두 질문은 출처가 생길 때까지 chip: false. 패널 자동 접기(640px 아래)와 원문이
         고쳐진 인용의 보정은 하지 않았다.
+    - name: 랜딩 스크롤 장면, 실, 자랑거리 카드, 타임라인
+      status: done  # 2026-12-02 (C9K-431). 일러스트와 화면 녹화는 사람이 채운다
+      adr: [ADR-045]
+      note: >
+        프로젝트마다 장면(Scene) 하나와 자랑거리 카드가 이어지고 실이 내려간다. 순서와 노출은
+        프로젝트 frontmatter 의 landingOrder 와 showOnLanding 이 정한다. 그림 부품은 스크롤 진행도 하나만
+        받는 SceneArt 규격이라 부품 하나만 바꿔 갈아 끼운다(src/lib/landing/spec.ts).
+        Giftify 가 문법의 기준이고 나머지 장면은 자리 표시 그림이다. 장면 규격이 없는 프로젝트는
+        프로젝트 파일의 제목, 요약, 기간으로 기본 장면이 나온다. 규격은 Giftify 하나뿐이다.
+        화면 녹화 근거는 파일(src)이 없으면 카드를 내보내지 않는다.
     - name: 이미지 최적화 파이프라인 (ADR-029)
       status: not_started  # P2.3 Polish — 포스트 10편 또는 이미지 20개 초과 시 착수
     - name: GA4 / GSAP 랜딩 / Leitner Box

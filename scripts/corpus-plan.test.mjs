@@ -66,3 +66,24 @@ describe('planCorpus: FAQ (공개 경계는 status: published 하나)', () => {
     expect(planCorpus(posts, ['faq:old']).del).toEqual(['faq:old'])
   })
 })
+
+describe('planCorpus: 승인된 표현 (C9K-430, 공개 경계는 status: published 하나)', () => {
+  const expressions = [
+    { slug: 'pub', status: 'published', raw: '\n발행한 표현 문단\n' },
+    { slug: 'dra', status: 'draft', raw: '\n아직 draft 인 표현 문단\n' },
+  ]
+
+  it('발행된 표현만 올리고 본문은 승인한 문단이다', () => {
+    expect(planCorpus([], [], [], expressions).put).toEqual([{ key: 'expr:pub', body: '발행한 표현 문단' }])
+  })
+
+  it('draft 표현은 업로드 목록에 없고, KV 에 남아 있으면 지운다', () => {
+    const plan = planCorpus([], ['expr:pub', 'expr:dra'], [], expressions)
+    expect(plan.put.map((p) => p.body).join('\n')).not.toContain('draft 인 표현')
+    expect(plan.del).toEqual(['expr:dra'])
+  })
+
+  it('글과 FAQ 키는 표현의 삭제 대상이 되지 않는다', () => {
+    expect(planCorpus(posts, ['posts:pub', 'expr:pub'], [], expressions).del).toEqual([])
+  })
+})

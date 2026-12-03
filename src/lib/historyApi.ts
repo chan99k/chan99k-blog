@@ -6,6 +6,7 @@ import type {
   Topic,
 } from "@interview-domain/interview/SessionRecord";
 import { throwFromResponse, type ChatMessage } from "./interviewApi";
+import type { CandidateView } from "./reviewApi";
 
 /**
  * 면접 기록 API 클라이언트 (ADR-045 결정 10). 서버 쪽 라우트는
@@ -33,12 +34,21 @@ export interface HistoryDetail {
   messages: ChatMessage[] | null;
   /** 만들지 못했거나 지웠으면 null */
   report: StoredReport | null;
-  /** 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 비어 있다 */
-  candidates: unknown[];
+  /**
+   * 표현 후보와 처리 결과(조각 7b). 아직 뽑지 않았으면 null, 뽑았는데 고를 문단이 없었으면 빈 배열이다.
+   * 예전 워커는 항상 빈 배열을 보냈다
+   */
+  candidates: CandidateView[] | null;
+  /** 후보를 뽑을 때 버린 항목의 수. 예전 워커의 응답에는 없다 */
+  droppedCandidates?: number;
+  /** 답변이 길어 뒤의 턴을 빼고 뽑았는가. 예전 워커의 응답에는 없다 */
+  candidatesTruncated?: boolean;
+  /** 뽑을 때 분류기에 넣은 답의 수. 모르면 null 이거나 없다 */
+  consideredTurns?: number | null;
   /** 저장된 값이 손상돼 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
-  unreadable?: ("transcript" | "report")[];
+  unreadable?: ("transcript" | "report" | "candidates")[];
   /** 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 다시 시도하면 된다 */
-  unavailable?: ("transcript" | "report")[];
+  unavailable?: ("transcript" | "report" | "candidates")[];
 }
 
 export async function listHistory(): Promise<HistoryList> {
@@ -101,7 +111,7 @@ export type DeleteOutcome =
 /**
  * 상세 화면의 지우기. 실패하면 상세를 다시 불러 지금 남은 것을 돌려준다. 지우기는 원문,
  * 리포트 순서로 지우다 중간에 실패할 수 있어서, 실패로 끝나도 원문은 이미 사라졌을 수 있다.
- * 다시 부르기마저 실패하면 지금 내용을 모르는 것이니 원문과 리포트를 "불러오지 못함"으로
+ * 다시 부르기마저 실패하면 지금 내용을 모르는 것이니 원문, 리포트, 후보를 "불러오지 못함"으로
  * 돌린다. 예전에 불러 둔 원문을 계속 보여 주면 지워진 글자가 남아 있는 것처럼 보인다.
  */
 export async function deleteThenRefresh(sessionId: string, current: HistoryDetail): Promise<DeleteOutcome> {
@@ -113,8 +123,9 @@ export async function deleteThenRefresh(sessionId: string, current: HistoryDetai
         ...current,
         messages: null,
         report: null,
+        candidates: null,
         unreadable: [],
-        unavailable: ["transcript", "report"],
+        unavailable: ["transcript", "report", "candidates"],
       }),
     );
     return { ok: false, error, detail };

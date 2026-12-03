@@ -157,8 +157,9 @@ describe("상세 화면의 지우기", () => {
     expect(outcome.detail).toMatchObject({
       messages: null,
       report: null,
+      candidates: null,
       unreadable: [],
-      unavailable: ["transcript", "report"],
+      unavailable: ["transcript", "report", "candidates"],
     });
   });
 });

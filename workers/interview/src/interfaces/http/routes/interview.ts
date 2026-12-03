@@ -10,6 +10,7 @@ import { logRecordFailure } from "../record-log";
 import { streamResponse, withoutClosingTail } from "../sse";
 import { parseJsonBody, requireContent } from "../body";
 import { registerHistoryRoutes } from "./history";
+import { registerReviewRoutes } from "./review";
 
 /**
  * 면접(owner 전용, ADR-045 결정 1). 초대 링크로 받은 쿠키는 ownerOnly 에서 멈춘다.
@@ -82,5 +83,7 @@ interview.post(
 
 // 기록 다시 보기와 지우기. 위의 use 가 건 인증과 owner 확인을 같은 인스턴스에서 그대로 받는다
 registerHistoryRoutes(interview);
+// 승인 화면. 같은 인스턴스라 인증과 owner 확인을 그대로 받는다
+registerReviewRoutes(interview);
 
 export default interview;

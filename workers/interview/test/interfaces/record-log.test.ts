@@ -10,6 +10,7 @@ import {
   unavailableSectionsLine,
   unreadableSectionsLine,
 } from "../../src/interfaces/http/record-log";
+import { classifiedLine, reviewSkippedLine } from "../../src/interfaces/http/record-log";
 
 const EMAIL = "me@example.com";
 
@@ -144,5 +145,33 @@ describe("손상된 기록의 지우기가 일부 실패한 로그", () => {
 
   it("구획 이름도 정해진 모양이 아니면 other 다", () => {
     expect(incompleteDeleteLine("11111111-1111-4111-8111-111111111111", [`owner:${EMAIL}`])).toContain("remaining=other");
+  });
+});
+
+describe("승인 화면의 로그 (조각 7b)", () => {
+  const ID = "11111111-1111-4111-8111-111111111111";
+
+  it("뽑은 결과는 건수만 싣고 후보의 글자를 싣지 않는다", () => {
+    const line = classifiedLine(ID, {
+      candidates: [{ text: "후보 문단의 글자" }],
+      dropped: 2,
+      truncated: false,
+      calledModel: true,
+    });
+    expect(line).toBe(`[review] classified session=${ID} kept=1 dropped=2 truncated=false model=true`);
+    expect(line).not.toContain("후보 문단");
+  });
+
+  it("세션 id 모양이 아니면 other 로 적는다", () => {
+    expect(classifiedLine("owner:me@example.com", { candidates: [], dropped: 0, truncated: false, calledModel: false })).toContain(
+      "session=other",
+    );
+  });
+
+  it("목록에서 뺀 후보 문서는 [review] 머리로 적는다", () => {
+    expect(reviewSkippedLine([])).toBeNull();
+    expect(reviewSkippedLine([{ sessionId: ID, reason: "unreadable" }])).toBe(
+      `[review] list skipped count=1 reasons=unreadable:1 ids=${ID}`,
+    );
   });
 });

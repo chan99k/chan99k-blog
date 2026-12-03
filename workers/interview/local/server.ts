@@ -11,6 +11,7 @@ import type { Container } from "../src/interfaces/http/container";
 import { sessionCookie } from "../src/interfaces/http/cookie";
 import { safeReturnPath } from "../src/interfaces/http/return-to";
 import { sign } from "../src/infrastructure/crypto/token";
+import { memoryCandidateStore } from "../src/infrastructure/memory/MemoryCandidateStore";
 import { memorySessionRecordStore } from "../src/infrastructure/memory/MemorySessionRecordStore";
 import type { Env } from "../src/types";
 import { cliInterviewerModel } from "./CliInterviewerModel";
@@ -58,6 +59,7 @@ const container: Container = {
   drills: unsupportedDrillStore,
   // 세션 저장소와 같이 프로세스 메모리다. 서버를 끄면 기록도 사라진다
   records: memorySessionRecordStore(),
+  candidates: memoryCandidateStore(),
   selector: unsupportedDrillSelector,
   notifier: unsupportedNotifier,
   // 저작 어드민(owner 전용). 워커 컨테이너(containerFor)는 이 둘을 두지 않는다 -

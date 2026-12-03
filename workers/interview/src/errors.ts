@@ -31,7 +31,7 @@ export class CorruptRecordError extends Error {
 }
 
 /** 손상된 기록을 치우다 남은 것. 지우는 순서와 같다 */
-export type LeftoverPart = "transcript" | "report" | "live" | "record";
+export type LeftoverPart = "transcript" | "report" | "candidates" | "live" | "record";
 
 /**
  * 손상된 기록을 치우다 일부를 지우지 못했다. 화면에는 500 과 코드만 나가고, 무엇이 남았는지는

@@ -82,3 +82,37 @@ export function incompleteDeleteLine(sessionId: string, remaining: readonly stri
 export function logIncompleteDelete(sessionId: string, remaining: readonly string[]): void {
   console.error(incompleteDeleteLine(sessionId, remaining));
 }
+
+/**
+ * 표현 후보를 뽑은 결과의 로그 한 줄. 받은 후보와 버린 항목의 수, 입력을 잘랐는지만 싣는다.
+ * 후보의 글자, 답변의 글자, 주체의 주소는 싣지 않는다. 버린 수가 자주 크면 모델이 근거를 지어내고
+ * 있다는 신호라서 남긴다.
+ */
+export function classifiedLine(
+  sessionId: string,
+  result: { candidates: readonly unknown[]; dropped: number; truncated: boolean; calledModel: boolean },
+): string {
+  const id = SESSION_ID.test(sessionId) ? sessionId : "other";
+  return (
+    `[review] classified session=${id} kept=${result.candidates.length} dropped=${result.dropped}` +
+    ` truncated=${result.truncated} model=${result.calledModel}`
+  );
+}
+
+export function logClassified(
+  sessionId: string,
+  result: { candidates: readonly unknown[]; dropped: number; truncated: boolean; calledModel: boolean },
+): void {
+  console.log(classifiedLine(sessionId, result));
+}
+
+/** 승인 목록에서 읽지 못해 뺀 후보 문서. 모양은 세션 기록 목록의 줄과 같고 머리만 다르다 */
+export function reviewSkippedLine(skipped: readonly { sessionId: string; reason: string }[]): string | null {
+  const line = listSkippedLine(skipped);
+  return line === null ? null : line.replace("[history] list skipped", "[review] list skipped");
+}
+
+export function logReviewSkipped(skipped: readonly { sessionId: string; reason: string }[]): void {
+  const line = reviewSkippedLine(skipped);
+  if (line !== null) console.error(line);
+}

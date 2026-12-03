@@ -1,4 +1,5 @@
 import { drillDate } from "../drill/Drill";
+import type { CandidateCounts } from "./Candidate";
 import { displayTopic, type Topic } from "./SessionRecord";
 
 /**
@@ -11,8 +12,8 @@ export interface Counted {
 }
 
 /**
- * 면접 통계 (C9K-418 결정 6). 주별 세션 수와 질문 주제별 분포로 시작한다.
- * 점수나 등급 같은 평가 숫자는 넣지 않는다. 승인 비율은 조각 7b 뒤에 붙인다.
+ * 면접 통계 (C9K-418 결정 6). 주별 세션 수, 질문 주제별 분포, 후보 가운데 승인된 비율.
+ * 점수나 등급 같은 평가 숫자는 넣지 않는다.
  *
  * 지운 세션도 센다. 지우는 대상은 원문과 리포트이고 "그 주에 면접을 했다"는 사실은 남는다.
  */
@@ -33,6 +34,11 @@ export interface HistoryStats {
   weekly: WeekCount[];
   /** 많은 주제가 앞이다. 세션이 없는 주제는 없다 */
   topics: TopicCount[];
+  /**
+   * 표현 후보의 상태별 건수(조각 7b). 승인 비율은 approved / total 이다. 화면이 비율과 함께 건수를
+   * 보여 준다. 후보 목록을 읽지 못했으면 null 이고, 이 필드가 없는 응답(예전 워커)도 있을 수 있다
+   */
+  candidates?: CandidateCounts | null;
 }
 
 const DAY_MS = 86_400_000;

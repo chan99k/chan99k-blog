@@ -69,7 +69,7 @@ export function claudeInterviewerModel(
         },
         body: JSON.stringify({
           model: "claude-sonnet-5",
-          max_tokens: 2048,
+          max_tokens: req.maxTokens ?? 2048,
           stream: true,
           thinking: { type: "disabled" }, // 비용 통제: 면접 응답에 사고 토큰 불필요
           system: req.system,

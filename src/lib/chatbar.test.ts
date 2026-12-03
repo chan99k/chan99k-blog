@@ -96,6 +96,14 @@ describe("buildSuggestions", () => {
     expect(navs.map((row) => row.url)).toEqual(["/interview", "/interview/history"]);
   });
 
+  it("승인 이동 줄도 소유자에게만 뜬다", () => {
+    for (const query of ["승인", "표현 후보", "review"]) {
+      expect(buildSuggestions({ query, index: [], owner: false }).some((row) => row.kind === "nav"), query).toBe(false);
+      const owner = buildSuggestions({ query, index: [], owner: true });
+      expect(owner.find((row) => row.kind === "nav"), query).toMatchObject({ url: "/interview/review" });
+    }
+  });
+
   it("검색 줄은 상한을 넘지 않는다", () => {
     const many = Array.from({ length: 30 }, (_, i) => doc({ slug: `p${i}`, title: `스프링 글 ${i}` }));
     const rows = buildSuggestions({ query: "스프링", index: many, owner: false });

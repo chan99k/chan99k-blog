@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { isClipped, placeCiteCard, type CardPlacement } from "@/lib/citeCard";
 import type { FaqEntry, FaqSource } from "@/lib/faq";
 import { HANDWRITTEN_LABEL, SOURCE_KIND_LABEL } from "@/lib/faq";
 import { openSource } from "./conversationStore";
@@ -23,22 +24,53 @@ export function sourceLabel(source: FaqSource): string {
 function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: string }) {
   // 카드는 position:fixed 로 띄운다. 스크롤하는 대화창 안에 absolute 로 두면 카드 높이만큼 스크롤 영역이
   // 커져, 스크롤바가 생기는 환경에서 글이 다시 줄바꿈되며 누르려던 칩이 밀린다(click 이 사라진다)
-  const [at, setAt] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  // 호버와 포커스는 각자 켜고 끈다. 하나를 같이 쓰면 마우스가 벗어날 때 키보드 포커스가 남은 카드까지 닫힌다
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [at, setAt] = useState<CardPlacement | null>(null);
+  const shown = hovered || focused;
 
-  const show = (el: HTMLElement) => {
+  // 칩의 지금 자리에서 카드 자리를 정한다. 칩이 대화창 밖으로 밀려났으면 null(카드를 접는다)
+  const place = () => {
+    const el = wrapRef.current;
+    if (!el) return;
     const rect = el.getBoundingClientRect();
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 308));
-    // 위쪽에 자리가 있으면 칩 위에, 없으면 아래에 띄운다
-    setAt(rect.top > 190 ? { left, bottom: window.innerHeight - rect.top + 6 } : { left, top: rect.bottom + 6 });
+    const box = el.closest(".chat-dialog-scroll")?.getBoundingClientRect() ?? null;
+    setAt(isClipped(rect, box) ? null : placeCiteCard(rect, { width: window.innerWidth, height: window.innerHeight }));
   };
+
+  // 카드가 떠 있는 동안 스크롤(대화창 안의 스크롤 포함, 캡처로 받는다)과 창 크기 변화를 따라간다.
+  // 처음 자리는 이벤트 핸들러가 정한다
+  const placeRef = useRef(place);
+  useEffect(() => {
+    placeRef.current = place;
+  });
+  useEffect(() => {
+    if (!shown) return;
+    const follow = () => placeRef.current();
+    window.addEventListener("scroll", follow, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      window.removeEventListener("scroll", follow, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [shown]);
 
   return (
     <span
+      ref={wrapRef}
       className="chat-cite-wrap"
-      onMouseEnter={(e) => show(e.currentTarget)}
-      onMouseLeave={() => setAt(null)}
-      onFocus={(e) => show(e.currentTarget)}
-      onBlur={() => setAt(null)}
+      onMouseEnter={() => {
+        setHovered(true);
+        place();
+      }}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => {
+        setFocused(true);
+        place();
+      }}
+      onBlur={() => setFocused(false)}
     >
       <button
         type="button"
@@ -51,7 +83,7 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
       >
         {source.n}
       </button>
-      {at &&
+      {shown && at &&
         // body 로 띄운다. 대화창에 backdrop-filter 가 있어 그 안의 fixed 는 화면이 아니라 대화창을 기준으로 놓인다
         createPortal(
           <span className="chat-cite-card" aria-hidden="true" style={at}>

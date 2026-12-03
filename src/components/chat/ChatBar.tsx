@@ -120,7 +120,12 @@ export default function ChatBar() {
   const [notice, setNotice] = useState<{ query: string; message: string } | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
   const focusWhenShown = useRef(false);
+  // 포커스가 채팅바 안(입력 칸, 제안, 칩, 대화창)에 있을 때 숨기면 그 요소가 사라져 포커스가 body 로 떨어진다.
+  // 그때만 숨긴 뒤 남는 알약으로 옮긴다. 본문을 읽다 누른 ⌘K 는 포커스를 건드리지 않는다
+  const focusPillWhenHidden = useRef(false);
 
   const { index, failed } = useSearchIndex(engaged);
   // 이어 볼 대화가 있으면 포커스 전에도 미리 쓴 답이 필요하다(새로 고친 뒤 "대화 이어 보기")
@@ -173,6 +178,13 @@ export default function ChatBar() {
   }, [hidden]);
 
   useEffect(() => {
+    if (hidden && focusPillWhenHidden.current) {
+      focusPillWhenHidden.current = false;
+      pillRef.current?.focus();
+    }
+  }, [hidden]);
+
+  useEffect(() => {
     return onChatBarFocusRequest(() => {
       focusWhenShown.current = true;
       inputRef.current?.focus();
@@ -186,6 +198,7 @@ export default function ChatBar() {
         if (isChatBarHidden()) requestChatBarFocus();
         else {
           // 숨기면 대화창과 패널도 함께 내린다. 보이지 않는 입력 칸 위에 대화창만 남지 않게 한다
+          focusPillWhenHidden.current = wrapRef.current?.contains(document.activeElement) ?? false;
           setExpanded(false);
           closeSource(false);
           setChatBarHidden(true);
@@ -286,7 +299,7 @@ export default function ChatBar() {
   };
 
   return (
-    <div className="chatbar-wrap">
+    <div ref={wrapRef} className="chatbar-wrap">
       <ParagraphFocus />
       <ConversationDialog
         messages={shownMessages}
@@ -315,6 +328,7 @@ export default function ChatBar() {
 
       {hidden && (
         <button
+          ref={pillRef}
           type="button"
           className="chatbar-pill"
           onClick={requestChatBarFocus}

@@ -14,6 +14,7 @@ import {
   type DrillDayRecord,
   type SessionSummary,
 } from "@/lib/historyApi";
+import { approvalSummary } from "@/lib/reviewApi";
 import LoadNotice from "./LoadNotice";
 import { useLoad } from "./useLoad";
 
@@ -207,8 +208,12 @@ function Stats({ stats }: { stats: HistoryStats }) {
       <h2 id="history-stats" className="code-label mb-4">
         {"// stats"}
       </h2>
-      <p className="mb-6 text-body text-[var(--text-secondary)]" style={BODY}>
+      <p className="text-body text-[var(--text-secondary)]" style={BODY}>
         끝낸 면접 {stats.total}회
+      </p>
+      {/* 승인 비율(C9K-418 결정 6). 후보가 없거나 읽지 못했으면 줄을 그리지 않는다 */}
+      <p className="mb-6 mt-1 text-meta text-[var(--text-muted)]" style={LABEL}>
+        {approvalSummary(stats.candidates) ?? "아직 표현 후보가 없습니다"}
       </p>
 
       <div className="grid gap-8 md:grid-cols-2">

@@ -33,6 +33,7 @@ const OWNER_TARGETS: NavTarget[] = [
   { url: "/interview", label: "모의 면접", names: ["모의 면접", "면접", "interview"] },
   // "면접"만 치면 위의 모의 면접이 먼저 온다. 순서가 곧 우선순위다
   { url: "/interview/history", label: "면접 기록", names: ["면접 기록", "기록", "history"] },
+  { url: "/interview/review", label: "승인", names: ["승인", "표현 후보", "review"] },
 ];
 
 export function navTargets(owner: boolean): NavTarget[] {
