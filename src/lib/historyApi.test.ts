@@ -3,6 +3,7 @@ import {
   barPercents,
   deleteHistory,
   deleteThenRefresh,
+  confirmsCleared,
   hasLeftoverCandidates,
   type HistoryDetail,
   listHistory,
@@ -220,6 +221,49 @@ describe("지운 면접에 남은 후보 (C9K-438)", () => {
       `/api/admin/interview/history/${ID}`,
       expect.objectContaining({ method: "DELETE" }),
     );
+  });
+});
+
+describe("남은 후보를 치웠다고 말해도 되는가 (PR #33 리뷰)", () => {
+  const session = {
+    sessionId: ID,
+    questionId: "q",
+    question: "질문",
+    topic: "java",
+    startedAt: "2026-12-02T01:00:00.000Z",
+    endedAt: "2026-12-02T01:20:00.000Z",
+    turnCount: 1,
+    hasTranscript: false,
+    hasReport: false,
+    deletedAt: "2026-12-02T02:00:00.000Z",
+  } as HistoryDetail["session"];
+  const after = (over: Partial<HistoryDetail>): HistoryDetail => ({
+    session,
+    messages: null,
+    report: null,
+    candidates: null,
+    leftoverCandidates: false,
+    unreadable: [],
+    unavailable: [],
+    ...over,
+  });
+
+  it("다시 읽은 상세에 남은 후보가 없을 때만 치웠다고 말한다", () => {
+    expect(confirmsCleared(after({}))).toBe(true);
+  });
+
+  it("여전히 남아 있으면 치웠다고 하지 않는다", () => {
+    expect(confirmsCleared(after({ leftoverCandidates: true }))).toBe(false);
+  });
+
+  it("확인하지 못했으면(다시 부르기 실패나 저장소 실패) 치웠다고 하지 않는다", () => {
+    expect(confirmsCleared(after({ unavailable: ["candidates"] }))).toBe(false);
+  });
+
+  it("지우기 뒤 다시 부르기가 실패한 결과도 치웠다고 하지 않는다", async () => {
+    mockFetch(json(200, { session }), json(500, { error: "INTERNAL_ERROR" }));
+    const outcome = await deleteThenRefresh(ID, after({ leftoverCandidates: true }));
+    expect(outcome.ok && outcome.detail !== null && confirmsCleared(outcome.detail)).toBe(false);
   });
 });
 

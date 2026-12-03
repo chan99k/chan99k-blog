@@ -97,6 +97,15 @@ export function hasLeftoverCandidates(detail: HistoryDetail): boolean {
   return detail.session.deletedAt !== null && detail.leftoverCandidates === true;
 }
 
+/**
+ * "남은 후보 치우기" 뒤에 "치웠습니다"라고 말해도 되는가(PR #33 리뷰). 다시 읽은 상세에 남은 후보가 없고,
+ * 후보 구획을 확인하지 못한 것(unavailable)도 아닐 때만이다. 다시 부르기가 실패하면 상세는 후보 구획을
+ * "확인하지 못함"으로 두는데, 그때 "치웠습니다"까지 함께 보이면 두 문구가 어긋난다
+ */
+export function confirmsCleared(detail: HistoryDetail): boolean {
+  return !hasLeftoverCandidates(detail) && !(detail.unavailable ?? []).includes("candidates");
+}
+
 export type DeleteOutcome =
   /** session 과 detail 은 손상된 기록을 통째로 치웠으면 둘 다 null 이다 */
   | { ok: true; session: SessionSummary | null; detail: HistoryDetail | null }

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
-import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel } from "@/lib/historyApi";
+import { confirmsCleared, deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel } from "@/lib/historyApi";
 import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
@@ -98,7 +98,8 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       // "남은 후보 치우기"가 다시 보이고, 확인하지 못했으면 그렇다고 말한다
       setDetail(outcome.detail);
       setConfirming(false);
-      if (clearing && !hasLeftoverCandidates(outcome.detail)) setCleared(true);
+      // 확인하지 못했으면 "치웠습니다"를 세우지 않는다. "확인하지 못함" 문구만 보인다
+      if (clearing && confirmsCleared(outcome.detail)) setCleared(true);
     } finally {
       setDeleting(false);
     }
