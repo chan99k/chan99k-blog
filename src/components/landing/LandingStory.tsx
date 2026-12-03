@@ -3,7 +3,7 @@
 import { Fragment, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { formatPeriod } from "@/components/board/ProjectCard";
 import { useMediaQuery } from "@/components/shell/useMediaQuery";
-import { bragHref, resolveScenes, visibleBrags, type SceneRegistry } from "@/lib/landing/spec";
+import { bragHref, resolveScenes, visibleBrags, type SceneCopy, type SceneRegistry } from "@/lib/landing/spec";
 import Aurora from "./Aurora";
 import BragCard from "./BragCard";
 import SceneStage from "./SceneStage";
@@ -22,6 +22,8 @@ export type StoryProject = {
   permalink: string;
   startDate: string;
   endDate?: string;
+  /** 프로젝트 파일의 장면 문구. 서버가 랜딩에 보이는 프로젝트의 것만 넘긴다 */
+  scene?: SceneCopy;
 };
 
 /**
@@ -29,7 +31,7 @@ export type StoryProject = {
  * 이어지고, 그 뒤로 실이 내려간다. 서버 렌더와 JS 가 없는 화면은 펼친 모습이다(진행도 1, 카드는 보임).
  *
  * 장면 규격이 없는 프로젝트는 프로젝트 파일의 제목, 요약, 기간으로 기본 장면이 나온다.
- * 이 파일이 아는 것은 SceneSpec 타입과 SCENES 목록뿐이다. 그림 부품의 구현은 모른다.
+ * 이 파일이 아는 것은 SceneSpec 타입과 SCENES 구성 목록뿐이다. 글자는 프로젝트의 scene 에서 온다. 그림 부품의 구현은 모른다.
  */
 export default function LandingStory({
   projects,

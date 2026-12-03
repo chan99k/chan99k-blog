@@ -78,17 +78,54 @@ export function bragHref(brag: Pick<Brag, "postSlug">, publishedSlugs: ReadonlyS
   return brag.postSlug && publishedSlugs.has(brag.postSlug) ? `/blog/${brag.postSlug}` : undefined;
 }
 
-export type SceneRegistry = Readonly<Record<string, SceneSpec>>;
+/** 장면의 구성. 어떤 그림을 쓰고 어떤 색으로 칠하는지만 코드가 정한다. 글자는 프로젝트 파일에서 온다 */
+export type SceneComposition = {
+  /** 배경 빛과 강조에 쓰는 색 두 개(#rrggbb) */
+  colors: readonly [string, string];
+  Art: SceneArt;
+};
+
+/** 프로젝트 파일(content/projects, velite.config.ts 의 scene)이 주는 장면의 문구 */
+export type SceneCopy = {
+  host?: string;
+  period?: string;
+  paragraphs: readonly string[];
+  brags: readonly Brag[];
+};
+
+/** 프로젝트 slug 로 찾는 장면 구성 목록 */
+export type SceneRegistry = Readonly<Record<string, SceneComposition>>;
+
+/** 구성에 프로젝트 파일의 제목과 문구를 붙여 장면 규격을 만든다. 문구가 없으면 요약 한 문단이다 */
+export function composeScene(
+  project: { slug: string; title: string; summary: string; scene?: SceneCopy },
+  composition: SceneComposition,
+): SceneSpec {
+  const { scene } = project;
+  return {
+    slug: project.slug,
+    name: project.title,
+    colors: composition.colors,
+    Art: composition.Art,
+    host: scene?.host,
+    period: scene?.period,
+    paragraphs: scene?.paragraphs ?? [project.summary],
+    brags: scene?.brags ?? [],
+  };
+}
 
 /**
- * 랜딩에 올릴 프로젝트와 장면 규격을 짝짓는다. 프로젝트의 순서를 그대로 지킨다. 규격이 없는
+ * 랜딩에 올릴 프로젝트와 장면 규격을 짝짓는다. 프로젝트의 순서를 그대로 지킨다. 구성이 없는
  * 프로젝트는 fallback 이 만든 기본 장면으로 나온다. 그래서 프로젝트 파일만 만들어도 랜딩에 나타나고,
  * 순서와 노출은 프로젝트 데이터(landingOrder, showOnLanding)만으로 정해진다. 장면 쪽은 모른다.
  */
-export function resolveScenes<P extends { slug: string }>(
+export function resolveScenes<P extends { slug: string; title: string; summary: string; scene?: SceneCopy }>(
   projects: readonly P[],
   registry: SceneRegistry,
   fallback: (project: P) => SceneSpec,
 ): Array<{ project: P; spec: SceneSpec }> {
-  return projects.map((project) => ({ project, spec: registry[project.slug] ?? fallback(project) }));
+  return projects.map((project) => {
+    const composition = registry[project.slug];
+    return { project, spec: composition ? composeScene(project, composition) : fallback(project) };
+  });
 }

@@ -33,12 +33,16 @@
  *   정적 export가 draft slug마다 파일을 만들었기 때문이다. 이제 draft 의 주소는 산출물이 없어야 한다.
  *   9. draft 글/프로젝트의 주소 아래에 파일이 없다. draft 에만 달린 태그 페이지도 없다.
  *      자리표시(prune-placeholder.mjs 가 지운다)가 남아 있지도 않다. 로직은 route-leak.mjs
+ *
+ * 첫 화면 장면의 문구 추가 (C9K-435): 문구가 프로젝트 파일의 scene 으로 옮겨 갔다.
+ *   10. draft 이거나 showOnLanding 이 false 인 프로젝트의 scene 문구(12자 이상)가 out/ 에 없다. 로직은 scene-leak.mjs
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { findFaqLeaks, publishedTexts } from './faq-leak.mjs'
 import { findExpressionLeaks } from './expression-leak.mjs'
 import { findRouteLeaks } from './route-leak.mjs'
+import { findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
 import { PLACEHOLDER } from './prune-placeholder.mjs'
 
 const OUT = 'out'
@@ -68,7 +72,15 @@ const expressions = existsSync('.velite/expressions.json')
   : []
 const draftExpressions = expressions.filter((e) => e.status !== 'published')
 
-if (drafts.length === 0 && previews.length === 0 && draftFaqs.length === 0 && draftExpressions.length === 0) {
+const hiddenScenes = projects.filter((p) => isHiddenScene(p) && sceneStrings(p.scene).length > 0)
+
+if (
+  drafts.length === 0 &&
+  previews.length === 0 &&
+  draftFaqs.length === 0 &&
+  draftExpressions.length === 0 &&
+  hiddenScenes.length === 0
+) {
   console.log('[draft-leak] draft/preview 콘텐츠 없음, 검사 스킵')
   process.exit(0)
 }
@@ -156,6 +168,9 @@ leaks.push(...findFaqLeaks(faqs, files, publishedTexts(posts, projects)))
 const publicFaqTexts = faqs.filter((f) => f.status === 'published').flatMap((f) => [f.question, f.answerText ?? ''])
 leaks.push(...findExpressionLeaks(expressions, files, [...publishedTexts(posts, projects), ...publicFaqTexts]))
 
+// 10. 숨긴 프로젝트(draft, showOnLanding false)의 장면 문구. 로직과 이유는 scene-leak.mjs
+leaks.push(...findSceneLeaks(projects, files, publishedTexts(posts, projects)))
+
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)
   for (const l of [...new Set(leaks)]) console.error(`  - ${l}`)
@@ -163,5 +178,5 @@ if (leaks.length > 0) {
 }
 
 console.log(
-  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, draft FAQ ${draftFaqs.length}건, draft 표현 ${draftExpressions.length}건, 산출물 ${files.length}개 파일 검사 통과`
+  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, draft FAQ ${draftFaqs.length}건, draft 표현 ${draftExpressions.length}건, 숨긴 장면 ${hiddenScenes.length}건, 산출물 ${files.length}개 파일 검사 통과`
 )

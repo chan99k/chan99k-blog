@@ -1,40 +1,35 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { projects } from "../../../../.velite";
 import { SCENES } from "./index";
 
 /**
- * 장면 규격의 문구는 클라이언트 번들로 공개된다. 규격이 있는 프로젝트가 아직 없거나, draft 이거나,
- * 랜딩에서 숨겨져 있으면 소유자가 검토하지 않은 글이 배포 즉시 공개된다(C9K-431 리뷰).
- * 그래서 규격의 slug 마다 프로젝트 파일이 있고, 발행돼 있고(draft 아님), 랜딩에 보이는지를 본다.
+ * 장면의 글자는 프로젝트 파일(content/projects)의 scene 이 갖고, 코드(SCENES)에는 그림과 색만 있다(C9K-435).
+ * 서버는 draft 이거나 랜딩에서 숨긴 프로젝트의 문구를 장면에 넘기지 않는다. 그래도 구성이 그런 프로젝트를
+ * 가리키면 소유자가 의도하지 않은 장면이 켜지므로, 구성의 slug 마다 프로젝트가 있고 발행돼 있고
+ * 랜딩에 보이는지를 본다. frontmatter 를 문자열로 읽지 않고 velite 가 읽은 값을 본다(스키마 기본값 포함).
  */
-function frontmatter(slug: string): Record<string, string> {
-  const raw = readFileSync(join(process.cwd(), "content", "projects", `${slug}.mdx`), "utf8");
-  const block = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? "";
-  const out: Record<string, string> = {};
-  for (const line of block.split(/\r?\n/)) {
-    const m = /^([A-Za-z][\w]*):\s*(.*)$/.exec(line);
-    if (m) out[m[1]] = m[2].trim().replace(/^["']|["']$/g, "");
-  }
-  return out;
-}
-
-describe("장면 규격 목록", () => {
+describe("장면 구성 목록", () => {
   for (const slug of Object.keys(SCENES)) {
+    const project = projects.find((p) => p.slug === slug);
+
     it(`${slug} 는 프로젝트 파일(content/projects/${slug}.mdx)이 있다`, () => {
-      expect(existsSync(join(process.cwd(), "content", "projects", `${slug}.mdx`))).toBe(true);
+      expect(project).toBeDefined();
     });
     it(`${slug} 의 프로젝트는 발행돼 있고 랜딩에 보인다`, () => {
-      const fm = frontmatter(slug);
-      expect(fm.draft, "draft: true 인 프로젝트의 규격은 번들로 공개된다").not.toBe("true");
-      expect(fm.showOnLanding, "showOnLanding: false 인 프로젝트의 규격은 번들로 공개된다").not.toBe("false");
+      expect(project?.draft, "draft: true 인 프로젝트의 구성은 장면을 켠다").toBe(false);
+      expect(project?.showOnLanding, "showOnLanding: false 인 프로젝트의 구성은 장면을 켠다").toBe(true);
     });
-    it(`${slug} 의 키와 slug 가 같다`, () => {
-      expect(SCENES[slug].slug).toBe(slug);
+    it(`${slug} 의 프로젝트 파일에 장면 문구(scene)가 있다`, () => {
+      expect(project?.scene?.paragraphs.length, "구성만 있고 문구가 없으면 요약 한 문단만 나온다").toBeGreaterThan(0);
+    });
+    it(`${slug} 의 색은 #rrggbb 두 개다`, () => {
+      expect(SCENES[slug].colors).toHaveLength(2);
+      for (const color of SCENES[slug].colors) expect(color).toMatch(/^#[0-9a-fA-F]{6}$/);
     });
   }
 
-  it("frontmatter 읽기가 값을 제대로 읽는다(시험의 시험)", () => {
-    expect(frontmatter("giftify").showOnLanding).toBe("true");
+  it("velite 가 값을 제대로 읽는다(시험의 시험)", () => {
+    expect(projects.find((p) => p.slug === "giftify")?.showOnLanding).toBe(true);
+    expect(projects.some((p) => p.draft === true && Object.hasOwn(SCENES, p.slug))).toBe(false);
   });
 });
