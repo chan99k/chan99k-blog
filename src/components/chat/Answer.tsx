@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isClipped, placeCiteCard, type CardPlacement } from "@/lib/citeCard";
+import { isClipped, placeCiteCard, samePlacement, type CardPlacement } from "@/lib/citeCard";
 import type { FaqEntry, FaqSource } from "@/lib/faq";
 import { HANDWRITTEN_LABEL, SOURCE_KIND_LABEL } from "@/lib/faq";
-import { openSource } from "./conversationStore";
+import { isQuietFocus, openSource } from "./conversationStore";
 
 /** 호버 카드에 보이는 문단 글자. 앞 세 줄만 보이도록 CSS 가 자른다 */
 function citedText(source: FaqSource): string {
@@ -37,7 +37,9 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
     if (!el) return;
     const rect = el.getBoundingClientRect();
     const box = el.closest(".chat-dialog-scroll")?.getBoundingClientRect() ?? null;
-    setAt(isClipped(rect, box) ? null : placeCiteCard(rect, { width: window.innerWidth, height: window.innerHeight }));
+    const next = isClipped(rect, box) ? null : placeCiteCard(rect, { width: window.innerWidth, height: window.innerHeight });
+    // 스크롤 이벤트는 프레임보다 자주 온다. 자리가 그대로면 같은 상태를 돌려줘 다시 그리지 않는다
+    setAt((prev) => (samePlacement(prev, next) ? prev : next));
   };
 
   // 카드가 떠 있는 동안 스크롤(대화창 안의 스크롤 포함, 캡처로 받는다)과 창 크기 변화를 따라간다.
@@ -67,6 +69,8 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
       }}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => {
+        // 마우스로 연 패널을 Esc 로 닫고 돌아온 포커스는 카드를 부르지 않는다(C9K-440)
+        if (isQuietFocus()) return;
         setFocused(true);
         place();
       }}
@@ -79,7 +83,7 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
         // 눌러도 입력 칸의 포커스를 가져가지 않는다. 가져가면 칩 줄이 접히며 대화창이 밀려
         // mouseup 이 다른 요소에 닿아 click 이 사라진다(chatbar-row 와 같은 이유)
         onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget)}
+        onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget, e.detail === 0)}
       >
         {source.n}
       </button>
@@ -127,7 +131,7 @@ export default function Answer({ entry, messageKey }: { entry: FaqEntry; message
                 className="chat-source-row"
                 aria-label={sourceLabel(source)}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget)}
+                onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget, e.detail === 0)}
               >
                 <span className="chat-source-n" aria-hidden="true">
                   {source.n}
