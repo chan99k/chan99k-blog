@@ -34,11 +34,36 @@ export async function listHistory(
     deps.records.listSummaries(input.keyId),
     deps.candidates.list(input.keyId).catch(() => null),
   ]);
-  const candidates = listing ? listing.summaries.map((s) => s.counts).reduce(addCounts, NO_CANDIDATES) : null;
+  const isCountable = countableBy(summaries, skipped);
+  const candidates = listing
+    ? listing.summaries
+        .filter((s) => isCountable(s.sessionId))
+        .map((s) => s.counts)
+        .reduce(addCounts, NO_CANDIDATES)
+    : null;
   return {
     sessions: newestFirst(summaries),
     stats: { ...historyStats(summaries, input.now), candidates },
     skipped,
     unreadable: skipped.filter((s) => s.reason === "unreadable").map((s) => s.sessionId),
+  };
+}
+
+/**
+ * 통계에 셀 후보 문서인가(C9K-438). 지운 세션의 문서와 기록이 없는 세션의 문서는 세지 않는다.
+ * 분류가 지우기와 겹쳐 남은 것이고, 승인 목록과 승인도 그 후보를 내주지 않는다.
+ * 목록에서 빠진 기록(skipped: 읽다 실패, 모르는 판 등)의 문서는 센다. 기록이 있는지 모르는 채로 빼면
+ * 일시적인 실패에 건수가 흔들린다.
+ * NOTE 기록 목록(KV list)이 방금 쓴 기록을 아직 못 봤으면 그 세션의 후보도 빠진다. 다음 목록에서 돌아온다
+ */
+function countableBy(
+  summaries: readonly SessionSummary[],
+  skipped: readonly SkippedRecord[],
+): (sessionId: string) => boolean {
+  const deleted = new Map(summaries.map((s) => [s.sessionId, s.deletedAt !== null]));
+  const unlisted = new Set(skipped.map((s) => s.sessionId));
+  return (sessionId) => {
+    const isDeleted = deleted.get(sessionId);
+    return isDeleted === undefined ? unlisted.has(sessionId) : !isDeleted;
   };
 }

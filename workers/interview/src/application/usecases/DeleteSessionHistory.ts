@@ -78,7 +78,7 @@ async function deleteKnown(
   const of = { keyId: input.keyId, sessionId: input.sessionId };
   if (isDeleted(record)) {
     // 이미 지운 세션도 후보 문서는 다시 지운다. 분류가 지우기와 겹쳐 지운 뒤에 저장한 문서가 있을 수 있고,
-    // 그 문서는 화면에서 치울 다른 길이 없다. 없는 것을 지우는 일은 조용히 성공한다
+    // 다시 보기의 "남은 후보 치우기"가 이 길을 부른다(C9K-438). 없는 것을 지우는 일은 조용히 성공한다
     await deps.candidates.remove(of);
     return summarize(record);
   }

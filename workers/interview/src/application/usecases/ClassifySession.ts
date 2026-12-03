@@ -77,7 +77,8 @@ export interface ClassifySessionResult {
  * - 모델이 배열을 냈는데 후보가 0개(빈 배열이거나 항목이 모두 근거 대조에서 떨어졌다): 누적하고 빈 문서를
  *   버린 수와 함께 저장한다. "분류했다"는 사실이 남아야 같은 세션에 돈을 반복해 쓰지 않는다. 다시 돌릴
  *   길은 없다
- * - 모델을 기다리는 사이에 면접이 지워짐: 누적은 됐고 저장하지 않는다(409 TRANSCRIPT_GONE)
+ * - 모델을 기다리는 사이에 면접이 지워짐: 누적은 됐고 저장하지 않는다(409 TRANSCRIPT_GONE). 저장 직전의
+ *   확인을 지난 뒤에 지워졌으면 저장한 뒤의 확인이 방금 쓴 문서를 치우고 같은 409 를 낸다(C9K-438)
  * - 모델이 답했는데 결과 저장이 실패: 누적은 이미 됐고 아무것도 저장되지 않는다. 다시 누를 수 있고,
  *   다시 누르면 모델을 또 부르고 예산을 또 쓴다. 저장소가 실패한 드문 경우라 받아들인다
  */
@@ -180,15 +181,35 @@ async function classify(
   }
 
   // 모델을 기다리는 사이에 소유자가 이 면접을 지웠을 수 있다. 지운 세션에 후보(답변 조각을 담는다)를
-  // 남기지 않도록 저장 직전에 기록을 다시 읽는다. 이 확인과 저장 사이에도 틈은 남는다(KV 에 조건부
-  // 쓰기가 없다). 그 틈에 지워지면 남은 문서는 지우기를 다시 누르면 치워지고(지운 세션도 후보를 다시
-  // 지운다), 그동안 승인 목록과 승인 API 는 지운 세션의 후보를 내주지 않는다
-  const again = await deps.records.findRecord(of.keyId, of.sessionId);
-  const live = again.kind === "value" && isKnownRecord(again.value) && belongsTo(again.value, of) && !isDeleted(again.value);
-  if (!live) {
+  // 남기지 않도록 저장 직전에 기록을 다시 읽는다
+  if (!(await stillLive(deps, of))) {
     throw new AppError("TRANSCRIPT_GONE", 409, "후보를 뽑는 사이에 면접이 지워져 저장하지 않았습니다");
   }
 
   await deps.candidates.save(set);
+
+  // 위의 확인과 저장 사이에도 지우기가 끼어들 수 있다(KV 에 조건부 쓰기가 없다, C9K-438). 지우기는
+  // 후보를 먼저 지우고 기록을 나중에 고치므로, 저장한 뒤에 기록이 지워져 있으면 방금 쓴 문서는 지우기가
+  // 이미 지나간 자리에 남은 것이다. 그 문서를 치우고 201 대신 409 를 낸다.
+  // 이 확인을 저장소가 실패해 못 했으면 아무것도 지우지 않고 결과를 돌려준다. 기록은 멀쩡할 가능성이 크고,
+  // 모르는 채로 지우면 소유자가 돈을 내고 받은 결과를 잃는다(지우기와 같은 계약: 일시적 실패에서는 지우지 않는다).
+  // NOTE KV 는 최종 일관성이라 이 읽기가 지우기 전의 기록을 볼 수 있다. 그때 남은 문서는 다시 보기가
+  // 알리고(leftoverCandidates) 지우기를 다시 누르면 치워진다. 통계도 지운 세션의 후보를 세지 않는다
+  const live = await stillLive(deps, of).catch(() => true);
+  if (!live) {
+    // 치우다 실패해도 응답은 같다. 남은 문서는 위의 화면 경로로 치운다
+    await deps.candidates.remove(of).catch(() => undefined);
+    throw new AppError("TRANSCRIPT_GONE", 409, "후보를 뽑는 사이에 면접이 지워져 저장하지 않았습니다");
+  }
+
   return { candidates: set.candidates.map(viewOf), truncated: set.truncated, dropped, calledModel, consideredTurns };
+}
+
+/** 이 세션의 기록이 있고 지워지지 않았는가. 저장소가 실패하면 던진다 */
+async function stillLive(
+  deps: ClassifySessionDeps,
+  of: { keyId: string; sessionId: string },
+): Promise<boolean> {
+  const found = await deps.records.findRecord(of.keyId, of.sessionId);
+  return found.kind === "value" && isKnownRecord(found.value) && belongsTo(found.value, of) && !isDeleted(found.value);
 }
