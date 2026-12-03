@@ -75,11 +75,24 @@ export function traceBuildFiles(pkg, read, exists) {
  * tsconfig.json 의 compilerOptions.paths 를 [{ prefix, wildcard, targets }] 로 읽는다.
  * 레포 루트 기준 경로로 바꿔 둔다(baseUrl 이 없으면 paths 는 tsconfig 위치 기준).
  * tsconfig 는 주석을 허용하므로 줄 주석과 블록 주석을 걷어낸 뒤 파싱한다(문자열 안은 건드리지 않는다).
+ * baseUrl 과 extends 는 해석하지 않는다. 있으면 조용히 틀린 경로를 내지 않도록 던진다.
+ * name 은 오류 메시지에 쓸 파일 이름이다. allowExtends 는 부모도 같이 검사하는 호출자만 켠다.
  */
-export function parseTsconfigPaths(text, tsconfigDir = '.') {
+export function parseTsconfigPaths(text, tsconfigDir = '.', name = 'tsconfig.json', { allowExtends = false } = {}) {
   // 문자열을 먼저 삼켜야 "@/*" 같은 경로 안의 `/*` 를 블록 주석으로 오독하지 않는다
   const json = text.replace(/("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, str) => str ?? '')
-  const paths = JSON.parse(json).compilerOptions?.paths ?? {}
+  let config
+  try {
+    config = JSON.parse(json)
+  } catch (e) {
+    throw new Error(`${name} 을 JSON 으로 읽지 못했다: ${e.message}`)
+  }
+  for (const [key, value] of [['compilerOptions.baseUrl', config.compilerOptions?.baseUrl], ['extends', config.extends]]) {
+    if (value !== undefined && !(key === 'extends' && allowExtends)) {
+      throw new Error(`${name} 에 ${key} 가 있다. parseTsconfigPaths 는 이를 해석하지 않으므로 해석 로직(parseTsconfigPaths)도 함께 고쳐야 한다`)
+    }
+  }
+  const paths = config.compilerOptions?.paths ?? {}
   return Object.entries(paths).map(([pattern, targets]) => {
     const wildcard = pattern.endsWith('*')
     return {
@@ -243,7 +256,8 @@ describe('tsconfig paths 별칭', () => {
 
   it('워커 tsconfig 는 별칭을 선언하지 않는다: 추적은 루트 tsconfig 만 읽는다', () => {
     for (const f of ['workers/interview/tsconfig.json', 'workers/interview/tsconfig.local.json']) {
-      expect(parseTsconfigPaths(repoRead(f), dirname(f)), `${f} 에 paths 가 생겼다. 추적이 읽도록 넓혀야 한다`).toEqual([])
+      // tsconfig.local.json 은 같은 목록의 tsconfig.json 을 extends 하고, 부모도 이 반복에서 검사한다
+      expect(parseTsconfigPaths(repoRead(f), dirname(f), f, { allowExtends: true }), `${f} 에 paths 가 생겼다. 추적이 읽도록 넓혀야 한다`).toEqual([])
     }
   })
 })
