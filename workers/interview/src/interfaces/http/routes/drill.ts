@@ -10,7 +10,7 @@ import { ownerOnly } from "../owner";
 import { rateLimitMiddleware } from "../rate-limit";
 import { streamResponse, withoutVerdictTail } from "../sse";
 import { parseJsonBody, requireContent } from "../body";
-import { failureKind } from "../error-log";
+import { failureFields } from "../error-log";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^(\d{4})(\d{2})$/;
@@ -101,16 +101,24 @@ export function logOpen(
 }
 
 /**
- * cron 이 오늘의 질문을 열지 못했을 때의 로그 한 줄. 오류의 문구는 싣지 않고 종류만 남긴다.
+ * cron 이 오늘의 질문을 열지 못했을 때의 로그 한 줄. 오류의 문구는 싣지 않고 종류와 AppError 의 code 만 남긴다.
  * KV 오류의 문구에 키(drill:owner:{이메일}:...)가 들어 있으면 주체의 주소가 로그에 남기
  * 때문이다. 이유와 모양은 error-log.ts 의 safeWord 에 적었다.
  */
 export function cronFailedLine(err: unknown): string {
-  return `[drill] cron failed kind=${failureKind(err)}`;
+  return `[drill] cron failed ${failureFields(err)}`;
 }
 
 export function logCronFailed(err: unknown): void {
   console.error(cronFailedLine(err));
+}
+
+/**
+ * cron 의 결과를 로그로 남기다 실패했다. 오늘의 질문을 열었는지는 저장소가 안다. 로그가 던진 것을
+ * 처리되지 않은 거부로 흘리지 않고 같은 모양의 한 줄로 남긴다
+ */
+export function logCronLogFailed(err: unknown): void {
+  console.error(`[drill] cron log failed ${failureFields(err)}`);
 }
 
 export default drill;

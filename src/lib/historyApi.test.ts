@@ -3,9 +3,9 @@ import {
   barPercents,
   deleteHistory,
   deleteThenRefresh,
+  confirmsCleared,
   hasLeftoverCandidates,
   type HistoryDetail,
-  purgeUnreadable,
   listHistory,
   listDrillDays,
   readHistory,
@@ -92,28 +92,6 @@ describe("손상된 기록의 지우기", () => {
     expect(await deleteHistory(ID)).toBeNull();
   });
 
-  it("목록의 읽을 수 없는 기록을 하나씩 지우고, 실패한 것은 건너뛰어 따로 알려 준다", async () => {
-    const OTHER_ID = "22222222-3333-4444-8555-666666666666";
-    const THIRD_ID = "33333333-4444-4555-8666-777777777777";
-    const fetch = mockFetch(
-      json(200, { session: null }),
-      json(500, { error: "DELETE_INCOMPLETE", message: "일부를 지우지 못했습니다" }),
-      json(200, { session: null }),
-    );
-    const result = await purgeUnreadable([ID, OTHER_ID, THIRD_ID]);
-    expect(result.failed).toEqual([OTHER_ID]);
-    expect(result.error).toMatchObject({ code: "DELETE_INCOMPLETE" });
-    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-      [`/api/admin/interview/history/${ID}`, "DELETE"],
-      [`/api/admin/interview/history/${OTHER_ID}`, "DELETE"],
-      [`/api/admin/interview/history/${THIRD_ID}`, "DELETE"],
-    ]);
-  });
-
-  it("모두 지우면 실패가 없다", async () => {
-    mockFetch(json(200, { session: null }));
-    expect(await purgeUnreadable([ID])).toEqual({ failed: [], error: null });
-  });
 });
 
 describe("상세 화면의 지우기", () => {
@@ -126,10 +104,45 @@ describe("상세 화면의 지우기", () => {
     unavailable: [],
   } as never;
 
-  it("성공하면 지운 뒤의 요약을 돌려주고 상세를 다시 부르지 않는다", async () => {
-    const fetch = mockFetch(json(200, { session: { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" } }));
+  const deletedSession = { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" };
+
+  it("성공하면 상세를 다시 불러 지운 뒤의 상태를 돌려준다. 남은 후보를 화면이 지어내지 않는다 (C9K-441)", async () => {
+    const fresh = {
+      session: deletedSession,
+      messages: null,
+      report: null,
+      candidates: null,
+      leftoverCandidates: true,
+      unreadable: [],
+      unavailable: [],
+    };
+    const fetch = mockFetch(json(200, { session: deletedSession }), json(200, fresh));
     const outcome = await deleteThenRefresh(ID, detail);
-    expect(outcome).toMatchObject({ ok: true, session: { deletedAt: "2026-12-03T00:00:00.000Z" } });
+    expect(outcome).toEqual({ ok: true, session: deletedSession, detail: fresh });
+    expect(fetch.mock.calls[1]).toEqual([`/api/admin/interview/history/${ID}`, { credentials: "include" }]);
+  });
+
+  it("성공 뒤 다시 부르기가 실패하면 후보를 지웠는지 모른다고 돌려준다. 함께 지웠다고 단정하지 않는다", async () => {
+    mockFetch(json(200, { session: deletedSession }), json(500, { error: "INTERNAL_ERROR" }));
+    const outcome = await deleteThenRefresh(ID, detail);
+    expect(outcome).toEqual({
+      ok: true,
+      session: deletedSession,
+      detail: {
+        session: deletedSession,
+        messages: null,
+        report: null,
+        candidates: null,
+        leftoverCandidates: false,
+        unreadable: [],
+        unavailable: ["candidates"],
+      },
+    });
+  });
+
+  it("손상된 기록을 통째로 치웠으면 다시 부르지 않는다", async () => {
+    const fetch = mockFetch(json(200, { session: null }));
+    expect(await deleteThenRefresh(ID, detail)).toEqual({ ok: true, session: null, detail: null });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -200,13 +213,57 @@ describe("지운 면접에 남은 후보 (C9K-438)", () => {
   });
 
   it("치우기는 같은 지우기 경로에 DELETE 를 보낸다", async () => {
-    const fetch = mockFetch(json(200, { session }));
+    const after = detail({ leftoverCandidates: false, unreadable: [], unavailable: [] });
+    const fetch = mockFetch(json(200, { session }), json(200, after));
     const outcome = await deleteThenRefresh(ID, detail({ leftoverCandidates: true }));
-    expect(outcome).toEqual({ ok: true, session });
+    expect(outcome).toEqual({ ok: true, session, detail: after });
     expect(fetch).toHaveBeenCalledWith(
       `/api/admin/interview/history/${ID}`,
       expect.objectContaining({ method: "DELETE" }),
     );
+  });
+});
+
+describe("남은 후보를 치웠다고 말해도 되는가 (PR #33 리뷰)", () => {
+  const session = {
+    sessionId: ID,
+    questionId: "q",
+    question: "질문",
+    topic: "java",
+    startedAt: "2026-12-02T01:00:00.000Z",
+    endedAt: "2026-12-02T01:20:00.000Z",
+    turnCount: 1,
+    hasTranscript: false,
+    hasReport: false,
+    deletedAt: "2026-12-02T02:00:00.000Z",
+  } as HistoryDetail["session"];
+  const after = (over: Partial<HistoryDetail>): HistoryDetail => ({
+    session,
+    messages: null,
+    report: null,
+    candidates: null,
+    leftoverCandidates: false,
+    unreadable: [],
+    unavailable: [],
+    ...over,
+  });
+
+  it("다시 읽은 상세에 남은 후보가 없을 때만 치웠다고 말한다", () => {
+    expect(confirmsCleared(after({}))).toBe(true);
+  });
+
+  it("여전히 남아 있으면 치웠다고 하지 않는다", () => {
+    expect(confirmsCleared(after({ leftoverCandidates: true }))).toBe(false);
+  });
+
+  it("확인하지 못했으면(다시 부르기 실패나 저장소 실패) 치웠다고 하지 않는다", () => {
+    expect(confirmsCleared(after({ unavailable: ["candidates"] }))).toBe(false);
+  });
+
+  it("지우기 뒤 다시 부르기가 실패한 결과도 치웠다고 하지 않는다", async () => {
+    mockFetch(json(200, { session }), json(500, { error: "INTERNAL_ERROR" }));
+    const outcome = await deleteThenRefresh(ID, after({ leftoverCandidates: true }));
+    expect(outcome.ok && outcome.detail !== null && confirmsCleared(outcome.detail)).toBe(false);
   });
 });
 

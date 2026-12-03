@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { expressionFile, fileNameOf, isLiveRecord, planExpressions, refInFile } from './expressions-plan.mjs'
+import {
+  expressionFile,
+  fileNameOf,
+  isLiveRecord,
+  parseExportArgs,
+  planExpressions,
+  refInFile,
+  setsMatchingKeys,
+} from './expressions-plan.mjs'
 
 const SID = '11111111-1111-4111-8111-111111111111'
 const LIVE = new Set([SID])
@@ -83,7 +91,19 @@ describe('planExpressions: 리뷰에서 나온 경우 (PR #23)', () => {
       new Set([evil, SID]),
     )
     expect(r.write).toEqual([])
-    expect(r.write.every((w) => !w.name.includes('/'))).toBe(true)
+    // 둘 다 건너뛴 이유가 남는다. 빈 배열에 대한 every 는 늘 참이라 그것으로는 아무것도 확인하지 못했다(C9K-439)
+    expect(r.skipped).toEqual([
+      { ref: null, reason: 'unreadable-set' },
+      { ref: null, reason: 'unreadable-candidate' },
+    ])
+    // 대조군: 같은 호출에 멀쩡한 후보가 있으면 그것만 파일이 되고, 이름은 디렉터리를 벗어나지 않는다
+    const mixed = planExpressions(
+      [set([candidate('c1', 'approved')], { sessionId: evil }), set([candidate('../x', 'approved'), candidate('c2', 'approved')])],
+      [],
+      new Set([evil, SID]),
+    )
+    expect(mixed.write.map((w) => w.name)).toEqual([fileNameOf(SID, 'c2')])
+    expect(mixed.write[0].name).toMatch(/^[0-9a-f-]+-c2\.md$/)
   })
 
   it('제어 문자가 든 문단은 옮기지 않는다', () => {
@@ -147,5 +167,60 @@ describe('KV 의 후보에서 CORPUS 업로드 목록까지 (끝났다는 기준
     expect(bodies).toBe('승인한 문단 c1')
     expect(bodies).not.toContain('답변 원문')
     expect(bodies).not.toContain('모델 초안')
+  })
+})
+
+describe('setsMatchingKeys: KV 키와 본문의 주인 대조 (C9K-439)', () => {
+  const key = (keyId, sessionId) => `candidate:${keyId}:${sessionId}`
+  const ME = 'owner:me@example.com'
+
+  it('키의 주체와 세션 id 가 본문과 같을 때만 문서로 받는다', () => {
+    const ok = set([candidate('c1', 'approved')])
+    const { sets, mismatched } = setsMatchingKeys([{ key: key(ME, SID), value: ok }])
+    expect(sets).toEqual([ok])
+    expect(mismatched).toBe(0)
+  })
+
+  it('본문의 keyId 나 sessionId 가 키와 다르면 빼고 센다. 워커의 승인 API 와 같은 기준이다', () => {
+    const OTHER_SID = '22222222-2222-4222-8222-222222222222'
+    const { sets, mismatched } = setsMatchingKeys([
+      { key: key('owner:other@example.com', SID), value: set([candidate('c1', 'approved')]) },
+      { key: key(ME, OTHER_SID), value: set([candidate('c1', 'approved')]) },
+    ])
+    expect(sets).toEqual([])
+    expect(mismatched).toBe(2)
+  })
+
+  it('JSON 이 아니거나 없는 값은 대조하지 않고 그대로 넘긴다. 읽지 못한 문서로 세는 것은 planExpressions 다', () => {
+    const { sets, mismatched } = setsMatchingKeys([
+      { key: key(ME, SID), value: null },
+      { key: key(ME, SID), value: undefined },
+    ])
+    expect(sets).toEqual([null, null])
+    expect(mismatched).toBe(0)
+  })
+})
+
+describe('parseExportArgs (C9K-439)', () => {
+  it('플래그를 읽는다', () => {
+    expect(parseExportArgs([])).toEqual({ local: false, persistTo: undefined, dryRun: false })
+    expect(parseExportArgs(['--local', '--persist-to', '/tmp/x', '--dry-run'])).toEqual({
+      local: true,
+      persistTo: '/tmp/x',
+      dryRun: true,
+    })
+  })
+
+  it('--persist-to --local 순서로 주어도 --local 을 디렉터리로 읽지 않는다', () => {
+    expect(parseExportArgs(['--persist-to', '--local'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
+    expect(parseExportArgs(['--persist-to', '--dry-run', '--local'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
+  })
+
+  it('--persist-to 뒤에 아무것도 없으면 멈춘다', () => {
+    expect(parseExportArgs(['--local', '--persist-to'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
+  })
+
+  it('--local 없이 --persist-to 를 주면 운영을 읽게 되므로 멈춘다', () => {
+    expect(parseExportArgs(['--persist-to', '/tmp/x'])).toEqual({ error: expect.stringContaining('--local 과 함께') })
   })
 })

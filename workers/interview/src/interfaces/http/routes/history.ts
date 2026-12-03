@@ -3,11 +3,13 @@ import { deleteSessionHistory } from "../../../application/usecases/DeleteSessio
 import { listHistory } from "../../../application/usecases/ListHistory";
 import { listDrillDayRecords } from "../../../application/usecases/ListDrillDayRecords";
 import { readSessionHistory } from "../../../application/usecases/ReadSessionHistory";
-import { AppError, IncompleteDeleteError } from "../../../errors";
+import { AppError, CorruptRecordError, IncompleteDeleteError } from "../../../errors";
 import type { AppEnv } from "../app";
 import {
+  logCandidatesRetryFailed,
   logIncompleteDelete,
   logListSkipped,
+  logUnreadableRecord,
   logUnavailableSections,
   logUnreadableSections,
 } from "../record-log";
@@ -54,7 +56,18 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
 
   interview.get("/api/admin/interview/history/:sessionId", async (c) => {
     const sessionId = validSessionId(c.req.param("sessionId"));
-    const result = await readSessionHistory(c.get("container"), { keyId: c.get("key"), sessionId });
+    const result = await readSessionHistory(c.get("container"), { keyId: c.get("key"), sessionId }).catch(
+      (e: unknown) => {
+        // 기록 본문이 손상됐다. 목록은 요약(metadata)만 읽어 이 기록을 보통 기록으로 보여 주므로,
+        // 상세가 저장소의 일시적인 실패(INTERNAL_ERROR)와 갈라 알려야 화면이 지우기를 권할 수 있다.
+        // 지우기는 같은 DELETE 다(손상된 기록은 기록 키까지 치운다). 로그에는 세션 id 를 싣지 않는다
+        if (e instanceof CorruptRecordError) {
+          logUnreadableRecord();
+          throw new AppError("RECORD_UNREADABLE", 500, "저장된 면접 기록을 읽지 못했습니다");
+        }
+        throw e;
+      },
+    );
     logUnreadableSections(sessionId, result.unreadable);
     logUnavailableSections(sessionId, result.unavailable);
     return c.json(result);
@@ -64,11 +77,12 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
   interview.delete("/api/admin/interview/history/:sessionId", async (c) => {
     const sessionId = validSessionId(c.req.param("sessionId"));
     try {
-      const session = await deleteSessionHistory(c.get("container"), {
+      const { session, candidatesRetryError } = await deleteSessionHistory(c.get("container"), {
         keyId: c.get("key"),
         sessionId,
         now: new Date(),
       });
+      if (candidatesRetryError !== null) logCandidatesRetryFailed(candidatesRetryError);
       return c.json({ session });
     } catch (e) {
       // 무엇이 남았는지는 응답에 싣지 않고 로그로 남긴다. 응답은 onError 가 만든다

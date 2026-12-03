@@ -1,4 +1,4 @@
-import { failureKind, safeWord } from "./error-log";
+import { failureFields, failureKind, safeWord } from "./error-log";
 
 /**
  * 세션 기록을 남기지 못했을 때의 로그 한 줄. 화면에는 `recorded: false` 만 가므로
@@ -58,6 +58,16 @@ export function logUnreadableSections(sessionId: string, sections: readonly stri
   if (line !== null) console.error(line);
 }
 
+/**
+ * 상세를 열었는데 기록 본문이 손상돼 있었다. 화면에는 RECORD_UNREADABLE 이 가고 지우기를 권한다.
+ * 예전에는 처리되지 않은 오류의 줄(kind=CorruptRecordError)로 남았다. 세션 id 와 주체는 싣지 않는다
+ */
+export const UNREADABLE_RECORD_LINE = "[history] record unreadable";
+
+export function logUnreadableRecord(): void {
+  console.error(UNREADABLE_RECORD_LINE);
+}
+
 /** 상세에서 저장소의 실패로 내주지 못한 구획의 로그. 손상(unreadable)과 줄을 달리해 가른다 */
 export function unavailableSectionsLine(sessionId: string, sections: readonly string[]): string | null {
   if (sections.length === 0) return null;
@@ -81,6 +91,19 @@ export function incompleteDeleteLine(sessionId: string, remaining: readonly stri
 
 export function logIncompleteDelete(sessionId: string, remaining: readonly string[]): void {
   console.error(incompleteDeleteLine(sessionId, remaining));
+}
+
+/**
+ * 지우기에서 기록을 고친 뒤 후보 문서를 한 번 더 지우다 실패했다(C9K-438). 지우기는 성공으로
+ * 답하므로 이 줄이 유일한 흔적이다. 실패의 종류만 싣는다. 세션 id, 주체, 문구는 싣지 않는다.
+ * 남은 문서가 있으면 다시 보기가 "남은 후보 치우기"로 알린다
+ */
+export function candidatesRetryFailedLine(cause: unknown): string {
+  return `[history] delete candidates retry failed ${failureFields(cause)}`;
+}
+
+export function logCandidatesRetryFailed(cause: unknown): void {
+  console.error(candidatesRetryFailedLine(cause));
 }
 
 /**
@@ -115,4 +138,17 @@ export function reviewSkippedLine(skipped: readonly { sessionId: string; reason:
 export function logReviewSkipped(skipped: readonly { sessionId: string; reason: string }[]): void {
   const line = reviewSkippedLine(skipped);
   if (line !== null) console.error(line);
+}
+
+/**
+ * 분류기의 답을 읽지 못했다(502 CLASSIFIER_UNREADABLE). 고정된 분류(empty, noArray, badJson)만 싣는다.
+ * 세션 id 는 싣지 않는다. 처리되지 않은 오류의 로그가 실제 세션 id 를 싣지 않는 것과 같은 계약이다.
+ * 같은 세션을 다시 눌러 생긴 줄인지는 이 줄로 가를 수 없다. 모델의 글자와 주체도 싣지 않는다
+ */
+export function classifierUnreadableLine(reason: string): string {
+  return `[review] classifier unreadable reason=${safeWord(reason)}`;
+}
+
+export function logClassifierUnreadable(reason: string): void {
+  console.error(classifierUnreadableLine(reason));
 }

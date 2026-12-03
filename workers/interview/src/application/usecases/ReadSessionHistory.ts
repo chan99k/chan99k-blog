@@ -42,7 +42,8 @@ export interface ReadSessionHistoryResult {
    * 지운 세션에 후보 문서가 남아 있는가(C9K-438). 분류가 지우기와 겹치면 지운 뒤에 저장된 문서가
    * 남을 수 있다. 화면이 이것을 보고 "남은 후보 치우기"(지우기를 다시 부른다)를 보여 준다.
    * 내용은 내주지 않는다. 지운 면접의 답변 조각이 들어 있다. 손상된 문서도 남은 것으로 본다(지우기가
-   * 치운다). 저장소가 실패해 확인하지 못했으면 false 다. 지우지 않은 세션은 늘 false 다
+   * 치운다). 저장소가 실패해 확인하지 못했으면 false 이고 unavailable 에 candidates 를 싣는다.
+   * 지우지 않은 세션은 늘 false 다
    */
   leftoverCandidates: boolean;
   /**
@@ -117,6 +118,9 @@ export async function readSessionHistory(
     } else if (stored.kind !== "missing") unreadable.push("candidates");
   } else {
     const stored = await deps.candidates.find(of).catch(() => null);
+    // 확인하지 못했으면 남았다고 하지 않는다(치우기 단추를 내지 않는다). 대신 내주지 못한 구획으로
+    // 싣는다. 싣지 않으면 화면이 "후보도 함께 지웠습니다"라고 단정한다(C9K-441)
+    if (stored === null) unavailable.push("candidates");
     leftoverCandidates = stored !== null && stored.kind !== "missing";
   }
 

@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
-import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
+import { confirmsCleared, deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel } from "@/lib/historyApi";
 import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
+import UnreadableDelete from "./UnreadableDelete";
 import { useLoad } from "./useLoad";
 
 const LABEL = { fontFamily: "var(--font-label)" } as const;
@@ -44,6 +45,29 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       </p>
     );
   }
+  // 목록용 요약은 멀쩡한데 기록 본문이 깨졌다(C9K-441). 목록에는 보통 기록으로 나와 여기까지 온다.
+  // 저장소의 일시적인 실패(INTERNAL_ERROR)와 달리 다시 열어도 같으니 지우기를 권한다
+  if (state.phase === "failed" && state.code === "RECORD_UNREADABLE") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p role="alert" className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+          저장된 기록이 손상돼 이 면접을 열 수 없습니다. 다시 열어도 같습니다. 아래에서 이 기록을 지울 수 있습니다.
+        </p>
+        <UnreadableDelete
+          sessionId={sessionId}
+          loginHref={loginHref}
+          onDeleted={async (session) => {
+            if (session === null) {
+              setGone(true);
+              return;
+            }
+            // 그 사이에 기록이 고쳐져 보통의 지우기가 됐다. 지운 뒤의 상세를 다시 읽는다
+            setDetail(await readHistory(sessionId));
+          }}
+        />
+      </div>
+    );
+  }
   if (state.phase !== "ready") return <LoadNotice state={state} loginHref={loginHref} />;
   const detail = state.data;
   const { session, messages, report } = detail;
@@ -66,22 +90,16 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         setProblem({ message: messageFor(outcome.error), login: needsOwnerLogin(outcome.error) });
         return;
       }
-      if (outcome.session === null) {
+      if (outcome.detail === null) {
         setGone(true);
         return;
       }
-      const next: HistoryDetail = {
-        session: outcome.session,
-        messages: null,
-        report: null,
-        candidates: null,
-        leftoverCandidates: false,
-        unreadable: [],
-        unavailable: [],
-      };
-      setDetail(next);
+      // 지운 뒤의 상세는 다시 불러온 것이다(C9K-441). 후보를 한 번 더 지우다 실패해 문서가 남았으면
+      // "남은 후보 치우기"가 다시 보이고, 확인하지 못했으면 그렇다고 말한다
+      setDetail(outcome.detail);
       setConfirming(false);
-      if (clearing) setCleared(true);
+      // 확인하지 못했으면 "치웠습니다"를 세우지 않는다. "확인하지 못함" 문구만 보인다
+      if (clearing && confirmsCleared(outcome.detail)) setCleared(true);
     } finally {
       setDeleting(false);
     }
@@ -271,6 +289,14 @@ function Candidates({
   if (deleted) {
     // 남은 문서가 있으면 "함께 지웠습니다"라고 말하지 않는다. 치우기 안내는 부모가 그린다
     if (leftover) return null;
+    // 남았는지 확인하지 못했다. 함께 지웠다고 단정하지 않는다(C9K-441)
+    if (unavailable) {
+      return (
+        <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+          표현 후보가 남았는지 지금 확인하지 못했습니다. 잠시 뒤 다시 열어 주세요.
+        </p>
+      );
+    }
     return (
       <p className="text-body text-[var(--text-secondary)]" style={BODY}>
         표현 후보도 함께 지웠습니다. 이미 파일로 옮긴 표현은 남아 있습니다.

@@ -104,3 +104,60 @@ export function isLiveRecord(record, set) {
     record.deletedAt === null
   )
 }
+
+/**
+ * KV 키와 본문의 주인을 대조한다(C9K-439). 키는 `candidate:{keyId}:{sessionId}` 이고 본문에도 keyId 와 sessionId 가
+ * 있다. 워커의 승인 API 는 둘이 다르면 그 문서를 없는 것으로 본다(candidateSetBelongsTo,
+ * SSOT 는 workers/interview/src/domain/interview/Candidate.ts). 여기서도 같은 기준으로 뺀다. 어긋난 문서는
+ * 누군가 어댑터를 거치지 않고 값을 고친 것이고, 그 본문의 sessionId 로 파일 이름과 ref 를 만들면 다른 세션의
+ * 표현처럼 옮겨진다.
+ * JSON 이 아니거나 없는 값(null, undefined)은 대조하지 않고 null 로 넘긴다. 읽지 못한 문서로 세는 것은
+ * planExpressions 다. 모양이 틀린 객체(keyId 가 문자열이 아님 등)는 키와 같을 수 없어 어긋난 것으로 센다
+ *
+ * @param {Array<{key: string, value: unknown}>} entries
+ * @returns {{ sets: unknown[], mismatched: number }}
+ */
+export function setsMatchingKeys(entries) {
+  const sets = []
+  let mismatched = 0
+  for (const { key, value } of entries) {
+    if (typeof value !== 'object' || value === null) {
+      sets.push(null)
+      continue
+    }
+    const v = /** @type {Record<string, unknown>} */ (value)
+    if (typeof v.keyId === 'string' && typeof v.sessionId === 'string' && key === `candidate:${v.keyId}:${v.sessionId}`) {
+      sets.push(value)
+    } else {
+      mismatched += 1
+    }
+  }
+  return { sets, mismatched }
+}
+
+/**
+ * export-expressions.mjs 의 인자. 잘못 주면 error 를 돌려준다(스크립트가 찍고 멈춘다).
+ * `--persist-to` 바로 뒤의 값이 다른 플래그(`--` 로 시작)이면 디렉터리로 읽지 않는다. 예전에는
+ * `--persist-to --local` 이 `--local` 이라는 디렉터리를 읽었다(C9K-439)
+ *
+ * @param {string[]} argv process.argv.slice(2)
+ * @returns {{ local: boolean, persistTo: string | undefined, dryRun: boolean } | { error: string }}
+ */
+export function parseExportArgs(argv) {
+  const local = argv.includes('--local')
+  const dryRun = argv.includes('--dry-run')
+  const at = argv.indexOf('--persist-to')
+  let persistTo
+  if (at !== -1) {
+    const next = argv[at + 1]
+    if (next === undefined || next === '' || next.startsWith('--')) {
+      return { error: '[expressions] --persist-to 뒤에 디렉터리가 없습니다' }
+    }
+    persistTo = next
+  }
+  // --local 없이 --persist-to 를 주면 운영을 읽게 된다. 조용히 무시하지 않고 멈춘다
+  if (persistTo !== undefined && !local) {
+    return { error: '[expressions] --persist-to 는 --local 과 함께만 씁니다. 운영 KV 를 읽으려면 둘 다 빼세요' }
+  }
+  return { local, persistTo, dryRun }
+}

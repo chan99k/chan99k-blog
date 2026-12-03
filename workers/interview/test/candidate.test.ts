@@ -134,16 +134,19 @@ describe("parseClassifierOutput (모델 출력은 믿지 않는다)", () => {
       { turn: 1, quote: "힙 덤프를 떠 보고 캐시 크기를 줄였습니다.", text: "첫 문단" },
       { turn: 1, quote: "힙 덤프를 떠 보고 캐시 크기를 줄였습니다.", text: "둘째 문단" },
     ]);
-    for (const raw of [
-      "고를 것이 없습니다",
-      '[{"turn":1',
-      '{"turn":1}',
+    // reason 은 로그에 싣는 고정된 분류다(C9K-439). 출력의 글자는 싣지 않는다
+    for (const [raw, reason] of [
+      ["", "empty"],
+      ["  \n ", "empty"],
+      ["고를 것이 없습니다", "noArray"],
+      ['[{"turn":1', "noArray"],
+      ['{"turn":1}', "noArray"],
       // max_tokens 에 걸려 끊긴 출력. 첫 항목은 온전하지만 배열이 닫히지 않았다
-      full.slice(0, full.length - 20),
+      [full.slice(0, full.length - 20), "noArray"],
       // 문자열 안의 ] 에서 끊긴 출력
-      '[{"turn":1,"quote":"a]b","text":"끊',
-    ]) {
-      expect(parseClassifierOutput(raw, answers), raw).toEqual({ kind: "unreadable" });
+      ['[{"turn":1,"quote":"a]b","text":"끊', "badJson"],
+    ] as const) {
+      expect(parseClassifierOutput(raw, answers), raw).toEqual({ kind: "unreadable", reason });
     }
     expect(parseClassifierOutput("[]", answers)).toEqual({ kind: "parsed", candidates: [], dropped: 0 });
   });

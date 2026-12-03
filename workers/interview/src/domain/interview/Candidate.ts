@@ -311,18 +311,28 @@ export type ParsedCandidates =
       /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 로그에 남긴다 */
       dropped: number;
     }
-  | { kind: "unreadable" };
+  | { kind: "unreadable"; reason: UnreadableReason };
+
+/**
+ * 출력을 읽지 못한 이유. 로그에 싣는 고정된 낱말이다(출력의 글자는 싣지 않는다).
+ * - empty: 출력이 비었거나 공백뿐이다
+ * - noArray: 여는 [ 와 그 뒤의 닫는 ] 가 없다. 거절 문장, 객체 하나, max_tokens 에 걸려 배열이 닫히지 않은 출력
+ * - badJson: [ ... ] 은 있는데 JSON 으로 읽히지 않는다. 문자열 안의 ] 에서 끊긴 출력 등
+ */
+export type UnreadableReason = "empty" | "noArray" | "badJson";
 
 /** 출력에서 JSON 배열을 꺼낸다. 앞뒤에 다른 글자가 붙어 와도 첫 [ 와 마지막 ] 사이만 본다 */
-function arrayIn(raw: string): unknown[] | null {
+function arrayIn(raw: string): unknown[] | UnreadableReason {
+  if (raw.trim() === "") return "empty";
   const start = raw.indexOf("[");
   const end = raw.lastIndexOf("]");
-  if (start === -1 || end < start) return null;
+  if (start === -1 || end < start) return "noArray";
   try {
     const parsed: unknown = JSON.parse(raw.slice(start, end + 1));
-    return Array.isArray(parsed) ? parsed : null;
+    // [ 로 시작하는 글자가 JSON 으로 읽혔다면 배열이다. 그래도 모양을 한 번 더 본다
+    return Array.isArray(parsed) ? parsed : "badJson";
   } catch {
-    return null;
+    return "badJson";
   }
 }
 
@@ -341,7 +351,7 @@ function arrayIn(raw: string): unknown[] | null {
  */
 export function parseClassifierOutput(raw: string, answers: readonly AnswerTurn[]): ParsedCandidates {
   const items = arrayIn(raw);
-  if (items === null) return { kind: "unreadable" };
+  if (typeof items === "string") return { kind: "unreadable", reason: items };
 
   const candidates: Candidate[] = [];
   let dropped = 0;

@@ -1,7 +1,8 @@
 import { Hono, type Context } from "hono";
+import { routePath } from "hono/route";
 import { AppError } from "../../errors";
 import type { Container } from "./container";
-import { logUnhandled } from "./error-log";
+import { logUnhandled, type Stage } from "./error-log";
 import admin from "./routes/admin";
 import drill from "./routes/drill";
 import interview from "./routes/interview";
@@ -17,7 +18,11 @@ import type { Env } from "../../types";
  */
 export interface AppEnv {
   Bindings: Env;
-  Variables: { key: string; container: Container; turnsRemaining: number | null };
+  /**
+   * stage 는 지금 어느 단계를 지나는가다. 처리되지 않은 오류의 로그에 싣는다(error-log.ts 의 Stage).
+   * 미들웨어가 들어설 때와 next() 로 넘길 때 고친다
+   */
+  Variables: { key: string; container: Container; turnsRemaining: number | null; stage: Stage };
 }
 
 export interface AppOptions {
@@ -34,7 +39,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.use("*", async (c, next) => {
+    c.set("stage", "setup");
     c.set("container", options.resolve(c.env));
+    // 뒤의 미들웨어가 단계를 고치지 않으면 핸들러다
+    c.set("stage", "handler");
     await next();
   });
 
@@ -49,7 +57,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   // 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — HTML 대신 404 JSON을 준다.
   app.all("/api/*", (c) => c.notFound());
-  app.all("*", (c) => options.fallback(c));
+  app.all("*", (c) => {
+    c.set("stage", "fallback");
+    return options.fallback(c);
+  });
 
   app.onError((err, c) => {
     if (err instanceof AppError) {
@@ -63,9 +74,32 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     // 다만 오류를 통째로 찍지 않는다. KV 오류의 문구에 키가 들어 있으면 키의 주체
     // (owner:{이메일})가 로그에 남는다. 종류와 라우트의 모양만 남긴다(error-log.ts).
     // 클라이언트 응답에는 싣지 않는다(리뷰어에게 내부 사정 노출 금지).
-    logUnhandled(err, { method: c.req.method, route: c.req.routePath });
+    // routePath(c) 는 오류가 난 핸들러나 미들웨어가 등록된 경로의 모양이다(`/history/:sessionId`).
+    // 요청의 실제 경로가 아니라서 세션 id 가 들어 있지 않다. error-log.ts 의 정규식은 실제 경로도
+    // 통과시키므로 이것이 안전성의 근거다. c.req.routePath 는 hono 4.12 에서 deprecated 다
+    logUnhandled(err, { method: c.req.method, route: routePath(c), stage: c.get("stage") ?? "setup" });
     return c.json({ error: "INTERNAL_ERROR", message: "서버 내부 오류" }, 500);
   });
 
   return app;
+}
+
+/**
+ * 엔트리의 fetch 를 감싼다. Hono 는 Error 가 아닌 값(문자열, 객체)이 던져지면 onError 로 보내지
+ * 않고 그대로 다시 던진다(hono-base 의 handleError, compose). 그러면 런타임이 그 값을 통째로
+ * 찍는데, 값에 키나 주소가 들어 있으면 그대로 로그에 남는다. 여기서 받아 onError 와 같은 형식으로
+ * 남기고 같은 500 을 준다. 라우트는 이미 알 수 없어서 route=other stage=entry 다.
+ * Error 는 여기까지 오지 않는다(onError 가 먼저 받는다).
+ */
+export function guardThrownValues<A extends unknown[]>(
+  fetch: (request: Request, ...rest: A) => Response | Promise<Response>,
+): (request: Request, ...rest: A) => Promise<Response> {
+  return async (request, ...rest) => {
+    try {
+      return await fetch(request, ...rest);
+    } catch (thrown) {
+      logUnhandled(thrown, { method: request.method, route: "", stage: "entry" });
+      return Response.json({ error: "INTERNAL_ERROR", message: "서버 내부 오류" }, { status: 500 });
+    }
+  };
 }

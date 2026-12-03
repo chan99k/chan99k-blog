@@ -3,7 +3,8 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
-import { createApp } from "../../src/interfaces/http/app";
+import { listMetaOf } from "../../src/infrastructure/kv/KvSessionRecordStore";
+import { createApp, guardThrownValues } from "../../src/interfaces/http/app";
 import { containerFor } from "../../src/interfaces/http/container";
 
 const ME = "owner:history@example.com";
@@ -492,8 +493,8 @@ describe("처리되지 않은 오류의 로그", () => {
 
       const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
       expect(lines).toEqual([
-        "[unhandled] kind=Error method=GET route=/api/admin/interview/history",
-        "[unhandled] kind=TypeError method=GET route=/api/admin/interview/history/:sessionId",
+        "[unhandled] kind=Error method=GET route=/api/admin/interview/history stage=handler",
+        "[unhandled] kind=TypeError method=GET route=/api/admin/interview/history/:sessionId stage=handler",
       ]);
       // 실제 세션 id 도 경로의 모양으로 바뀌어 남지 않는다
       expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
@@ -501,6 +502,125 @@ describe("처리되지 않은 오류의 로그", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  /** 한 요청을 보내고 남은 로그 줄을 돌려준다. 응답은 500 이어야 한다 */
+  async function unhandledLines(app: ReturnType<typeof createApp>, url: string, as: string | null = cookie) {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(url, as ? { headers: { cookie: as } } : {}, env);
+      expect(res.status).toBe(500);
+      return spy.mock.calls.map((c) => c.map(String).join(" "));
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("전역 미들웨어에서 난 오류는 그 미들웨어가 등록된 모양을 남긴다", async () => {
+    const app = createApp({
+      resolve: () => {
+        throw new Error(`KV failed ${ME}`);
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
+    expect(lines).toEqual(["[unhandled] kind=Error method=GET route=/* stage=setup"]);
+    expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+  });
+
+  it("인증 미들웨어에서 난 오류는 그 미들웨어가 등록된 모양을 남긴다", async () => {
+    const app = createApp({
+      resolve: (e) => ({
+        ...containerFor(e),
+        keys: {
+          find: async () => {
+            throw new TypeError(`KV GET failed ${ME}`);
+          },
+          save: async () => undefined,
+        },
+      }),
+      fallback: (c) => c.notFound(),
+    });
+    const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
+    expect(lines).toEqual(["[unhandled] kind=TypeError method=GET route=/api/admin/interview/* stage=auth"]);
+    expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+  });
+
+  it("Error 가 아닌 값을 던지면 Hono 는 onError 를 건너뛰고 다시 던진다. 엔트리가 받아 같은 형식으로 남긴다", async () => {
+    const thrown = { key: `session:${ME}:${UNKNOWN_ID}` };
+    const app = createApp({
+      resolve: () => {
+        throw thrown;
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const url = `${BASE}/history/${UNKNOWN_ID}`;
+    // Hono 만으로는 값이 그대로 빠져나가 런타임이 통째로 찍는다
+    await expect(app.request(url, { headers: { cookie } }, env)).rejects.toBe(thrown);
+
+    const fetch = guardThrownValues(app.fetch);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await fetch(new Request(url, { headers: { cookie } }), env, {
+        waitUntil: () => undefined,
+        passThroughOnException: () => undefined,
+        props: {},
+      } as unknown as ExecutionContext);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "INTERNAL_ERROR", message: "서버 내부 오류" });
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[unhandled] kind=other method=GET route=other stage=entry"]);
+      expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("한도 미들웨어에서 난 오류는 핸들러와 같은 라우트지만 단계가 limit 이다", async () => {
+    let calls = 0;
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          keys: {
+            // 첫 읽기(ownerOnly)는 통과시키고 둘째 읽기(한도 판정)에서 던진다
+            find: async (key: string) => {
+              calls += 1;
+              if (calls > 1) throw new TypeError(`KV GET failed ${ME}`);
+              return container.keys.find(key);
+            },
+            save: async () => undefined,
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(
+        `${BASE}/review/sessions/${UNKNOWN_ID}/classify`,
+        { method: "POST", headers: { cookie } },
+        env,
+      );
+      expect(res.status).toBe(500);
+      expect(spy.mock.calls.map((c) => c.map(String).join(" "))).toEqual([
+        "[unhandled] kind=TypeError method=POST route=/api/admin/interview/review/sessions/:sessionId/classify stage=limit",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("fallback 에서 난 오류는 fallback 이 등록된 모양을 남긴다. 요청의 실제 경로는 남지 않는다", async () => {
+    const app = createApp({
+      resolve: containerFor,
+      fallback: () => {
+        throw new RangeError("assets failed");
+      },
+    });
+    const lines = await unhandledLines(app, `https://example.com/posts/${UNKNOWN_ID}`, null);
+    expect(lines).toEqual(["[unhandled] kind=RangeError method=GET route=/* stage=fallback"]);
   });
 });
 
@@ -540,5 +660,90 @@ describe("손상된 기록의 지우기가 일부 실패할 때", () => {
       spy.mockRestore();
     }
     expect(await env.DRILLS.get(`session:${owner}:${broken}`)).not.toBeNull();
+  });
+});
+
+describe("지우기에서 후보 문서를 한 번 더 지우다 실패할 때", () => {
+  it("지우기는 성공으로 답하고, 실패의 종류를 로그 한 줄로 남긴다. 세션 id 와 주체는 싣지 않는다", async () => {
+    const { sessionId } = await finishInterview(cookie, "후보 재삭제 실패");
+    let removes = 0;
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          candidates: {
+            ...container.candidates,
+            remove: async (of: { keyId: string; sessionId: string }) => {
+              removes += 1;
+              if (removes > 1) throw new TypeError(`KV DELETE failed candidates:${ME}:${sessionId}`);
+              return container.candidates.remove(of);
+            },
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(`${BASE}/history/${sessionId}`, { method: "DELETE", headers: { cookie } }, env);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { session: { deletedAt: string | null } }).session.deletedAt).not.toBeNull();
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[history] delete candidates retry failed kind=TypeError"]);
+      expect(lines.join("\n")).not.toContain(sessionId);
+      expect(lines.join("\n").toLowerCase()).not.toContain("history@example.com");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("목록용 요약은 멀쩡하고 본문만 깨진 기록 (C9K-441)", () => {
+  it("목록에는 보통 기록으로 나오고, 상세가 RECORD_UNREADABLE 로 알리며, 같은 지우기로 치울 수 있다", async () => {
+    const owner = "owner:history-meta-ok@example.com";
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
+    const id = "55555555-5555-4555-8555-555555555555";
+    const meta = listMetaOf({
+      schemaVersion: 1,
+      sessionId: id,
+      keyId: owner,
+      questionId: "java-gc-pause",
+      question: "GC 로그에서 Full GC가 반복됩니다",
+      topic: "java",
+      startedAt: "2026-12-02T01:00:00.000Z",
+      endedAt: "2026-12-02T01:20:00.000Z",
+      turnCount: 3,
+      hasTranscript: true,
+      hasReport: true,
+      deletedAt: null,
+    });
+    await env.DRILLS.put(`session:${owner}:${id}`, "{본문이 깨졌다", { metadata: meta });
+    await env.DRILLS.put(`transcript:${owner}:${id}`, "{}");
+
+    const list = await SELF.fetch(`${BASE}/history`, { headers: { cookie: as } });
+    const listed = (await list.json()) as { sessions: { sessionId: string }[]; unreadable: string[] };
+    // 요약만 읽으므로 목록은 손상을 모른다. 치울 길은 상세다
+    expect(listed.sessions.map((s) => s.sessionId)).toEqual([id]);
+    expect(listed.unreadable).toEqual([]);
+
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const detail = await SELF.fetch(`${BASE}/history/${id}`, { headers: { cookie: as } });
+      expect(detail.status).toBe(500);
+      expect(((await detail.json()) as { error: string }).error).toBe("RECORD_UNREADABLE");
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[history] record unreadable"]);
+      expect(lines.join("\n")).not.toContain(id);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const del = await SELF.fetch(`${BASE}/history/${id}`, { method: "DELETE", headers: { cookie: as } });
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ session: null });
+    expect(await env.DRILLS.get(`session:${owner}:${id}`)).toBeNull();
+    expect(await env.DRILLS.get(`transcript:${owner}:${id}`)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
-import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { candidateKey } from "../../src/infrastructure/kv/KvCandidateStore";
@@ -194,7 +194,17 @@ describe("뽑기, 승인, 다시 보기, 지우기", () => {
   it("모델의 답이 끊긴 JSON 이면 502 이고 저장하지 않아 다시 누를 수 있다", async () => {
     const sessionId = await finishInterview();
     mockClaude('[{"turn":1,"quote":"힙 덤프를 떠 보고 캐시 크기를 줄였습니다","text":"끊긴');
-    const res = await classify(sessionId);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let res: Response;
+    try {
+      res = await classify(sessionId);
+      // 고정된 분류만 싣는 로그 한 줄(C9K-439). 세션 id, 주체, 모델의 글자는 싣지 않는다
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[review] classifier unreadable reason=noArray"]);
+      expect(lines.join("\n")).not.toContain(sessionId);
+    } finally {
+      spy.mockRestore();
+    }
     expect(res.status).toBe(502);
     expect(((await res.json()) as { error: string }).error).toBe("CLASSIFIER_UNREADABLE");
     expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId }))).toBeNull();

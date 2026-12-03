@@ -81,4 +81,39 @@ describe("scheduled() 가 실패할 때", () => {
       error.mockRestore();
     }
   });
+
+  it("발행된 글이 없어 열지 못하면 AppError 의 code 를 남긴다. 저장소의 실패와 가를 수 있다", async () => {
+    const { keys } = await env.CORPUS.list({ prefix: "posts:" });
+    await Promise.all(keys.map((k) => env.CORPUS.delete(k.name)));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runCron();
+      const lines = error.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[drill] cron failed kind=AppError code=CORPUS_READ_ERROR"]);
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("성공 로그를 남기다 던져도 잡혀서 한 줄로 남는다", async () => {
+    await env.CORPUS.put("posts:a", "본문 a");
+    fetchMock
+      .get("https://hooks.slack.com")
+      .intercept({ path: "/services/T000/B000/secret", method: "POST" })
+      .reply(200, "ok");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {
+      throw new RangeError("log sink failed");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runCron();
+      expect(error.mock.calls.map((c) => c.map(String).join(" "))).toEqual([
+        "[drill] cron log failed kind=RangeError",
+      ]);
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
 });
+
