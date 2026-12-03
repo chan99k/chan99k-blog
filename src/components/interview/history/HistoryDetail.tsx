@@ -3,7 +3,7 @@
 import { useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
-import { deleteThenRefresh, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
+import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
 import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
@@ -41,6 +41,8 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   const detail = state.data;
   const { session, messages, report } = detail;
   const deleted = session.deletedAt !== null;
+  // 분류가 지우기와 겹쳐 지운 면접에 후보 문서가 남았다(C9K-438). 지우기를 다시 불러 치운다
+  const leftover = hasLeftoverCandidates(detail);
   const unreadable = detail.unreadable ?? [];
   const unavailable = detail.unavailable ?? [];
 
@@ -64,6 +66,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         messages: null,
         report: null,
         candidates: null,
+        leftoverCandidates: false,
         unreadable: [],
         unavailable: [],
       };
@@ -143,10 +146,28 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           dropped={detail.droppedCandidates}
           truncated={truncatedNote(detail.candidatesTruncated, detail.consideredTurns)}
           deleted={deleted}
+          leftover={leftover}
           hasTranscript={session.hasTranscript}
           unreadable={unreadable.includes("candidates")}
           unavailable={unavailable.includes("candidates")}
         />
+        {leftover ? (
+          <div className="mt-4 flex flex-col gap-3">
+            <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+              지우는 동안 끝난 후보 뽑기가 이 면접의 표현 후보를 남겼습니다. 남은 후보에는 지운 대화의 답변
+              조각이 들어 있습니다.
+            </p>
+            <button
+              type="button"
+              onClick={() => void remove()}
+              disabled={deleting}
+              className="self-start text-meta underline underline-offset-4 disabled:opacity-50"
+              style={LABEL}
+            >
+              {deleting ? "치우는 중…" : "남은 후보 치우기"}
+            </button>
+          </div>
+        ) : null}
       </section>
 
       {deleted ? null : (
@@ -219,6 +240,7 @@ function Candidates({
   dropped,
   truncated,
   deleted,
+  leftover,
   hasTranscript,
   unreadable,
   unavailable,
@@ -227,11 +249,14 @@ function Candidates({
   dropped: number | undefined;
   truncated: string | null;
   deleted: boolean;
+  leftover: boolean;
   hasTranscript: boolean;
   unreadable: boolean;
   unavailable: boolean;
 }) {
   if (deleted) {
+    // 남은 문서가 있으면 "함께 지웠습니다"라고 말하지 않는다. 치우기 안내는 부모가 그린다
+    if (leftover) return null;
     return (
       <p className="text-body text-[var(--text-secondary)]" style={BODY}>
         표현 후보도 함께 지웠습니다. 이미 파일로 옮긴 표현은 남아 있습니다.

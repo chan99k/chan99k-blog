@@ -3,6 +3,8 @@ import {
   barPercents,
   deleteHistory,
   deleteThenRefresh,
+  hasLeftoverCandidates,
+  type HistoryDetail,
   purgeUnreadable,
   listHistory,
   listDrillDays,
@@ -161,6 +163,50 @@ describe("상세 화면의 지우기", () => {
       unreadable: [],
       unavailable: ["transcript", "report", "candidates"],
     });
+  });
+});
+
+describe("지운 면접에 남은 후보 (C9K-438)", () => {
+  const session = {
+    sessionId: ID,
+    questionId: "q",
+    question: "질문",
+    topic: "java",
+    startedAt: "2026-12-02T01:00:00.000Z",
+    endedAt: "2026-12-02T01:20:00.000Z",
+    turnCount: 1,
+    hasTranscript: false,
+    hasReport: false,
+    deletedAt: "2026-12-02T02:00:00.000Z",
+  } as HistoryDetail["session"];
+  const detail = (over: Partial<HistoryDetail>): HistoryDetail => ({
+    session,
+    messages: null,
+    report: null,
+    candidates: null,
+    ...over,
+  });
+
+  it("지운 세션에 후보가 남았다고 하면 치우기를 보여 준다", () => {
+    expect(hasLeftoverCandidates(detail({ leftoverCandidates: true }))).toBe(true);
+  });
+
+  it("남지 않았거나, 예전 워커라 모르거나, 지우지 않은 세션이면 보여 주지 않는다", () => {
+    expect(hasLeftoverCandidates(detail({ leftoverCandidates: false }))).toBe(false);
+    expect(hasLeftoverCandidates(detail({}))).toBe(false);
+    expect(
+      hasLeftoverCandidates(detail({ session: { ...session, deletedAt: null }, leftoverCandidates: true })),
+    ).toBe(false);
+  });
+
+  it("치우기는 같은 지우기 경로에 DELETE 를 보낸다", async () => {
+    const fetch = mockFetch(json(200, { session }));
+    const outcome = await deleteThenRefresh(ID, detail({ leftoverCandidates: true }));
+    expect(outcome).toEqual({ ok: true, session });
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/admin/interview/history/${ID}`,
+      expect.objectContaining({ method: "DELETE" }),
+    );
   });
 });
 

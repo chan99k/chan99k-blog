@@ -45,6 +45,11 @@ export interface HistoryDetail {
   candidatesTruncated?: boolean;
   /** 뽑을 때 분류기에 넣은 답의 수. 모르면 null 이거나 없다 */
   consideredTurns?: number | null;
+  /**
+   * 지운 세션에 후보 문서가 남아 있는가(C9K-438). 분류가 지우기와 겹치면 남을 수 있다. 내용은 오지 않는다.
+   * 예전 워커의 응답에는 없다
+   */
+  leftoverCandidates?: boolean;
   /** 저장된 값이 손상돼 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
   unreadable?: ("transcript" | "report" | "candidates")[];
   /** 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 다시 시도하면 된다 */
@@ -102,6 +107,14 @@ export async function purgeUnreadable(ids: readonly string[]): Promise<{ failed:
     }
   }
   return { failed, error };
+}
+
+/**
+ * 지운 면접에 "남은 후보 치우기"를 보여 줄지(C9K-438). 치우기는 같은 지우기 API 를 다시 부른다.
+ * 지운 세션을 다시 지우면 기록은 그대로 두고 후보 문서만 지운다
+ */
+export function hasLeftoverCandidates(detail: HistoryDetail): boolean {
+  return detail.session.deletedAt !== null && detail.leftoverCandidates === true;
 }
 
 export type DeleteOutcome =
