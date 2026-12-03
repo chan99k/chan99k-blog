@@ -9,6 +9,7 @@ import {
   HistoryIcon,
   HomeIcon,
   InterviewIcon,
+  ReviewIcon,
   MenuIcon,
   PostIcon,
   ProjectIcon,
@@ -61,7 +62,7 @@ function Sheet({
   );
 }
 
-/** 전역 메뉴. 항목은 레일과 맞춘다(C9K-412 결정 9). 모의 면접과 면접 기록은 소유자에게만 보인다 */
+/** 전역 메뉴. 항목은 레일과 맞춘다(C9K-412 결정 9). 모의 면접, 승인, 면접 기록은 소유자에게만 보인다 */
 function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
   const pathname = useShellPathname();
   const owner = useOwnerHint();
@@ -72,12 +73,18 @@ function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
     { href: "/blog", label: "글", icon: <PostIcon />, active: under("/blog") },
     ...(owner
       ? [
-          // 기록 화면(/interview/history)에서는 면접 기록만 현재 위치로 표시한다
+          // 기록 화면(/interview/history)과 승인 화면(/interview/review)에서는 그 항목만 현재 위치로 표시한다
           {
             href: "/interview",
             label: "모의 면접",
             icon: <InterviewIcon />,
-            active: under("/interview") && !under("/interview/history"),
+            active: under("/interview") && !under("/interview/history") && !under("/interview/review"),
+          },
+          {
+            href: "/interview/review",
+            label: "승인",
+            icon: <ReviewIcon />,
+            active: under("/interview/review"),
           },
           {
             href: "/interview/history",

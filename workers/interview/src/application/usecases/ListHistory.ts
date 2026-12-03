@@ -1,6 +1,7 @@
+import { addCounts, NO_CANDIDATES } from "../../domain/interview/Candidate";
 import { historyStats, type HistoryStats } from "../../domain/interview/HistoryStats";
 import { newestFirst, type SessionSummary } from "../../domain/interview/SessionRecord";
-import type { SessionRecordStore, SkippedRecord } from "../ports";
+import type { CandidateStore, SessionRecordStore, SkippedRecord } from "../ports";
 
 export interface ListHistoryResult {
   /** 최근에 시작한 면접이 앞이다. 지운 세션도 들어 있다(deletedAt 으로 구분) */
@@ -18,13 +19,19 @@ export interface ListHistoryResult {
  * 읽지 않는다. 목록의 질문 문장은 잘려 있을 수 있고, 온전한 문장은 상세가 준다
  */
 export async function listHistory(
-  deps: { records: SessionRecordStore },
+  deps: { records: SessionRecordStore; candidates: CandidateStore },
   input: { keyId: string; now: Date },
 ): Promise<ListHistoryResult> {
-  const { summaries, skipped } = await deps.records.listSummaries(input.keyId);
+  // 후보 목록을 읽지 못해도 목록과 나머지 통계는 내준다. 승인 비율만 비운다.
+  // 읽지 못한 후보 문서는 승인 화면의 목록(ListReview)이 로그로 남긴다. 여기서는 세지 않는다
+  const [{ summaries, skipped }, listing] = await Promise.all([
+    deps.records.listSummaries(input.keyId),
+    deps.candidates.list(input.keyId).catch(() => null),
+  ]);
+  const candidates = listing ? listing.summaries.map((s) => s.counts).reduce(addCounts, NO_CANDIDATES) : null;
   return {
     sessions: newestFirst(summaries),
-    stats: historyStats(summaries, input.now),
+    stats: { ...historyStats(summaries, input.now), candidates },
     skipped,
   };
 }

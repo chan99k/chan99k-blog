@@ -187,6 +187,16 @@ export function InterviewIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** 승인. 체크 표시가 있는 네모 */
+export function ReviewIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Icon {...props}>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="m8 12 3 3 5-6" />
+    </Icon>
+  );
+}
+
 /** 면접 기록. 시계 모양 */
 export function HistoryIcon(props: SVGProps<SVGSVGElement>) {
   return (

@@ -1,0 +1,216 @@
+import { env, SELF, fetchMock } from "cloudflare:test";
+import { describe, it, expect, beforeAll, afterEach } from "vitest";
+import { sign } from "../../src/infrastructure/crypto/token";
+import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
+import { candidateKey } from "../../src/infrastructure/kv/KvCandidateStore";
+import { CLASSIFY_COST_TURNS, MONTHLY_BUDGET_KRW, COST_PER_TURN_KRW } from "../../src/domain/budget/BudgetPolicy";
+
+const ME = "owner:review@example.com";
+const REVIEWER = "rev:review";
+const BASE = "https://example.com/api/admin/interview";
+const UNKNOWN_ID = "00000000-0000-4000-8000-000000000000";
+const REPORT =
+  "<report><summary>총평입니다</summary><strengths>강점입니다</strengths><weaknesses>약점입니다</weaknesses><next>다음 연습입니다</next></report>";
+const ANSWER = "운영에서 멈춤이 2초까지 늘어서 힙 덤프를 떠 보고 캐시 크기를 줄였습니다";
+
+let cookie: string;
+let reviewerCookie: string;
+
+function mockClaude(text: string) {
+  const body =
+    `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })}\n\n` +
+    'data: {"type":"message_stop"}\n\n';
+  fetchMock
+    .get("https://api.anthropic.com")
+    .intercept({ path: "/v1/messages", method: "POST" })
+    .reply(200, body, { headers: { "content-type": "text/event-stream" } });
+}
+
+beforeAll(async () => {
+  await env.KEYS.put(ME, JSON.stringify({ role: "owner", key: ME, tier: "sonnet" }));
+  await env.KEYS.put(
+    REVIEWER,
+    JSON.stringify({
+      role: "reviewer",
+      key: REVIEWER,
+      tier: "sonnet",
+      company: "테스트회사",
+      totalLimit: 15,
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      issuedAt: new Date().toISOString(),
+    }),
+  );
+  await env.CORPUS.put("persona:default", "너는 채용 면접관이다");
+  cookie = `trial_token=${await sign(ME, env.TOKEN_SIGNING_SECRET)}`;
+  reviewerCookie = `trial_token=${await sign(REVIEWER, env.TOKEN_SIGNING_SECRET)}`;
+  fetchMock.activate();
+  fetchMock.disableNetConnect();
+});
+
+afterEach(async () => {
+  const { keys } = await env.COUNTERS.list({ prefix: budgetPrefix(new Date()) });
+  await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
+});
+
+async function finishInterview(): Promise<string> {
+  const created = await SELF.fetch(`${BASE}/sessions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ questionId: "java-gc-pause" }),
+  });
+  const { sessionId } = (await created.json()) as { sessionId: string };
+  mockClaude(`수고하셨습니다 ${REPORT}`);
+  const res = await SELF.fetch(`${BASE}/sessions/${sessionId}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie },
+    body: JSON.stringify({ content: ANSWER }),
+  });
+  await res.text();
+  return sessionId;
+}
+
+const classify = (sessionId: string, as = cookie) =>
+  SELF.fetch(`${BASE}/review/sessions/${sessionId}/classify`, { method: "POST", headers: { cookie: as } });
+
+const decide = (sessionId: string, candidateId: string, body: unknown, as = cookie) =>
+  SELF.fetch(`${BASE}/review/sessions/${sessionId}/candidates/${candidateId}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: as },
+    body: JSON.stringify(body),
+  });
+
+const ROUTES: [string, string][] = [
+  ["GET", "/review"],
+  ["POST", `/review/sessions/${UNKNOWN_ID}/classify`],
+  ["POST", `/review/sessions/${UNKNOWN_ID}/candidates/c1`],
+];
+
+describe("승인 API 의 인증 게이팅 (ADR-036, ADR-045 결정 1)", () => {
+  it.each(ROUTES)("%s %s 는 쿠키가 없으면 401 이다", async (method, path) => {
+    const res = await SELF.fetch(`${BASE}${path}`, { method });
+    expect(res.status).toBe(401);
+  });
+
+  it.each(ROUTES)("%s %s 는 위조한 토큰이면 401 이다", async (method, path) => {
+    const forged = `trial_token=${await sign(ME, "wrong-secret")}`;
+    const res = await SELF.fetch(`${BASE}${path}`, { method, headers: { cookie: forged } });
+    expect(res.status).toBe(401);
+  });
+
+  it.each(ROUTES)("%s %s 는 초대 링크의 쿠키로는 403 이다", async (method, path) => {
+    const res = await SELF.fetch(`${BASE}${path}`, { method, headers: { cookie: reviewerCookie } });
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toBe("ACCESS_FORBIDDEN");
+  });
+
+  it("초대 링크의 쿠키로 소유자의 세션을 뽑으려 해도 모델을 부르지 않고 아무것도 쓰지 않는다", async () => {
+    const sessionId = await finishInterview();
+    // 가로챌 응답을 걸지 않았다. 모델을 부르면 disableNetConnect 로 실패해 다른 상태가 된다
+    const res = await classify(sessionId, reviewerCookie);
+    expect(res.status).toBe(403);
+    expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId }))).toBeNull();
+  });
+});
+
+describe("뽑기, 승인, 다시 보기, 지우기", () => {
+  it("한 줄기를 끝까지 지난다", async () => {
+    const sessionId = await finishInterview();
+
+    const before = (await (await SELF.fetch(`${BASE}/review`, { headers: { cookie } })).json()) as {
+      unclassified: { sessionId: string }[];
+    };
+    expect(before.unclassified.map((s) => s.sessionId)).toContain(sessionId);
+
+    mockClaude(
+      JSON.stringify([
+        { turn: 1, quote: "힙 덤프를 떠 보고 캐시 크기를 줄였습니다", text: "덤프로 원인을 찾았습니다." },
+        { turn: 1, quote: "없는 구절", text: "지어낸 문단" },
+      ]),
+    );
+    const classified = await classify(sessionId);
+    expect(classified.status).toBe(201);
+    const { candidates } = (await classified.json()) as { candidates: { id: string; text: string }[] };
+    expect(candidates.map((c) => c.text)).toEqual(["덤프로 원인을 찾았습니다."]);
+
+    // 두 번째 뽑기는 모델을 부르지 않고 409 다
+    expect((await classify(sessionId)).status).toBe(409);
+
+    const review = (await (await SELF.fetch(`${BASE}/review`, { headers: { cookie } })).json()) as {
+      pending: { sessionId: string }[];
+    };
+    expect(JSON.stringify(review)).not.toContain(ME);
+
+    const approved = await decide(sessionId, "c1", { decision: "approve", text: "고친 문단입니다." });
+    expect(approved.status).toBe(200);
+    expect(((await approved.json()) as { candidate: { status: string } }).candidate.status).toBe("approved");
+
+    const detail = (await (await SELF.fetch(`${BASE}/history/${sessionId}`, { headers: { cookie } })).json()) as {
+      candidates: { approvedText: string; evidence: { quote: string } }[];
+    };
+    expect(detail.candidates).toHaveLength(1);
+    expect(detail.candidates[0].approvedText).toBe("고친 문단입니다.");
+    expect(detail.candidates[0].evidence.quote).toBe("힙 덤프를 떠 보고 캐시 크기를 줄였습니다");
+
+    const history = (await (await SELF.fetch(`${BASE}/history`, { headers: { cookie } })).json()) as {
+      stats: { candidates: { approved: number } };
+    };
+    expect(history.stats.candidates.approved).toBeGreaterThanOrEqual(1);
+
+    const deleted = await SELF.fetch(`${BASE}/history/${sessionId}`, { method: "DELETE", headers: { cookie } });
+    expect(deleted.status).toBe(200);
+    expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId }))).toBeNull();
+  });
+
+  it(`뽑기는 예산을 ${CLASSIFY_COST_TURNS}턴만큼 쓰고, 예산이 다 찼으면 모델을 부르지 않고 503 이다`, async () => {
+    const sessionId = await finishInterview();
+    const { keys: beforeKeys } = await env.COUNTERS.list({ prefix: budgetPrefix(new Date()) });
+    mockClaude("[]");
+    expect((await classify(sessionId)).status).toBe(201);
+    const { keys: afterKeys } = await env.COUNTERS.list({ prefix: budgetPrefix(new Date()) });
+    expect(afterKeys.length - beforeKeys.length).toBe(CLASSIFY_COST_TURNS);
+
+    const other = await finishInterview();
+    const full = MONTHLY_BUDGET_KRW / COST_PER_TURN_KRW;
+    await Promise.all(
+      Array.from({ length: full }, (_, i) => env.COUNTERS.put(`${budgetPrefix(new Date())}fill-${i}`, "1")),
+    );
+    const res = await classify(other);
+    expect(res.status).toBe(503);
+    expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId: other }))).toBeNull();
+  });
+
+  it("모델이 실패하면 502 이고 아무것도 저장하지 않아 다시 누를 수 있다", async () => {
+    const sessionId = await finishInterview();
+    fetchMock
+      .get("https://api.anthropic.com")
+      .intercept({ path: "/v1/messages", method: "POST" })
+      .reply(403, "Request not allowed");
+    expect((await classify(sessionId)).status).toBe(502);
+    expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId }))).toBeNull();
+    mockClaude("[]");
+    expect((await classify(sessionId)).status).toBe(201);
+  });
+
+  it("모델의 답이 끊긴 JSON 이면 502 이고 저장하지 않아 다시 누를 수 있다", async () => {
+    const sessionId = await finishInterview();
+    mockClaude('[{"turn":1,"quote":"힙 덤프를 떠 보고 캐시 크기를 줄였습니다","text":"끊긴');
+    const res = await classify(sessionId);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toBe("CLASSIFIER_UNREADABLE");
+    expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId }))).toBeNull();
+    mockClaude("[]");
+    expect((await classify(sessionId)).status).toBe(201);
+  });
+
+  it("형식이 틀린 세션 id, 후보 id, 결정은 400 이다", async () => {
+    expect((await classify("not-a-uuid")).status).toBe(400);
+    expect((await decide(UNKNOWN_ID, "x1", { decision: "discard" })).status).toBe(400);
+    expect((await decide(UNKNOWN_ID, "c1", { decision: "maybe" })).status).toBe(400);
+    expect((await decide(UNKNOWN_ID, "c1", { decision: "approve", text: 3 })).status).toBe(400);
+  });
+
+  it("없는 세션의 후보는 404 다", async () => {
+    expect((await decide(UNKNOWN_ID, "c1", { decision: "discard" })).status).toBe(404);
+    expect((await classify(UNKNOWN_ID)).status).toBe(404);
+  });
+});

@@ -17,6 +17,7 @@ import type { KeyRecord } from "../../src/domain/access/KeyRecord";
 import type { Session } from "../../src/domain/interview/Session";
 import type { SessionRecord } from "../../src/domain/interview/SessionRecord";
 import { AppError } from "../../src/errors";
+import { memoryCandidateStore } from "../../src/infrastructure/memory/MemoryCandidateStore";
 import { memorySessionRecordStore } from "../../src/infrastructure/memory/MemorySessionRecordStore";
 
 const ME = "owner:me@example.com";
@@ -81,7 +82,8 @@ async function recordOf(
 function world() {
   const sessions = memorySessions();
   const records = memorySessionRecordStore();
-  return { sessions, records, budget, corpus, keys };
+  const candidates = memoryCandidateStore();
+  return { sessions, records, candidates, budget, corpus, keys };
 }
 
 /** 세션을 열고 한 턴 답한다. reply 에 리포트 꼬리가 있으면 그 턴으로 면접이 끝난다 */
@@ -143,7 +145,8 @@ describe("면접을 끝내면 세션 기록이 생긴다", () => {
     expect(detail.messages?.[2].content).toBe("수고하셨습니다");
     expect(detail.report).toMatchObject({ summary: "총평", strengths: "강점", weaknesses: "약점", next: "다음", date: "2026-12-02" });
     expect(detail.report?.question).toContain("Full GC");
-    expect(detail.candidates).toEqual([]);
+    // 아직 후보를 뽑지 않았다(조각 7b 의 분류는 소유자가 눌러야 돈다)
+    expect(detail.candidates).toBeNull();
     expect(JSON.stringify(detail)).not.toContain(ME);
   });
 

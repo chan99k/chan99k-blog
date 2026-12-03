@@ -163,7 +163,7 @@ describe("면접을 끝내면 기록에서 다시 읽을 수 있다", () => {
     const body = JSON.parse(raw) as {
       messages: { role: string; content: string }[];
       report: { summary: string; strengths: string; weaknesses: string; next: string; question: string };
-      candidates: unknown[];
+      candidates: unknown[] | null;
     };
     expect(body.messages.map((m) => m.role)).toEqual(["assistant", "user", "assistant"]);
     expect(body.messages[1].content).toBe("제 답변은 메타스페이스입니다");
@@ -175,7 +175,8 @@ describe("면접을 끝내면 기록에서 다시 읽을 수 있다", () => {
       next: "다음 연습입니다",
     });
     expect(body.report.question).toContain("Full GC");
-    expect(body.candidates).toEqual([]);
+    // 후보는 소유자가 승인 화면에서 뽑아야 생긴다(조각 7b). 뽑기 전에는 null 이다
+    expect(body.candidates).toBeNull();
   });
 
   it("끝나지 않은 면접은 목록에 없다", async () => {

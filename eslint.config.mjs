@@ -61,7 +61,7 @@ const eslintConfig = defineConfig([
                 "블로그는 워커의 순수 도메인만, @interview-domain/<모듈> 형태로만 참조한다.",
             },
             {
-              group: ["**/interviewApi", "**/drillApi", "**/adminApi", "**/historyApi", "**/sse", "**/interview/**", "**/today/**"],
+              group: ["**/interviewApi", "**/drillApi", "**/adminApi", "**/historyApi", "**/reviewApi", "**/sse", "**/interview/**", "**/today/**"],
               message:
                 "채팅바는 API 를 부르는 모듈을 import 하지 않는다. 이 조각의 채팅바는 모델을 부르지 않는다(ADR-036).",
             },

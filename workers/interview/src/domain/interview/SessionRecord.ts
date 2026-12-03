@@ -79,8 +79,8 @@ export function isCount(value: unknown): value is number {
  *
  * KV 에 기간 제한 없이 남는 기록이다. 모양을 바꿀 때는 SESSION_RECORD_VERSION 의 규칙을 따른다.
  *
- * 표현 후보(조각 7b)의 자리는 여기 두지 않았다. 원문과 리포트의 키를 적지 않는 것과 같은
- * 이유다. 조각 7b 가 필요한 모양을 선택 필드로 더한다(판을 올리지 않는다).
+ * 표현 후보(조각 7b)의 자리도 여기 두지 않는다. 원문과 리포트의 키를 적지 않는 것과 같은
+ * 이유다. 후보 문서는 candidate:{keyId}:{sessionId} 에 있고 저장소가 계산한다(Candidate.ts).
  */
 export interface SessionRecord {
   schemaVersion: 1;

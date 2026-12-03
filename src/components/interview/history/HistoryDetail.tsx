@@ -4,6 +4,7 @@ import { useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
 import { deleteHistory, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
+import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
 import { useLoad } from "./useLoad";
@@ -43,7 +44,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         session: after,
         messages: null,
         report: null,
-        candidates: detail.candidates,
+        candidates: null,
         unreadable: [],
         unavailable: [],
       };
@@ -120,10 +121,15 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         <h2 id="history-candidates" className="code-label mb-4">
           {"// 표현 후보"}
         </h2>
-        {/* 조각 7b 의 자리. 후보와 처리 결과(승인됨, 버림, 대기 중)가 여기에 온다 */}
-        <p className="text-body text-[var(--text-secondary)]" style={BODY}>
-          이 면접에서 나온 표현 후보가 없습니다. 답변에서 후보를 뽑는 기능은 아직 준비 중입니다.
-        </p>
+        <Candidates
+          candidates={detail.candidates}
+          dropped={detail.droppedCandidates}
+          truncated={truncatedNote(detail.candidatesTruncated, detail.consideredTurns)}
+          deleted={deleted}
+          hasTranscript={session.hasTranscript}
+          unreadable={unreadable.includes("candidates")}
+          unavailable={unavailable.includes("candidates")}
+        />
       </section>
 
       {deleted ? null : (
@@ -134,7 +140,9 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           {confirming ? (
             <div className="flex flex-col gap-3">
               <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
-                이 면접의 대화 원문과 종료 리포트를 지웁니다. 되돌릴 수 없습니다. 날짜와 턴 수는 통계에 남습니다.
+                이 면접의 대화 원문, 종료 리포트, 표현 후보를 지웁니다. 승인했지만 아직 파일로 옮기지 않은
+                후보도 함께 지워집니다. 이미 파일로 옮긴 표현은 남습니다. 되돌릴 수 없습니다. 날짜와 턴 수는
+                통계에 남습니다.
               </p>
               <div className="flex gap-4 text-meta" style={LABEL}>
                 <button
@@ -180,6 +188,110 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           ) : null}
         </section>
       )}
+    </div>
+  );
+}
+
+/**
+ * 그 면접에서 나온 표현 후보와 처리 결과(C9K-418 결정 2). 읽기 전용이다. 승인과 버림은 승인 화면에서 한다.
+ * 모델이 쓴 문단과 답변 조각은 글자로만 그린다.
+ */
+function Candidates({
+  candidates,
+  dropped,
+  truncated,
+  deleted,
+  hasTranscript,
+  unreadable,
+  unavailable,
+}: {
+  candidates: CandidateView[] | null;
+  dropped: number | undefined;
+  truncated: string | null;
+  deleted: boolean;
+  hasTranscript: boolean;
+  unreadable: boolean;
+  unavailable: boolean;
+}) {
+  if (deleted) {
+    return (
+      <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+        표현 후보도 함께 지웠습니다. 이미 파일로 옮긴 표현은 남아 있습니다.
+      </p>
+    );
+  }
+  if (unavailable || unreadable) {
+    return (
+      <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+        {unavailable
+          ? "지금 표현 후보를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요."
+          : "저장된 표현 후보를 읽지 못했습니다."}
+      </p>
+    );
+  }
+  if (candidates === null) {
+    return (
+      <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+        아직 이 면접에서 후보를 뽑지 않았습니다.
+        {hasTranscript ? (
+          <>
+            {" "}
+            <a href="/interview/review" className="underline underline-offset-4">
+              승인 화면에서 뽑기
+            </a>
+          </>
+        ) : null}
+      </p>
+    );
+  }
+  const truncatedLine = truncated ? (
+    <p className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+      {truncated}
+    </p>
+  ) : null;
+  if (candidates.length === 0) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+          {emptyReason(dropped)}
+        </p>
+        {truncatedLine}
+      </div>
+    );
+  }
+  const anyApproved = candidates.some((c) => c.status === "approved");
+  return (
+    <div className="flex flex-col gap-6">
+      {truncatedLine}
+      {anyApproved ? (
+        <p className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+          {EXPORT_HINT}
+        </p>
+      ) : null}
+      <ul className="flex flex-col gap-6">
+        {candidates.map((c) => (
+          <li key={c.id} className="flex flex-col gap-2">
+            <p className="text-meta text-[var(--text-muted)]" style={LABEL}>
+              {statusLabel(c.status)}
+              {c.decidedAt ? ` / ${seoulDay(c.decidedAt)}` : ""}
+              {c.status === "approved" && c.approvedText !== c.text ? " / 고쳐서 승인" : ""}
+            </p>
+            <p
+              className={
+                c.status === "discarded"
+                  ? "whitespace-pre-wrap leading-relaxed text-[var(--text-muted)]"
+                  : "whitespace-pre-wrap leading-relaxed text-[var(--text-primary)]"
+              }
+              style={BODY}
+            >
+              {c.status === "approved" ? c.approvedText : c.text}
+            </p>
+            <p className="whitespace-pre-wrap text-meta leading-relaxed text-[var(--text-muted)]" style={BODY}>
+              근거: {c.evidence.quote}
+            </p>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

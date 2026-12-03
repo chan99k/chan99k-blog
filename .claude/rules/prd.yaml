@@ -93,6 +93,11 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
           DRILLS KV 에 만료 없이 남고 `/interview/history` 에서 다시 읽는다. 세션별 지우기,
           주별 세션 수와 주제 분포, 오늘의 질문 기록(오늘의 질문 답변) 보기가 있다.
           API 는 `/api/admin/interview/history*` 이고 owner 전용이다. 배포 전이다
+        - 표현 후보와 승인(조각 7b, C9K-430). `/interview/review` 에서 끝난 면접의 소유자 답변으로 후보를
+          뽑고(소유자가 누를 때만, 예산 4턴), 근거 구절과 나란히 보며 고쳐서 승인하거나 버린다. 후보는 DRILLS KV 의
+          candidate:{keyId}:{sessionId} 에 있다. 승인한 문단은 맥의 scripts/export-expressions.mjs 가
+          content/expressions/ 의 draft 파일로 옮기고 소유자가 published 로 바꾼다. 다시 보기에 후보와 처리 결과,
+          통계에 승인 비율이 붙는다. API 는 `/api/admin/interview/review*`. 배포 전이다
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
         - 프로비저닝 완료 — KV×4, 시크릿 2종, 코퍼스(발행글 1건+페르소나), 커스텀 도메인
@@ -100,7 +105,10 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - Access 경로 게이팅 실측 — `/`는 200, `/admin`만 cloudflareaccess 로그인으로 302
       remaining:
         - 실측 미완: Claude 스트리밍 정상 경로 (초대 왕복 1회 필요)
-        - 면접 기록의 표현 후보와 승인(조각 7b, C9K-430), 리포트 내려받기, 객체 스토리지 이전
+        - 리포트 내려받기, 객체 스토리지 이전
+        - 조각 7b 의 남은 것(C9K-430): 오늘의 질문 답변을 분류기에 넣기, 질문 후보와 답하지 못한 질문(조각 5 뒤),
+          FAQ 로 올리기와 피할 표현 사전 후보, 오늘의 질문 알림과 질문 선택 페이지의 같은 질문 목록,
+          채팅에서 승인된 표현을 배지와 날짜로 인용하기(조각 5)
         - 발행글 3건이 draft — 발행 시 코퍼스 재업로드 필요
     - name: 오늘의 질문 (드릴 루틴, 면접 코치 하위 프로젝트 1)
       status: deployed  # 2026-09-28 라이브, 2026-11-28 owner 실사용 확인
