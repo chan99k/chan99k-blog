@@ -182,13 +182,16 @@ export function getAllProjects() {
 }
 
 /**
- * 주소가 있어야 하는 프로젝트 slug (draft 제외). generateStaticParams 전용 (C9K-437)
+ * 주소가 있어야 하는 프로젝트 slug. generateStaticParams 전용 (C9K-437)
  *
- * 프로젝트 상세는 dev에서도 draft를 404로 처리하므로 환경 구분 없이 뺀다.
- * 비면 withEmptyPlaceholder()를 거친다.
+ * production은 draft를 뺀다(글과 같은 이유). development는 draft도 넣는다. 상세 페이지가
+ * draft를 notFound()로 처리하는데, dev에서 slug가 빠져 있으면 404가 아니라
+ * "missing param in generateStaticParams" 500이 나기 때문이다. 비면 withEmptyPlaceholder()를 거친다.
  */
 export function getAllProjectSlugs() {
-  return projects.filter((project) => !project.draft).map((project) => project.slug)
+  return projects
+    .filter((project) => !project.draft || process.env.NODE_ENV === 'development')
+    .map((project) => project.slug)
 }
 
 /**

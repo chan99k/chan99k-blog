@@ -43,7 +43,7 @@ npx eslint .         # lint
 검사 내용 (draft = `posts.status !== 'published'`, `projects.draft === true`):
 
 1. `out/` 전체 텍스트 산출물에 draft의 title/summary 미등장 (HTML escape 변형 포함)
-2. draft 페이지 `<title>`이 404 폴백인지
+2. draft 주소의 산출물이 아예 없는지 (4번의 경로 검사로 확인. 예전의 `<title>` 404 폴백 검사는 파일이 없어져 지웠다)
 3. sitemap.xml / feed.xml에 draft 슬러그 부재
 4. draft 주소 아래 파일(`<slug>.html`, `.txt`, `<slug>/`) 부재, draft에만 달린 태그 페이지 부재, 자리표시(`_none`) 산출물 부재 (C9K-437)
 

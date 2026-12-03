@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { findRouteLeaks } from './route-leak.mjs'
@@ -69,5 +69,13 @@ describe('prunePlaceholder', () => {
 
   it('out/이 비어 있어도 실패하지 않는다', () => {
     expect(prunePlaceholder(mkdtempSync(join(tmpdir(), 'prune-')))).toEqual([])
+  })
+})
+
+describe('자리표시 값 동기화', () => {
+  it('content.ts의 EMPTY_ROUTE_PLACEHOLDER와 prune-placeholder.mjs의 PLACEHOLDER가 같다 (다르면 자리표시 페이지가 산출물에 남는다)', () => {
+    const src = readFileSync(new URL('../src/lib/content.ts', import.meta.url), 'utf8')
+    const m = src.match(/export const EMPTY_ROUTE_PLACEHOLDER = '([^']+)'/)
+    expect(m?.[1]).toBe(PLACEHOLDER)
   })
 })

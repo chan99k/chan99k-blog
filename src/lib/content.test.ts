@@ -178,6 +178,10 @@ describe('isVisible — dev draft 미리보기 / build draft 차단', () => {
 })
 
 describe('Project 헬퍼', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('getAllProjects는 draft를 제외한다', () => {
     expect(getAllProjects().map((p) => p.slug)).toEqual(['live-project'])
   })
@@ -186,8 +190,14 @@ describe('Project 헬퍼', () => {
     expect(getFeaturedProjects().map((p) => p.slug)).toEqual(['live-project'])
   })
 
-  it('getAllProjectSlugs는 draft를 뺀다', () => {
+  it('getAllProjectSlugs는 production에서 draft를 뺀다', () => {
+    vi.stubEnv('NODE_ENV', 'production')
     expect(getAllProjectSlugs()).toEqual(['live-project'])
+  })
+
+  it('getAllProjectSlugs는 development에서 draft도 포함한다 (없으면 dev 상세가 404 대신 500)', () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    expect(getAllProjectSlugs()).toEqual(['live-project', 'draft-project'])
   })
 
   it('getProjectBySlug는 draft도 반환한다 — 호출부에서 가드 필수', () => {
