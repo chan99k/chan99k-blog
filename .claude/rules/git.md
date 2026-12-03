@@ -36,10 +36,21 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
   허용 목록이라 새 파일은 목록에 넣어야 막힌다. `deploy.test.mjs`는 `build`, `deploy`,
   `deploy:check`에서 출발해 `pre`/`post` 훅, `npm run` 간접 호출, 명령에 적힌 스크립트 파일
   (.mjs, .js, .ts 등), 그 파일의 상대 import(from, 부수효과, 동적 import, require)를 따라가
-  가드 목록에 없는 파일이 있으면 실패한다. 이 추적이 못 보는 것: 상대 경로가 아닌 import,
-  문자열 조립으로 만든 경로, 셸 스크립트 안의 호출, 파일을 읽기만 하는 데이터(SOUL.md 같은
-  것은 목록에 직접 넣어야 한다). `predeploy` 훅은 npm 이 가드보다 먼저 실행해 가드가 보호할
-  수 없으므로 테스트가 존재 자체를 실패로 잡는다. 거부되면 커밋하거나 되돌린다. 가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
+  가드 목록에 없는 파일이 있으면 실패한다. 추적은 위 세 진입 스크립트에 더해 빌드 도구가
+  명령에 안 적힌 채 읽는 설정 파일(`velite.config.ts`, `next.config.ts`, `postcss.config.mjs`,
+  `mdx-components.tsx`)에서도 출발한다. `npm run --silent X` 같은 플래그 붙은 호출과
+  디렉터리 import(`./x` -> `./x/index.ts`)도 따라간다. `npm run -w foo X` 처럼 값을 받는
+  플래그를 잘못 읽어 scripts 에 없는 이름이 나오면 조용히 넘기지 않고 테스트가 실패한다.
+  이 추적이 못 보는 것: 상대 경로가 아닌 import, 문자열 조립으로 만든 경로, 셸 스크립트 안의
+  호출, 파일을 읽기만 하는 데이터(SOUL.md 같은 것은 목록에 직접 넣어야 한다), 설정 파일을
+  거치지 않고 `next build` 가 직접 읽는 `src/` 파일이 `src/` 밖으로 나가는 import(`src/` 는
+  접두사로 통째로 막으므로 밖의 파일이 목록에 없으면 놓친다), `.gitignore` 에 넣은 빌드
+  입력(`git status --porcelain` 에 안 나타나 가드가 못 본다. `--ignored` 를 쓰면
+  `node_modules`, `.next`, `.velite` 같은 산출물이 전부 걸려 오탐이 되고, 이를 걸러내는 제외
+  목록은 허용 목록보다 유지 비용이 크다. 빌드 입력은 `.gitignore` 에 넣지 않는다).
+  `predeploy` 훅은 npm 이 가드보다 먼저 실행해 가드가 보호할 수 없으므로 테스트가 존재
+  자체를 실패로 잡는다. 거부되면 커밋하거나 되돌린다. 가드 로직은 `scripts/deploy.mjs`,
+  테스트는 `scripts/deploy.test.mjs`
 - `npm run deploy`는 배포 뒤에 CORPUS KV 업로드까지 이어서 실행한다(ADR-045 결정 2).
   발행된 글만 올리고 나머지 `posts:` 키는 지운다. 예전에는 업로드를 따로 실행해야 해서
   draft로 내린 글이 면접관 자료에 남는 일이 있었다(C9K-264, 2026-12-01에 2편 확인)
