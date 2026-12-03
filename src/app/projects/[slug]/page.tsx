@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { getAllProjectSlugs, getPostsByProject, getProjectBySlug } from '@/lib/content'
+import { getAllProjectSlugs, getPostsByProject, getProjectBySlug, withEmptyPlaceholder } from '@/lib/content'
 import { generateProjectMetadata } from '@/lib/metadata'
 import { MDXContent } from '@/components/mdx'
 import CardRow from '@/components/board/CardRow'
@@ -12,7 +12,7 @@ type PageProps = {
 }
 
 export async function generateStaticParams() {
-  return getAllProjectSlugs().map((slug) => ({ slug }))
+  return withEmptyPlaceholder(getAllProjectSlugs()).map((slug) => ({ slug }))
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {

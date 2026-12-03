@@ -79,14 +79,32 @@ export function getPostBySlug(slug: string) {
 }
 
 /**
- * 모든 포스트를 반환 (preview/draft 포함). generateStaticParams 전용
+ * 주소가 있어야 하는 글의 slug. generateStaticParams 전용 (C9K-437)
  *
- * output: export 모드에서 generateStaticParams가 빈 배열을 반환하면
- * Next.js 16이 빌드 에러를 발생시키므로, slug 생성에는 draft도 포함한다.
- * 실제 렌더링 시점에 status를 다시 확인해 draft→notFound(), preview→준비 중 안내로 처리.
+ * - production(next build): published + preview. draft는 뺀다. 정적 export는 여기 있는
+ *   slug마다 `out/blog/<slug>.html`과 `<slug>/` RSC 조각을 만든다. draft를 넣으면
+ *   notFound()로 404 안내를 그려도 상태 코드는 200이고, 파일이 있다는 것만으로 draft slug가
+ *   주소로 확인된다. 빼면 파일이 없어 Worker(`not_found_handling = "404-page"`)가
+ *   없는 주소와 똑같이 404.html을 404로 준다.
+ * - development(next dev): draft도 넣는다. 로컬 미리보기(isVisible)와 같은 기준이다.
+ *
+ * 결과가 비면 output: export가 빌드를 거부하므로 호출부는 withEmptyPlaceholder()를 거친다.
+ * 상세 페이지의 렌더링/메타데이터 가드(draft → notFound)는 dev 때문에 그대로 둔다.
  */
 export function getAllPostSlugs() {
-  return posts.map((post) => post.slug)
+  return posts.filter((post) => post.status !== 'draft' || isVisible(post)).map((post) => post.slug)
+}
+
+/**
+ * generateStaticParams가 비면 output: export가 빌드를 거부한다("is missing generateStaticParams()").
+ * 보이는 항목이 0건인 때(글이 전부 draft인 지금)만 자리표시 slug 하나를 채워 빌드를 통과시킨다.
+ * 자리표시 산출물은 postbuild의 scripts/prune-placeholder.mjs가 out/에서 지운다.
+ * 이 값은 그 스크립트와 같아야 한다 (check-draft-leak.mjs가 남은 것이 없는지 검사한다).
+ */
+export const EMPTY_ROUTE_PLACEHOLDER = '_none'
+
+export function withEmptyPlaceholder(slugs: string[]): string[] {
+  return slugs.length > 0 ? slugs : [EMPTY_ROUTE_PLACEHOLDER]
 }
 
 /**
@@ -115,14 +133,13 @@ export function getPostsByTag(tag: string) {
 }
 
 /**
- * 모든 태그 목록(중복 제거) — generateStaticParams 전용, draft 포함.
+ * 주소가 있어야 하는 태그 목록(중복 제거). generateStaticParams 전용 (C9K-437)
  *
- * output: export에서 빈 배열 반환 시 빌드가 실패하므로(frontend.md), 실제
- * published 태그가 0개여도(지금 상태) draft의 태그로 라우트를 만들어 둔다.
- * 렌더링은 getPostsByTag로 다시 가드한다.
+ * 보이는 글(getPostsByTag와 같은 isVisible 기준)의 태그만 뽑는다. draft에만 달린 태그가
+ * 주소로 확인되면 안 된다. 비면 withEmptyPlaceholder()를 거친다.
  */
 export function getAllTagSlugs() {
-  return Array.from(new Set(posts.flatMap((post) => post.tags)))
+  return Array.from(new Set(posts.filter((post) => isVisible(post)).flatMap((post) => post.tags)))
 }
 
 /**
@@ -165,13 +182,16 @@ export function getAllProjects() {
 }
 
 /**
- * 모든 프로젝트 slug 반환 (draft 포함) — generateStaticParams 전용
+ * 주소가 있어야 하는 프로젝트 slug. generateStaticParams 전용 (C9K-437)
  *
- * output: export 모드에서 generateStaticParams가 빈 배열을 반환하면
- * Next.js 16이 빌드 에러를 발생시키므로, slug 생성에는 draft도 포함한다.
+ * production은 draft를 뺀다(글과 같은 이유). development는 draft도 넣는다. 상세 페이지가
+ * draft를 notFound()로 처리하는데, dev에서 slug가 빠져 있으면 404가 아니라
+ * "missing param in generateStaticParams" 500이 나기 때문이다. 비면 withEmptyPlaceholder()를 거친다.
  */
 export function getAllProjectSlugs() {
-  return projects.map((project) => project.slug)
+  return projects
+    .filter((project) => !project.draft || process.env.NODE_ENV === 'development')
+    .map((project) => project.slug)
 }
 
 /**

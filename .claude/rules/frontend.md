@@ -19,9 +19,12 @@ paths:
 
 - 서버 런타임 없음 — Route Handler는 빌드타임 정적 생성만 가능 (`feed.xml` 방식)
 - `next/image` 최적화 서버 없음 — 이미지 최적화는 빌드타임 처리 (ADR-029)
-- **`generateStaticParams`가 빈 배열을 반환하면 빌드 실패** —
-  slug 생성에는 draft 포함 헬퍼(`getAllPostSlugs`/`getAllProjectSlugs`)를 쓰고,
-  렌더링에서 draft를 404 처리한다
+- **`generateStaticParams`가 빈 배열을 반환하면 빌드 실패.** 그렇다고 draft slug를 넣으면
+  안 된다 — slug마다 파일이 생겨 draft 주소가 404 안내를 그리면서 상태 코드 200으로 열린다(C9K-437).
+  slug 생성에는 `getAllPostSlugs`/`getAllTagSlugs`/`getAllProjectSlugs`(production은 draft 제외,
+  글은 dev에서만 draft 포함)를 `withEmptyPlaceholder()`로 감싸 쓴다. 보이는 항목이 0건일 때만
+  자리표시 `_none`이 들어가고 postbuild의 `scripts/prune-placeholder.mjs`가 산출물에서 지운다.
+  렌더링의 draft 404 가드는 dev 미리보기 때문에 그대로 둔다
 - AI 면접 UI는 이 Next 앱 안에 있고(`src/components/interview/`, 페이지는 `/interview`, owner 전용), 동적인 부분은 전부
   `/api/*` 호출로만 나간다 — 클라이언트 컴포넌트라 SSG를 깨지 않는다. 서버 로직은
   같은 오리진의 Worker(`workers/interview/`)가 맡는다
@@ -44,7 +47,7 @@ npm run build   # velite build && next build (2단계, 순서 고정)
 | 용도 | 헬퍼 | draft 포함 여부 |
 |------|------|----------------|
 | 목록/featured/카테고리 | `getAllPosts`, `getFeaturedPosts`, `getPostsByCategory`, `getAllProjects`, `getFeaturedProjects` | 제외 (published만) |
-| `generateStaticParams` 전용 | `getAllPostSlugs`, `getAllProjectSlugs` | 포함 |
+| `generateStaticParams` 전용 | `getAllPostSlugs`, `getAllTagSlugs`, `getAllProjectSlugs` + `withEmptyPlaceholder` | 제외 (글은 dev에서만 포함) |
 | 상세 조회 | `getPostBySlug`, `getProjectBySlug` | 포함 — 호출부에서 가드 필수 |
 
 ### draft 이중 가드 (필수 패턴)
