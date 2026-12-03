@@ -8,7 +8,7 @@
  *
  * 검사 항목 (draft = posts.status === 'draft', projects.draft === true):
  *   1. out/ 전체 텍스트 산출물에 draft의 title/summary가 등장하지 않는다
- *   2. draft 페이지의 <title>은 404 폴백이다
+ *   2. draft 주소의 산출물(`<slug>.html`, `.txt`, `<slug>/`)이 아예 없다 (C9K-437, 아래 9번)
  *   3. sitemap.xml / feed.xml에 draft 슬러그가 없다
  *
  * preview 추가 (2026-10-27, career 리포 블로그-준비중-상태-설계.md B안):
@@ -28,11 +28,18 @@
  * 승인된 표현 추가 (2026-12-03, C9K-430): 공개 경계는 표현도 status: published 하나다.
  *   8. out/ 전체 텍스트 산출물에 draft 표현(content/expressions/)의 본문 줄(12자 이상)이 등장하지 않는다
  *      (지금은 표현을 그리는 화면이 없어 늘 통과한다. 로직은 expression-leak.mjs)
+ *
+ * draft 주소 추가 (2026-12-03, C9K-437): draft 글의 주소를 열면 화면은 404 안내인데 상태 코드가 200이었다.
+ *   정적 export가 draft slug마다 파일을 만들었기 때문이다. 이제 draft 의 주소는 산출물이 없어야 한다.
+ *   9. draft 글/프로젝트의 주소 아래에 파일이 없다. draft 에만 달린 태그 페이지도 없다.
+ *      자리표시(prune-placeholder.mjs 가 지운다)가 남아 있지도 않다. 로직은 route-leak.mjs
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { findFaqLeaks, publishedTexts } from './faq-leak.mjs'
 import { findExpressionLeaks } from './expression-leak.mjs'
+import { findRouteLeaks } from './route-leak.mjs'
+import { PLACEHOLDER } from './prune-placeholder.mjs'
 
 const OUT = 'out'
 const TEXT_EXT = /\.(html|txt|xml|json|js|rss)$/
@@ -78,6 +85,13 @@ const walk = (dir) =>
     return statSync(p).isDirectory() ? walk(p) : TEXT_EXT.test(name) ? [p] : []
   })
 
+// 디렉터리를 포함한 모든 경로(out/ 기준 상대, POSIX). RSC 조각은 `<slug>/` 아래에 실린다
+const walkAll = (dir, base = '') =>
+  readdirSync(dir).flatMap((name) => {
+    const rel = base ? `${base}/${name}` : name
+    return statSync(join(dir, name)).isDirectory() ? [rel, ...walkAll(join(dir, name), rel)] : [rel]
+  })
+
 const files = walk(OUT).map((p) => ({ path: p, body: readFileSync(p, 'utf8') }))
 const leaks = []
 
@@ -91,14 +105,7 @@ for (const d of drafts) {
     }
   }
 
-  // 2. draft 페이지는 404 폴백 타이틀이어야 한다
-  const page = [`${OUT}${d.permalink}.html`, `${OUT}${d.permalink}/index.html`].find(existsSync)
-  if (!page) {
-    leaks.push(`[${d.slug}] 페이지 산출물 없음 (${OUT}${d.permalink}.html) — 라우트 생성 확인 필요`)
-  } else {
-    const title = readFileSync(page, 'utf8').match(/<title>([^<]*)<\/title>/)?.[1] ?? ''
-    if (!title.includes('404')) leaks.push(`[${d.slug}] <title>이 404 폴백이 아님: "${title}" (${page})`)
-  }
+  // 2. draft 주소의 산출물은 9번에서 경로로 검사한다 (파일이 없어야 Worker가 404.html 을 404 로 준다)
 
   // 3. sitemap/feed에 슬러그가 없어야 한다
   for (const xml of ['sitemap.xml', 'feed.xml']) {
@@ -133,6 +140,14 @@ for (const p of previews) {
     leaks.push(`[${p.slug}] preview 페이지에 noindex 메타가 없음 (${page})`)
   }
 }
+
+// 9. 경로로 찾는다. 내용이 아니라 파일이 있다는 것 자체가 누출이다 (C9K-437)
+const allPaths = walkAll(OUT)
+const publishedTags = new Set(posts.filter((p) => p.status === 'published').flatMap((p) => p.tags))
+const hiddenTags = [...new Set(posts.filter((p) => p.status !== 'published').flatMap((p) => p.tags))].filter(
+  (t) => !publishedTags.has(t)
+)
+leaks.push(...findRouteLeaks(allPaths, drafts, hiddenTags, PLACEHOLDER))
 
 // 7. 글자 조각 단위로 찾는다. 로직과 이유는 faq-leak.mjs
 leaks.push(...findFaqLeaks(faqs, files, publishedTexts(posts, projects)))

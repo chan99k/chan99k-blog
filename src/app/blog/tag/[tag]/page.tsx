@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getAllTagSlugs, getPostsByTag } from "@/lib/content";
+import { getAllTagSlugs, getPostsByTag, withEmptyPlaceholder } from "@/lib/content";
 import { createMetadata } from "@/lib/metadata";
 import PostBoard from "@/components/board/PostBoard";
 
@@ -8,12 +8,12 @@ type PageProps = {
 };
 
 /**
- * 태그는 draft 포함 전체 포스트에서 뽑는다 — 지금처럼 published가 0건이어도
- * (57개 draft, 0 published) 빈 배열을 반환하면 output: export 빌드가
- * 실패한다(frontend.md). 렌더링은 getPostsByTag(보이는 것만)로 다시 가드한다.
+ * 태그는 보이는 글에서만 뽑는다(C9K-437). draft에만 달린 태그는 주소가 없어야 한다.
+ * 보이는 글이 0건이면 빈 배열이라 output: export 빌드가 실패하므로(frontend.md)
+ * 자리표시 하나를 넣고 postbuild가 산출물에서 지운다. 렌더링은 getPostsByTag로 다시 가드한다.
  */
 export async function generateStaticParams() {
-  return getAllTagSlugs().map((tag) => ({ tag: encodeURIComponent(tag) }));
+  return withEmptyPlaceholder(getAllTagSlugs()).map((tag) => ({ tag: encodeURIComponent(tag) }));
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {

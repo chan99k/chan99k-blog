@@ -6,7 +6,8 @@
  *
  * 핵심 계약 (frontend.md):
  * - 목록류 헬퍼는 published만 반환한다 (draft 누출 사고 이력)
- * - getAll*Slugs는 draft를 포함한다 — 빈 배열이면 generateStaticParams 빌드 실패
+ * - getAll*Slugs는 draft를 뺀다 — slug가 있으면 정적 export가 파일을 만들어 draft 주소가 200으로 열린다 (C9K-437).
+ *   단 dev에서는 미리보기를 위해 draft를 넣는다. 빈 배열이면 빌드가 실패하므로 withEmptyPlaceholder가 메운다
  * - get*BySlug는 draft도 반환한다 — 호출부 이중 가드 전제
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
@@ -67,6 +68,9 @@ const {
   getAllPosts,
   getPostBySlug,
   getAllPostSlugs,
+  getAllTagSlugs,
+  withEmptyPlaceholder,
+  EMPTY_ROUTE_PLACEHOLDER,
   getPostsByCategory,
   getFeaturedPosts,
   getAllProjects,
@@ -94,11 +98,32 @@ describe('Post 헬퍼 — published 필터링', () => {
 })
 
 describe('Post 헬퍼 — generateStaticParams/상세 조회 계약', () => {
-  it('getAllPostSlugs는 preview/draft를 포함한다 (빈 배열이면 output:export 빌드 실패)', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('getAllPostSlugs는 production에서 draft를 빼고 published와 preview만 반환한다 (draft 주소에 파일이 없어야 404)', () => {
+    vi.stubEnv('NODE_ENV', 'production')
     const slugs = getAllPostSlugs()
-    expect(slugs).toContain('draft-post')
+    expect(slugs).not.toContain('draft-post')
     expect(slugs).toContain('preview-post')
-    expect(slugs).toHaveLength(5)
+    expect(slugs).toHaveLength(4)
+  })
+
+  it('getAllPostSlugs는 development에서 draft도 포함한다 (dev 미리보기)', () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    expect(getAllPostSlugs()).toContain('draft-post')
+    expect(getAllPostSlugs()).toHaveLength(5)
+  })
+
+  it('withEmptyPlaceholder는 비었을 때만 자리표시를 채운다 (빈 배열이면 output:export 빌드 실패)', () => {
+    expect(withEmptyPlaceholder([])).toEqual([EMPTY_ROUTE_PLACEHOLDER])
+    expect(withEmptyPlaceholder(['a'])).toEqual(['a'])
+  })
+
+  it('getAllTagSlugs는 보이는 글의 태그만 반환한다', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    expect(getAllTagSlugs()).toEqual(['tag'])
   })
 
   it('getPostBySlug는 draft도 반환한다 — 호출부에서 이중 가드 필수', () => {
@@ -161,8 +186,8 @@ describe('Project 헬퍼', () => {
     expect(getFeaturedProjects().map((p) => p.slug)).toEqual(['live-project'])
   })
 
-  it('getAllProjectSlugs는 draft를 포함한다', () => {
-    expect(getAllProjectSlugs()).toEqual(['live-project', 'draft-project'])
+  it('getAllProjectSlugs는 draft를 뺀다', () => {
+    expect(getAllProjectSlugs()).toEqual(['live-project'])
   })
 
   it('getProjectBySlug는 draft도 반환한다 — 호출부에서 가드 필수', () => {

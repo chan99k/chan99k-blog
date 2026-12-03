@@ -8,6 +8,7 @@ import {
   getPostsByProject,
   getProjectBySlug,
   isVisible,
+  withEmptyPlaceholder,
   type Post,
 } from '@/lib/content'
 import { generatePostMetadata } from '@/lib/metadata'
@@ -22,7 +23,7 @@ type PageProps = {
 }
 
 export async function generateStaticParams() {
-  return getAllPostSlugs().map((slug) => ({ slug }))
+  return withEmptyPlaceholder(getAllPostSlugs()).map((slug) => ({ slug }))
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {

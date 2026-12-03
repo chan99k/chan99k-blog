@@ -31,7 +31,7 @@ npx eslint .         # lint
 - 위치: 소스 옆 co-locate (`src/lib/content.test.ts`), 설정: `vitest.config.ts` (node 환경)
 - **`.velite` 실데이터를 테스트에서 직접 쓰지 않는다** — `vi.mock('../../.velite')`로
   픽스처 주입. 실콘텐츠 의존 시 글 추가·발행마다 테스트가 깨진다
-- 1순위 보호 대상 (누출 사고 이력): published-only 필터, `getAll*Slugs`의 draft 포함
+- 1순위 보호 대상 (누출 사고 이력): published-only 필터, `getAll*Slugs`의 draft 제외(dev 글 제외)와 `withEmptyPlaceholder`
   (빈 배열 = output:export 빌드 실패), `generate*Metadata(undefined)` → defaultMetadata 폴백
 - draft 가드 관련 코드 수정 시 여기에 테스트를 먼저 추가한다
 
@@ -45,6 +45,7 @@ npx eslint .         # lint
 1. `out/` 전체 텍스트 산출물에 draft의 title/summary 미등장 (HTML escape 변형 포함)
 2. draft 페이지 `<title>`이 404 폴백인지
 3. sitemap.xml / feed.xml에 draft 슬러그 부재
+4. draft 주소 아래 파일(`<slug>.html`, `.txt`, `<slug>/`) 부재, draft에만 달린 태그 페이지 부재, 자리표시(`_none`) 산출물 부재 (C9K-437)
 
 단독 실행: `node scripts/check-draft-leak.mjs` (빌드 산출물 필요).
 draft 가드 코드(`content.ts`, `[slug]/page.tsx`, `metadata.ts`)를 수정했다면
