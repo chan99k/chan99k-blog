@@ -43,7 +43,7 @@ import { join } from 'node:path'
 import { findFaqLeaks, publishedTexts } from './faq-leak.mjs'
 import { findExpressionLeaks } from './expression-leak.mjs'
 import { findRouteLeaks } from './route-leak.mjs'
-import { SCENES_SOURCE, composedSceneSlugs, findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
+import { LANDING_HTML, composedSlugsFromLanding, findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
 import { PLACEHOLDER } from './prune-placeholder.mjs'
 
 const OUT = 'out'
@@ -73,7 +73,12 @@ const expressions = existsSync('.velite/expressions.json')
   : []
 const draftExpressions = expressions.filter((e) => e.status !== 'published')
 
-const composedScenes = new Set(composedSceneSlugs(readFileSync(SCENES_SOURCE, 'utf8')))
+// 구성으로 그린 장면은 첫 화면 산출물의 표식으로 안다(C9K-455). 첫 화면이 없으면 빌드가 잘못된 것이다
+if (!existsSync(LANDING_HTML)) {
+  console.error(`[draft-leak] ${LANDING_HTML} 가 없습니다 — 장면 구성을 확인할 수 없습니다`)
+  process.exit(1)
+}
+const composedScenes = new Set(composedSlugsFromLanding(readFileSync(LANDING_HTML, 'utf8')))
 const hiddenScenes = projects.filter((p) => isHiddenScene(p, composedScenes) && sceneStrings(p.scene).length > 0)
 
 if (

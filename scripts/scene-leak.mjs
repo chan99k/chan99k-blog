@@ -3,15 +3,18 @@
  * 테스트가 직접 부른다. 찾는 방식과 한계는 faq-leak.mjs 와 같다(12자 이상, 여러 이스케이프 모양).
  *
  * 숨겨진 장면 = draft 이거나 showOnLanding 이 false 이거나, 장면 구성(src/components/landing/scenes/index.ts
- * 의 SCENES)이 없는 프로젝트. 셋 다 서버가 scene 문구를 장면에 넘기지 않으므로 산출물 어디에도 없어야 한다.
+ * 의 SCENES)으로 그려지지 않은 프로젝트. 셋 다 서버가 scene 문구를 장면에 넘기지 않으므로 산출물 어디에도 없어야 한다.
  * 구성이 없는 프로젝트는 기본 장면(제목과 요약)으로 나오고 scene 을 그리지 않는다. 그런데도 문구를 넘기면
  * 화면에 안 보이는 채로 페이지 데이터(RSC payload)에 통째로 실린다(C9K-447). 프로젝트 소개 페이지는 본문과
  * highlights 를 그리지 scene 을 그리지 않는다. 그래서 scene 의 글자는 구성이 있는 장면으로 나갈 때만 공개다.
  *
- * 구성 목록은 SCENES 의 소스를 읽어 키를 뽑는다(composedSceneSlugs). 이 스크립트는 TS 를 import 할 수 없어서다.
- * 뽑은 키가 실제 SCENES 와 같은지는 src/components/landing/scenes/scenes.test.ts 가 본다. 읽을 수 없는
- * 모양(펼침 연산자, 계산된 키)이면 던진다. 빈 목록으로 넘어가면 모든 문구를 숨긴 것으로 보게 되지만,
- * 잘못 읽어 키를 더 얻으면 검사가 느슨해지기 때문이다.
+ * 구성 목록은 빌드가 낸 첫 화면(out/index.html)에서 읽는다(composedSlugsFromLanding, C9K-455). 화면은 구성으로
+ * 그린 장면의 section 에 data-scene-id 와 함께 data-scene-composed 표식을 붙인다(LandingStory). 표식은 SCENES 와
+ * 같은 판정(resolveScenes)에서 나오고 서버가 문구를 넘겼는지(withComposedScene)와는 따로다. 그래서 page 가 문구를
+ * 거르지 않아도 구성 없는 장면에는 표식이 없고, 그 문구가 실리면 이 검사가 잡는다. 예전에는 SCENES 의 소스를
+ * 정규식으로 읽었는데, 정의 모양이 바뀌면 깨지고 어긋남을 잡는 시험이 빌드에서 돌지 않았다.
+ * 표식이 하나도 없으면(표식 이름을 바꿨거나 장면이 안 그려졌으면) 빈 목록이다. 모든 문구를 숨긴 것으로 보므로
+ * 검사가 가장 엄격해지는 쪽으로 실패한다. 첫 화면 파일이 없으면 check-draft-leak.mjs 가 멈춘다.
  *
  * 문구는 문자열 하나씩 찾는다(카드 제목, 본문, 기관, 설명 문단, 근거의 이름과 값). 12자 미만("270ms" 같은
  * 값)은 우연히 겹치기 쉬워 찾지 않는다. 첫 화면에 보이는 프로젝트의 scene 이나 발행된 문서에 이미 있는
@@ -19,38 +22,31 @@
  */
 import { MIN_PIECE, needleVariants } from './faq-leak.mjs'
 
-/** 장면 구성 목록(SCENES)이 있는 파일. 빌드 입력(src/) 아래라 배포 가드가 이미 덮는다 */
-export const SCENES_SOURCE = 'src/components/landing/scenes/index.ts'
+/** 장면 표식을 읽는 첫 화면 산출물 */
+export const LANDING_HTML = 'out/index.html'
 
 /**
- * SCENES 소스에서 구성이 있는 slug 를 뽑는다. `giftify,` 같은 줄임 표기와 `"some-slug": x,` 같은 키 표기만 읽는다.
- * 값은 식별자여야 한다(구성은 scenes/<slug>.tsx 에 두고 이름으로 건다). 객체 리터럴, 펼침, 계산된 키는 던진다.
- * 빈 목록은 허용한다. 모든 문구를 숨긴 것으로 보므로 검사가 가장 엄격해지는 쪽이다
- * @param {string} source scenes/index.ts 의 내용
+ * 첫 화면 HTML 에서 구성으로 그린 장면의 slug 를 뽑는다. 한 section 여는 태그 안에 data-scene-id 와
+ * data-scene-composed 가 함께 있어야 센다. 소스가 아니라 렌더 결과를 읽으므로 SCENES 의 정의 모양과 무관하다.
+ * 첫 화면의 글자(제목, 요약, 소개)는 React 가 이스케이프해 태그가 될 수 없고, 페이지 데이터(RSC payload)는
+ * 태그 모양이 아니라서 표식을 흉내 내지 못한다
+ * @param {string} html out/index.html 의 내용
  * @returns {string[]}
  */
-export function composedSceneSlugs(source) {
-  // 주석을 먼저 지운다. 주석 안의 중괄호에서 목록이 끊기면 조용히 키를 잃는다
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
-  const body = code.match(/export const SCENES\b[^=]*=\s*\{([^}]*)\}/)?.[1]
-  if (body === undefined) throw new Error(`[scene-leak] ${SCENES_SOURCE} 에서 SCENES 를 찾지 못했다`)
-  // 값에 객체 리터럴이 있으면 첫 } 에서 끊겨 안쪽 키를 slug 로 읽는다. 읽지 않고 던진다
-  if (body.includes('{')) throw new Error(`[scene-leak] ${SCENES_SOURCE} 의 SCENES 항목을 읽지 못했다: 값에 객체 리터럴이 있다`)
-  const entries = body
-    .split(',')
-    .map((e) => e.trim())
-    .filter(Boolean)
-  return entries.map((entry) => {
-    const key = entry.match(/^(?:([A-Za-z_$][\w$]*)|"([^"]+)"|'([^']+)')\s*(?::[\s\S]*)?$/)
-    if (!key) throw new Error(`[scene-leak] ${SCENES_SOURCE} 의 SCENES 항목을 읽지 못했다: ${entry}`)
-    return key[1] ?? key[2] ?? key[3]
-  })
+export function composedSlugsFromLanding(html) {
+  const slugs = []
+  for (const [tag] of html.matchAll(/<section\b[^>]*>/g)) {
+    if (!/\sdata-scene-composed(?=[\s=>/])/.test(tag)) continue
+    const id = tag.match(/\sdata-scene-id="([^"]*)"/)?.[1]
+    if (id) slugs.push(id)
+  }
+  return [...new Set(slugs)]
 }
 
 /**
  * 장면 문구가 숨겨진 프로젝트인지. draft 이거나 랜딩에서 뺐거나 장면 구성이 없는 것
  * @param {{slug: string, draft?: boolean, showOnLanding?: boolean}} project
- * @param {ReadonlySet<string>} composed 구성이 있는 slug(composedSceneSlugs)
+ * @param {ReadonlySet<string>} composed 구성이 있는 slug(composedSlugsFromLanding)
  */
 export const isHiddenScene = (project, composed) =>
   project.draft === true || project.showOnLanding === false || !composed.has(project.slug)
@@ -75,7 +71,7 @@ export function sceneStrings(scene) {
 /**
  * @param {Array<{slug: string, draft?: boolean, showOnLanding?: boolean, scene?: object}>} projects .velite/projects.json
  * @param {Array<{path: string, body: string}>} files 산출물의 텍스트 파일
- * @param {ReadonlySet<string>} composed 장면 구성이 있는 slug(composedSceneSlugs)
+ * @param {ReadonlySet<string>} composed 장면 구성이 있는 slug(composedSlugsFromLanding)
  * @param {string[]} [docTexts] 발행된 문서의 글자(publishedTexts)
  * @returns {string[]} 누출 설명
  */

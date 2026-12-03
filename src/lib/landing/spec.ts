@@ -118,18 +118,31 @@ export function composeScene(
  * 랜딩에 올릴 프로젝트와 장면 규격을 짝짓는다. 프로젝트의 순서를 그대로 지킨다. 구성이 없는
  * 프로젝트는 fallback 이 만든 기본 장면으로 나온다. 그래서 프로젝트 파일만 만들어도 랜딩에 나타나고,
  * 순서와 노출은 프로젝트 데이터(landingOrder, showOnLanding)만으로 정해진다. 장면 쪽은 모른다.
+ * composed 는 구성으로 그렸는지다. 화면은 이것을 장면의 data-scene-composed 표식으로 내보내고,
+ * scripts/scene-leak.mjs 가 out/index.html 에서 그 표식을 읽어 문구가 공개된 프로젝트를 안다(C9K-455).
  */
 export function resolveScenes<P extends { slug: string; title: string; summary: string; scene?: SceneCopy }>(
   projects: readonly P[],
   registry: SceneRegistry,
   fallback: (project: P) => SceneSpec,
-): Array<{ project: P; spec: SceneSpec }> {
+): Array<{ project: P; spec: SceneSpec; composed: boolean }> {
   return projects.map((project) => {
     // withComposedScene 과 같은 판정이다. 상속 속성(constructor 등)을 구성으로 보지 않는다
     const composition = Object.hasOwn(registry, project.slug) ? registry[project.slug] : undefined;
-    return { project, spec: composition ? composeScene(project, composition) : fallback(project) };
+    return composition
+      ? { project, spec: composeScene(project, composition), composed: true }
+      : { project, spec: fallback(project), composed: false };
   });
 }
+
+declare const sceneChecked: unique symbol;
+
+/**
+ * withComposedScene 을 거친 프로젝트(C9K-455). 타입에만 있는 표식이라 런타임 값과 페이지 데이터에는 없다.
+ * 첫 화면 장면(LandingStory)의 프로젝트 타입(StoryProject)이 이것을 요구하므로, 다른 페이지가 장면을
+ * 만들 때도 문구를 거르는 단계를 건너뛰면 타입 검사(next build)에서 막힌다.
+ */
+export type SceneChecked<P> = P & { readonly [sceneChecked]: true };
 
 /**
  * 장면 구성이 있는 프로젝트만 문구(scene)를 남긴다(C9K-447). 구성이 없는 프로젝트는 기본 장면으로 나와
@@ -140,9 +153,9 @@ export function resolveScenes<P extends { slug: string; title: string; summary: 
 export function withComposedScene<P extends { slug: string; scene?: SceneCopy }>(
   project: P,
   registry: SceneRegistry,
-): P {
-  if (Object.hasOwn(registry, project.slug)) return project;
+): SceneChecked<P> {
+  if (Object.hasOwn(registry, project.slug)) return project as SceneChecked<P>;
   const rest = { ...project };
   delete rest.scene;
-  return rest;
+  return rest as SceneChecked<P>;
 }
