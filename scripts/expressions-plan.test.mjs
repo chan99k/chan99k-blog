@@ -83,7 +83,19 @@ describe('planExpressions: 리뷰에서 나온 경우 (PR #23)', () => {
       new Set([evil, SID]),
     )
     expect(r.write).toEqual([])
-    expect(r.write.every((w) => !w.name.includes('/'))).toBe(true)
+    // 둘 다 건너뛴 이유가 남는다. 빈 배열에 대한 every 는 늘 참이라 그것으로는 아무것도 확인하지 못했다(C9K-439)
+    expect(r.skipped).toEqual([
+      { ref: null, reason: 'unreadable-set' },
+      { ref: null, reason: 'unreadable-candidate' },
+    ])
+    // 대조군: 같은 호출에 멀쩡한 후보가 있으면 그것만 파일이 되고, 이름은 디렉터리를 벗어나지 않는다
+    const mixed = planExpressions(
+      [set([candidate('c1', 'approved')], { sessionId: evil }), set([candidate('../x', 'approved'), candidate('c2', 'approved')])],
+      [],
+      new Set([evil, SID]),
+    )
+    expect(mixed.write.map((w) => w.name)).toEqual([fileNameOf(SID, 'c2')])
+    expect(mixed.write[0].name).toMatch(/^[0-9a-f-]+-c2\.md$/)
   })
 
   it('제어 문자가 든 문단은 옮기지 않는다', () => {
@@ -149,3 +161,4 @@ describe('KV 의 후보에서 CORPUS 업로드 목록까지 (끝났다는 기준
     expect(bodies).not.toContain('모델 초안')
   })
 })
+
