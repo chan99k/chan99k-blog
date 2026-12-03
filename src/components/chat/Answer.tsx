@@ -130,6 +130,8 @@ export default function Answer({ entry, messageKey }: { entry: FaqEntry; message
                 type="button"
                 className="chat-source-row"
                 aria-label={sourceLabel(source)}
+                // 제목이 말줄임으로 잘려도 시각 사용자가 호버로 전체를 볼 수 있게 한다(C9K-448)
+                title={sourceLabel(source)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget, e.detail === 0)}
               >
