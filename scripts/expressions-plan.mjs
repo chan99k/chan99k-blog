@@ -104,3 +104,34 @@ export function isLiveRecord(record, set) {
     record.deletedAt === null
   )
 }
+
+/**
+ * KV 키와 본문의 주인을 대조한다(C9K-439). 키는 `candidate:{keyId}:{sessionId}` 이고 본문에도 keyId 와 sessionId 가
+ * 있다. 워커의 승인 API 는 둘이 다르면 그 문서를 없는 것으로 본다(candidateSetBelongsTo,
+ * SSOT 는 workers/interview/src/domain/interview/Candidate.ts). 여기서도 같은 기준으로 뺀다. 어긋난 문서는
+ * 누군가 어댑터를 거치지 않고 값을 고친 것이고, 그 본문의 sessionId 로 파일 이름과 ref 를 만들면 다른 세션의
+ * 표현처럼 옮겨진다.
+ * JSON 이 아니거나 없는 값(null, undefined)은 대조하지 않고 null 로 넘긴다. 읽지 못한 문서로 세는 것은
+ * planExpressions 다. 모양이 틀린 객체(keyId 가 문자열이 아님 등)는 키와 같을 수 없어 어긋난 것으로 센다
+ *
+ * @param {Array<{key: string, value: unknown}>} entries
+ * @returns {{ sets: unknown[], mismatched: number }}
+ */
+export function setsMatchingKeys(entries) {
+  const sets = []
+  let mismatched = 0
+  for (const { key, value } of entries) {
+    if (typeof value !== 'object' || value === null) {
+      sets.push(null)
+      continue
+    }
+    const v = /** @type {Record<string, unknown>} */ (value)
+    if (typeof v.keyId === 'string' && typeof v.sessionId === 'string' && key === `candidate:${v.keyId}:${v.sessionId}`) {
+      sets.push(value)
+    } else {
+      mismatched += 1
+    }
+  }
+  return { sets, mismatched }
+}
+

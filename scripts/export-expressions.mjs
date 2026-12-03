@@ -18,7 +18,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isLiveRecord, planExpressions, refInFile } from './expressions-plan.mjs'
+import { isLiveRecord, planExpressions, refInFile, setsMatchingKeys } from './expressions-plan.mjs'
 
 const REPO_ROOT = join(import.meta.dirname, '..')
 const WORKER_DIR = join(REPO_ROOT, 'workers', 'interview')
@@ -71,7 +71,9 @@ function wrangler(args) {
 /** 값 하나를 읽어 JSON 으로 푼다. 없으면 undefined, JSON 이 아니면 null 이다 */
 function getJson(key) {
   const text = wrangler(['key', 'get', key, '--text'])
-  // wrangler 3 은 없는 키에 오류 대신 이 문구를 찍는다
+  // wrangler 3 은 없는 키에 오류 대신 이 문구를 찍고 종료 코드 0 으로 끝난다. 그래서 세션 기록이 없는 후보
+  // 하나 때문에 전체가 멈추지 않는다(3.114.17, --local --persist-to 로 확인. 2026-12-03). 운영 KV 에서의
+  // 종료 코드는 확인하지 않았다. 0 이 아니면 wrangler() 가 전체를 멈춘다(아무 파일도 쓰지 않는다)
   if (text.trim() === 'Value not found') return undefined
   try {
     return JSON.parse(text)
@@ -87,7 +89,8 @@ try {
   console.error('[expressions] 키 목록을 읽지 못했습니다(JSON 이 아닙니다). 아무 파일도 쓰지 않았습니다')
   process.exit(1)
 }
-const sets = keys.map((key) => getJson(key) ?? null)
+// 키와 본문의 주인이 다른 문서는 뺀다(워커의 승인 API 와 같은 기준)
+const { sets, mismatched } = setsMatchingKeys(keys.map((key) => ({ key, value: getJson(key) })))
 
 // 지운 세션의 후보를 옮기지 않으려고 세션 기록을 읽는다(워커의 승인 API 와 같은 기준)
 const liveSessionIds = new Set()
@@ -112,6 +115,7 @@ for (const file of write) {
   console.log(`${dryRun ? '[dry-run] ' : ''}wrote content/expressions/${file.name}`)
 }
 const counts = skipped.reduce((acc, s) => ({ ...acc, [s.reason]: (acc[s.reason] ?? 0) + 1 }), {})
+if (mismatched > 0) counts['key-mismatch'] = mismatched
 console.log(`[expressions] 후보 문서 ${keys.length}개, 새 파일 ${write.length}개, 건너뜀 ${JSON.stringify(counts)}`)
 if (write.length > 0 && !dryRun) {
   console.log('[expressions] 새 파일은 status: draft 입니다. 읽고 published 로 바꾼 뒤 커밋하고 npm run deploy 하세요')
