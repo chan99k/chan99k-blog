@@ -57,3 +57,14 @@ paths:
   FAQ 를 쓴 뒤 글을 고쳤다면 링크가 아직 같은 문단을 가리키는지 본다
 - **FAQ 파일명은 식별자다.** 바꾸면 방문자의 저장된 대화(sessionStorage)와 KV 키가 함께 끊긴다
 - 칩으로 내보내려면 `chip: true`. 출처가 아직 없는 질문(대처 방식 두 질문)은 `chip: false` 로 둔다
+
+## 승인된 표현 (`content/expressions/`)
+
+- 면접 답변에서 뽑은 후보 가운데 소유자가 승인 화면(`/interview/review`)에서 승인한 문단 하나에 파일 하나.
+  frontmatter 는 `ref`(`{세션 id}:{후보 id}`), `approvedAt`, `status`(기본 draft). 본문이 승인한 문단이다.
+  원래 답변과 질문은 파일에 넣지 않는다. 스키마는 `velite.config.ts` 가 SSOT
+- **파일은 `node scripts/export-expressions.mjs` 가 만든다(맥, 운영 KV 를 읽기만 한다).** 새 파일은 draft 다.
+  소유자가 읽고 `status: published` 로 바꿔 커밋하고 `npm run deploy` 해야 공개 자료가 된다. 철회는 draft 로 내린다
+- **파일명(`{세션 id}-{후보 id}.md`)과 `ref` 는 식별자다.** 스크립트가 이것으로 이미 옮긴 후보를 건너뛴다
+- AI 는 예시 표현을 넣지 않는다. 소유자가 한 말을 지어내는 것이 된다
+- draft 표현의 본문이 산출물에 실리면 `check-draft-leak.mjs` 가 빌드를 멈춘다(`scripts/expression-leak.mjs`)
