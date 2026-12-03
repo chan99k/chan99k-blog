@@ -363,7 +363,7 @@ describe("기록이 실패한 면접", () => {
 });
 
 describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
-  it("목록: 빠진 기록을 화면에는 싣지 않고 로그로 남긴다", async () => {
+  it("목록: 손상된 기록은 세션 id 만 unreadable 로 알리고, 내용은 싣지 않는다", async () => {
     const owner = "owner:history-skipped@example.com";
     await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
     const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
@@ -382,9 +382,28 @@ describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
     // SELF 는 다른 격리에서 돌아 console 을 엿볼 수 없다. 응답만 본다. 로그 줄 자체는
     // test/interfaces/record-log.test.ts 와 아래의 createApp 테스트가 본다
     const body = JSON.parse(raw) as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual(["sessions", "stats"]);
+    expect(Object.keys(body).sort()).toEqual(["sessions", "stats", "unreadable"]);
     expect(body.sessions).toEqual([]);
-    expect(raw).not.toContain(broken);
+    expect(body.unreadable).toEqual([broken]);
+    expect(raw).not.toContain(owner);
+    expect(raw).not.toContain("깨진 값");
+
+    // 화면은 그 id 로 지우기를 부른다. 깨진 기록 키까지 사라지고 목록에서도 빠진다
+    const del = await SELF.fetch(`${BASE}/history/${broken}`, { method: "DELETE", headers: { cookie: as } });
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ session: null });
+    expect(await env.DRILLS.get(`session:${owner}:${broken}`)).toBeNull();
+    const after = await SELF.fetch(`${BASE}/history`, { headers: { cookie: as } });
+    expect(((await after.json()) as { unreadable: string[] }).unreadable).toEqual([]);
+  });
+
+  it("목록: 세션 id 모양이 아닌 키는 unreadable 에 싣지 않는다(지우기가 받지 않는 값이다)", async () => {
+    const owner = "owner:history-badkey@example.com";
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
+    await env.DRILLS.put(`session:${owner}:<script>`, "null");
+    const res = await SELF.fetch(`${BASE}/history`, { headers: { cookie: as } });
+    expect(((await res.json()) as { unreadable: string[] }).unreadable).toEqual([]);
   });
 
   it("목록과 상세의 라우트가 로그 함수를 실제로 부른다", async () => {
@@ -439,5 +458,86 @@ describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
     expect(del.status).toBe(200);
     expect(await env.DRILLS.get(`transcript:${owner}:${partial}`)).toBeNull();
     expect(await env.DRILLS.get(`report:${owner}:${partial}`)).toBeNull();
+  });
+});
+
+describe("처리되지 않은 오류의 로그", () => {
+  it("오류의 종류와 경로의 모양만 남긴다. 문구에 든 키와 주소는 남지 않는다", async () => {
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          records: {
+            ...container.records,
+            listSummaries: async () => {
+              throw new Error(`KV LIST failed: 503 session:${ME}: ${ME.toUpperCase()}\n둘째 줄`);
+            },
+            findRecord: async () => {
+              throw new TypeError(`KV GET failed for session:${ME}:x`);
+            },
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const list = await app.request(`${BASE}/history`, { headers: { cookie } }, env);
+      expect(list.status).toBe(500);
+      expect(await list.json()).toEqual({ error: "INTERNAL_ERROR", message: "서버 내부 오류" });
+      const detail = await app.request(`${BASE}/history/${UNKNOWN_ID}`, { headers: { cookie } }, env);
+      expect(detail.status).toBe(500);
+
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual([
+        "[unhandled] kind=Error method=GET route=/api/admin/interview/history",
+        "[unhandled] kind=TypeError method=GET route=/api/admin/interview/history/:sessionId",
+      ]);
+      // 실제 세션 id 도 경로의 모양으로 바뀌어 남지 않는다
+      expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+      expect(lines.join("\n").toLowerCase()).not.toContain("history@example.com");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("손상된 기록의 지우기가 일부 실패할 때", () => {
+  it("500 과 함께 남은 구획을 로그에 남긴다. 주체와 내용은 싣지 않는다", async () => {
+    const owner = "owner:history-incomplete@example.com";
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
+    const broken = "44444444-4444-4444-8444-444444444444";
+    await env.DRILLS.put(`session:${owner}:${broken}`, "{깨진 값");
+    await env.DRILLS.put(`report:${owner}:${broken}`, "{}");
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          records: {
+            ...container.records,
+            removeReport: async () => {
+              throw new Error(`KV DELETE failed: report:${owner}:${broken}`);
+            },
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(`${BASE}/history/${broken}`, { method: "DELETE", headers: { cookie: as } }, env);
+      expect(res.status).toBe(500);
+      const body = (await res.json()) as { error: string; message: string };
+      expect(body.error).toBe("DELETE_INCOMPLETE");
+      expect(JSON.stringify(body)).not.toContain(owner);
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual([`[history] delete incomplete session=${broken} remaining=report,record`]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await env.DRILLS.get(`session:${owner}:${broken}`)).not.toBeNull();
   });
 });

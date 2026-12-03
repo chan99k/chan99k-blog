@@ -4,7 +4,10 @@ import { groupByDrillDay } from "../src/domain/drill/DrillDayRecord";
 import { newSession, withAssistantMessage, withUserMessage } from "../src/domain/interview/Session";
 import {
   belongsTo,
+  isIsoTime,
   isKnownRecord,
+  isKnownReport,
+  recordDamage,
   markDeleted,
   newestFirst,
   sessionRecordOf,
@@ -297,5 +300,68 @@ describe("groupByDrillDay", () => {
       modelVerdict: "insufficient",
       modelReason: "r",
     });
+  });
+});
+
+describe("isIsoTime", () => {
+  it("toISOString 꼴의 있는 시각은 받는다", () => {
+    expect(isIsoTime("2026-12-02T01:00:00.000Z")).toBe(true);
+    expect(isIsoTime("2028-02-29T23:59:59.999Z")).toBe(true);
+  });
+
+  it.each(["2026-02-31T00:00:00.000Z", "2026-02-29T00:00:00.000Z", "2026-04-31T00:00:00.000Z", "2026-12-02T24:00:00.000Z"])(
+    "꼴은 맞아도 달력에 없는 시각 %j 은 받지 않는다",
+    (value) => {
+      expect(isIsoTime(value)).toBe(false);
+    },
+  );
+});
+
+describe("isKnownReport", () => {
+  const stored = {
+    schemaVersion: 1,
+    sessionId: "s1",
+    date: "2026-12-02",
+    question: "질문",
+    summary: "a",
+    strengths: "b",
+    weaknesses: "c",
+    next: "d",
+  };
+
+  it("내보내는 필드를 모두 확인한다. sessionId 가 글자가 아니면 읽지 못한다", () => {
+    expect(isKnownReport(stored)).toBe(true);
+    const { sessionId: _drop, ...noId } = stored;
+    void _drop;
+    expect(isKnownReport(noId)).toBe(false);
+    expect(isKnownReport({ ...stored, sessionId: 7 })).toBe(false);
+  });
+});
+
+describe("recordDamage", () => {
+  it("읽을 줄 아는 기록은 손상이 아니다", () => {
+    expect(recordDamage(record())).toBe("none");
+  });
+
+  it.each([
+    ["null", null],
+    ["숫자", 42],
+    ["글자", "기록"],
+    ["불리언", true],
+    ["배열", [record()]],
+  ])("JSON 으로 풀리지만 객체가 아닌 값(%s)은 손상이다", (_case, value) => {
+    expect(recordDamage(value)).toBe("damaged");
+  });
+
+  it("읽을 줄 아는 판인데 모양이 틀린 객체는 손상이다", () => {
+    expect(recordDamage({ ...record(), turnCount: "3" })).toBe("damaged");
+    expect(recordDamage({ schemaVersion: 1 })).toBe("damaged");
+  });
+
+  it("판이 없거나 모르는 판인 객체는 손상으로 보지 않는다(새 코드가 쓴 기록일 수 있다)", () => {
+    expect(recordDamage({ ...record(), schemaVersion: 2 })).toBe("unknown-version");
+    const { schemaVersion: _v, ...noVersion } = record();
+    void _v;
+    expect(recordDamage(noVersion)).toBe("unknown-version");
   });
 });

@@ -20,6 +20,11 @@ export interface HistoryList {
   /** 목록의 question 은 100글자에서 잘려 있을 수 있다. 온전한 문장은 상세의 대화에 있다 */
   sessions: SessionSummary[];
   stats: HistoryStats;
+  /**
+   * 손상돼 목록에 못 넣은 기록의 세션 id. 화면이 "읽을 수 없는 기록 N건"과 지우기를 보여 준다.
+   * 예전 워커의 응답에는 없을 수 있다
+   */
+  unreadable?: string[];
 }
 
 export interface HistoryDetail {
@@ -56,14 +61,64 @@ export async function readHistory(sessionId: string): Promise<HistoryDetail> {
   return res.json();
 }
 
-/** 그 세션의 대화 원문과 종료 리포트를 지운다. 지운 뒤의 요약을 돌려준다 */
-export async function deleteHistory(sessionId: string): Promise<SessionSummary> {
+/**
+ * 그 세션의 대화 원문과 종료 리포트를 지운다. 지운 뒤의 요약을 돌려준다.
+ * 기록이 손상돼 있어 기록 키까지 통째로 치웠으면 요약이 없어 null 이다.
+ */
+export async function deleteHistory(sessionId: string): Promise<SessionSummary | null> {
   const res = await fetch(`${HISTORY_API}/${encodeURIComponent(sessionId)}`, {
     method: "DELETE",
     credentials: "include",
   });
   if (!res.ok) return throwFromResponse(res);
-  return ((await res.json()) as { session: SessionSummary }).session;
+  return ((await res.json()) as { session: SessionSummary | null }).session;
+}
+
+/**
+ * 목록의 읽을 수 없는 기록을 하나씩 지운다. 하나가 실패해도 나머지는 지운다.
+ * 실패한 id 와 마지막 실패를 돌려준다. 화면은 끝나면 목록을 다시 불러 남은 것을 보여 준다.
+ * 한꺼번에 보내지 않는 이유: 소유자 한 명의 손상된 기록은 몇 건뿐이고, 동시에 보내면 KV 의
+ * 같은 키 쓰기 한도에 걸릴 수 있다.
+ */
+export async function purgeUnreadable(ids: readonly string[]): Promise<{ failed: string[]; error: unknown }> {
+  const failed: string[] = [];
+  let error: unknown = null;
+  for (const id of ids) {
+    try {
+      await deleteHistory(id);
+    } catch (e) {
+      failed.push(id);
+      error = e;
+    }
+  }
+  return { failed, error };
+}
+
+export type DeleteOutcome =
+  | { ok: true; session: SessionSummary | null }
+  | { ok: false; error: unknown; detail: HistoryDetail };
+
+/**
+ * 상세 화면의 지우기. 실패하면 상세를 다시 불러 지금 남은 것을 돌려준다. 지우기는 원문,
+ * 리포트 순서로 지우다 중간에 실패할 수 있어서, 실패로 끝나도 원문은 이미 사라졌을 수 있다.
+ * 다시 부르기마저 실패하면 지금 내용을 모르는 것이니 원문과 리포트를 "불러오지 못함"으로
+ * 돌린다. 예전에 불러 둔 원문을 계속 보여 주면 지워진 글자가 남아 있는 것처럼 보인다.
+ */
+export async function deleteThenRefresh(sessionId: string, current: HistoryDetail): Promise<DeleteOutcome> {
+  try {
+    return { ok: true, session: await deleteHistory(sessionId) };
+  } catch (error) {
+    const detail = await readHistory(sessionId).catch(
+      (): HistoryDetail => ({
+        ...current,
+        messages: null,
+        report: null,
+        unreadable: [],
+        unavailable: ["transcript", "report"],
+      }),
+    );
+    return { ok: false, error, detail };
+  }
 }
 
 const TOPIC_LABELS: Record<Topic, string> = {

@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { AppError } from "../../errors";
 import type { Container } from "./container";
+import { logUnhandled } from "./error-log";
 import admin from "./routes/admin";
 import drill from "./routes/drill";
 import interview from "./routes/interview";
@@ -58,9 +59,11 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
       );
     }
     // 예상 밖 오류는 반드시 로그에 남긴다. 상태코드만 남기면 프로덕션에서 원인을
-    // 알 수 없다 — ADR-038에서 하루를 잃은 실패 모드가 정확히 이것이다.
+    // 알 수 없다(ADR-038 에서 하루를 잃은 실패 모드가 정확히 이것이다).
+    // 다만 오류를 통째로 찍지 않는다. KV 오류의 문구에 키가 들어 있으면 키의 주체
+    // (owner:{이메일})가 로그에 남는다. 종류와 라우트의 모양만 남긴다(error-log.ts).
     // 클라이언트 응답에는 싣지 않는다(리뷰어에게 내부 사정 노출 금지).
-    console.error("[unhandled]", err);
+    logUnhandled(err, { method: c.req.method, route: c.req.routePath });
     return c.json({ error: "INTERNAL_ERROR", message: "서버 내부 오류" }, 500);
   });
 

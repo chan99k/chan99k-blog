@@ -3,7 +3,7 @@
 import { useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
-import { deleteHistory, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
+import { deleteThenRefresh, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
 import { useLoad } from "./useLoad";
@@ -26,7 +26,16 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<{ message: string; login: boolean } | null>(null);
+  // 손상된 기록을 통째로 치웠다. 보여 줄 요약이 없다
+  const [gone, setGone] = useState(false);
 
+  if (gone) {
+    return (
+      <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+        읽을 수 없던 이 면접의 기록을 지웠습니다.
+      </p>
+    );
+  }
   if (state.phase !== "ready") return <LoadNotice state={state} loginHref={loginHref} />;
   const detail = state.data;
   const { session, messages, report } = detail;
@@ -38,9 +47,19 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
     setDeleting(true);
     setProblem(null);
     try {
-      const after = await deleteHistory(sessionId);
+      const outcome = await deleteThenRefresh(sessionId, detail);
+      if (!outcome.ok) {
+        // 실패해도 일부는 지워졌을 수 있다. 다시 불러온 상세로 바꿔 지금 남은 것을 보여 준다
+        setDetail(outcome.detail);
+        setProblem({ message: messageFor(outcome.error), login: needsOwnerLogin(outcome.error) });
+        return;
+      }
+      if (outcome.session === null) {
+        setGone(true);
+        return;
+      }
       const next: HistoryDetail = {
-        session: after,
+        session: outcome.session,
         messages: null,
         report: null,
         candidates: detail.candidates,
@@ -49,8 +68,6 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       };
       setDetail(next);
       setConfirming(false);
-    } catch (e) {
-      setProblem({ message: messageFor(e), login: needsOwnerLogin(e) });
     } finally {
       setDeleting(false);
     }

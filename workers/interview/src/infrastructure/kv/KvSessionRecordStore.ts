@@ -8,8 +8,8 @@ import {
   displayTopic,
   isCount,
   isIsoTime,
-  isKnownRecord,
   isReadableRecordVersion,
+  recordDamage,
   summarize,
   type SessionRecord,
   type SessionSummary,
@@ -54,6 +54,10 @@ export const reportKey = (of: ArchiveRef) => `report:${of.keyId}:${of.sessionId}
  * 예전 코드가 다시 쓰면 그 코드가 모르는 필드는 요약에서 빠진다. 그래서 요약에 선택 필드를
  * 더하는 코드는, 그 필드가 없는 요약을 못 쓰는 것으로 보고 본문을 읽어야 한다.
  * topic 은 저장된 값 그대로 넣는다(모르는 값도 문자열이면 받는다). 화면용으로 바꾸는 것은 읽을 때다.
+ * 다만 LIST_TOPIC_CHARS 글자를 넘으면 잘라 넣는다. 지금은 서버의 열거값만 쓰지만 길이 상한이
+ * 없어서, 긴 값이 오면 metadata 가 한도를 넘어 기록의 put 자체가 실패한다. 아는 주제는 모두
+ * 이보다 짧고, 잘린 값은 말줄임표가 붙어 어떤 아는 주제와도 같지 않으니 화면에서는 어차피
+ * "기타"다. 본문의 topic 은 자르지 않는다.
  *
  * 요약이 멀쩡하면 본문은 보지 않는다. 요약과 본문은 put 한 번으로 함께 쓰이므로 어긋나려면
  * 누군가 이 어댑터를 거치지 않고 값을 고쳐야 한다. 그런 기록은 목록에는 나오고 상세에서 걸린다.
@@ -61,6 +65,11 @@ export const reportKey = (of: ArchiveRef) => `report:${of.keyId}:${of.sessionId}
 export const LIST_META_VERSION = 1;
 const READABLE_META_VERSIONS: ReadonlySet<unknown> = new Set([LIST_META_VERSION]);
 export const LIST_QUESTION_CHARS = 100;
+/**
+ * 목록용 요약에 넣는 주제의 최대 글자 수. 6바이트로 이스케이프되는 글자여도 72바이트다.
+ * 아는 주제는 가장 긴 것이 7글자(unknown)다. 한도 계산은 위 주석과 테스트가 본다
+ */
+export const LIST_TOPIC_CHARS = 12;
 export const KV_METADATA_LIMIT_BYTES = 1024;
 /** 요약을 쓸 수 없어 기록을 읽어야 할 때 한 번에 내는 get 의 수 */
 export const FALLBACK_BATCH = 20;
@@ -72,11 +81,15 @@ export interface ListMeta extends Omit<SessionSummary, "sessionId" | "topic"> {
   topic: string;
 }
 
-/** 글자(코드 포인트) 단위로 자른다. 잘렸으면 끝에 말줄임표를 붙인다 */
-export function truncateQuestion(text: string): string {
+/** 글자(코드 포인트) 단위로 max 글자까지 자른다. 잘렸으면 끝에 말줄임표를 붙인다 */
+function truncateChars(text: string, max: number): string {
   const chars = [...text];
-  if (chars.length <= LIST_QUESTION_CHARS) return text;
-  return `${chars.slice(0, LIST_QUESTION_CHARS - 1).join("")}…`;
+  if (chars.length <= max) return text;
+  return `${chars.slice(0, max - 1).join("")}…`;
+}
+
+export function truncateQuestion(text: string): string {
+  return truncateChars(text, LIST_QUESTION_CHARS);
 }
 
 export function listMetaOf(record: SessionRecord): ListMeta {
@@ -86,7 +99,7 @@ export function listMetaOf(record: SessionRecord): ListMeta {
     v: LIST_META_VERSION,
     rv: record.schemaVersion,
     ...summary,
-    topic: record.topic,
+    topic: truncateChars(record.topic, LIST_TOPIC_CHARS),
     question: summary.question === null ? null : truncateQuestion(summary.question),
   };
 }
@@ -169,25 +182,23 @@ export type RecordReading =
 
 /**
  * metadata 를 쓸 수 없는 키의 목록 한 줄을 기록 본문에서 만든다. 질문은 metadata 와 같은
- * 길이로 자른다. 읽을 줄 모르는 판이면 version, 그 밖에 모양이 틀리거나 본문의 주인이 자리와
- * 다르면 unreadable 로 뺀다.
+ * 길이로 자른다. 판이 없거나 모르는 판이면 version, 손상됐으면 unreadable, 멀쩡한데 본문의
+ * 주인이 자리와 다르면 foreign 으로 뺀다. 가름은 지우기와 같은 함수(recordDamage)로 한다.
+ * 화면은 unreadable 만 치울 대상으로 보여 주므로, 둘이 어긋나면 눌러도 지워지지 않는다.
  */
 export function readRecordForList(
   value: unknown,
   who: { keyId: string; sessionId: string },
 ): RecordReading {
-  if (!isKnownRecord(value)) {
-    const version =
-      typeof value === "object" && value !== null
-        ? (value as Record<string, unknown>).schemaVersion
-        : undefined;
-    const future = version !== undefined && !isReadableRecordVersion(version);
-    return { kind: "skipped", reason: future ? "version" : "unreadable" };
+  const damage = recordDamage(value);
+  if (damage === "damaged") return { kind: "skipped", reason: "unreadable" };
+  if (damage === "unknown-version") return { kind: "skipped", reason: "version" };
+  // recordDamage 가 none 이면 isKnownRecord 를 통과한 값이다
+  const known = value as SessionRecord;
+  if (known.keyId !== who.keyId || known.sessionId !== who.sessionId) {
+    return { kind: "skipped", reason: "foreign" };
   }
-  if (value.keyId !== who.keyId || value.sessionId !== who.sessionId) {
-    return { kind: "skipped", reason: "unreadable" };
-  }
-  const summary = summarize(value);
+  const summary = summarize(known);
   return {
     kind: "summary",
     summary: {
@@ -221,6 +232,7 @@ export function kvSessionRecordStore(kv: KVNamespace): SessionRecordStore {
     // 글자로 받아 직접 푼다(storedFromText). kv.get 이 던지면 저장소의 실패다
     findRecord: async (keyId, sessionId) =>
       storedFromText(await kv.get(recordKey(keyId, sessionId), "text")),
+    removeRecord: (keyId, sessionId) => kv.delete(recordKey(keyId, sessionId)),
     saveRecord: async (record) => {
       await kv.put(recordKey(record.keyId, record.sessionId), JSON.stringify(record), {
         metadata: listMetaOf(record),

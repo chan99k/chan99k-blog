@@ -11,6 +11,12 @@ export interface ListHistoryResult {
    * 목록과 통계의 건수가 줄어든 이유를 볼 방법이 없다
    */
   skipped: SkippedRecord[];
+  /**
+   * 손상돼 목록에서 빠진 기록의 세션 id. 화면이 "읽을 수 없는 기록 N건"과 지우기를 보여 주는
+   * 데 쓴다. 지우기가 치울 수 있는 것(skipped 의 unreadable)만 든다. 모르는 판, 주인이 다른
+   * 기록, 읽다가 실패한 기록은 넣지 않는다. 눌러도 지워지지 않거나, 일시적인 실패라서다
+   */
+  unreadable: string[];
 }
 
 /**
@@ -26,5 +32,6 @@ export async function listHistory(
     sessions: newestFirst(summaries),
     stats: historyStats(summaries, input.now),
     skipped,
+    unreadable: skipped.filter((s) => s.reason === "unreadable").map((s) => s.sessionId),
   };
 }

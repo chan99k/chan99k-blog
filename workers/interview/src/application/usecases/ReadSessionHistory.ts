@@ -4,6 +4,7 @@ import {
   isKnownRecord,
   isKnownReport,
   isKnownTranscript,
+  recordDamage,
   summarize,
   type SessionSummary,
   type StoredReport,
@@ -47,7 +48,11 @@ export async function readSessionHistory(
   input: { keyId: string; sessionId: string },
 ): Promise<ReadSessionHistoryResult> {
   const found = await deps.records.findRecord(input.keyId, input.sessionId);
-  if (found.kind === "corrupt") throw new CorruptRecordError("record");
+  // 손상된 기록(JSON 이 아니거나, 객체가 아니거나, 아는 판인데 모양이 틀리다)은 없는 것으로
+  // 숨기지 않는다. 지우기가 같은 기준(recordDamage)으로 치운다
+  if (found.kind === "corrupt" || (found.kind === "value" && recordDamage(found.value) === "damaged")) {
+    throw new CorruptRecordError("record");
+  }
   const record = found.kind === "value" ? found.value : null;
   // 읽을 줄 모르는 판의 기록, 그리고 본문이 요청과 다른 주체나 세션의 것인 기록은 없는
   // 것으로 본다. 기준은 저장소가 돌려준 본문이 아니라 요청(인증된 주체)이다
@@ -64,7 +69,7 @@ export async function readSessionHistory(
     const stored = await deps.records.readTranscript(of).catch(() => null);
     if (stored === null) unavailable.push("transcript");
     // 기록은 있다고 하는데 값이 없는 경우(missing)도 손상이다
-    else if (stored.kind === "value" && isKnownTranscript(stored.value)) messages = stored.value.messages;
+    else if (stored.kind === "value" && isKnownTranscript(stored.value)) messages = messagesOf(stored.value.messages);
     else unreadable.push("transcript");
   }
 
@@ -77,6 +82,11 @@ export async function readSessionHistory(
   }
 
   return { session: summarize(record), messages, report, candidates: [], unreadable, unavailable };
+}
+
+/** 아는 필드(role, content)만 골라 내보낸다. 리포트와 같은 이유다 */
+function messagesOf(stored: readonly Message[]): Message[] {
+  return stored.map((message) => ({ role: message.role, content: message.content }));
 }
 
 /** 아는 필드만 골라 내보낸다. 저장된 값에 더 있는 필드를 화면으로 흘리지 않는다 */

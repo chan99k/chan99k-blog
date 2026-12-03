@@ -55,11 +55,16 @@ export function isReadableRecordVersion(version: unknown): boolean {
  * `Date.prototype.toISOString()` 이 내는 꼴(UTC, 밀리초, Z)인가. 예: 2026-12-02T01:00:00.000Z
  * 꼴을 하나로 못 박는 이유: 목록의 정렬(newestFirst)이 시각을 문자열로 비교한다. 그 비교는
  * 모든 값이 같은 꼴일 때만 시간 순서와 같다. "+09:00" 이나 날짜만 있는 값이 섞이면 틀린다.
+ *
+ * 꼴만 보면 2026-02-31 처럼 달력에 없는 날짜가 지나간다. Date 는 그런 값을 다음 달로 넘겨
+ * 받아 주므로, 파싱한 값을 toISOString 으로 되돌려 원문과 같은지 본다.
  */
 const ISO_UTC_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export function isIsoTime(value: unknown): value is string {
-  return typeof value === "string" && ISO_UTC_MS.test(value) && !Number.isNaN(Date.parse(value));
+  if (typeof value !== "string" || !ISO_UTC_MS.test(value)) return false;
+  const at = new Date(value);
+  return !Number.isNaN(at.getTime()) && at.toISOString() === value;
 }
 
 /** 0 이상의 유한한 정수인가. NaN 과 Infinity 는 JSON 을 거치면 null 이 되지만 여기서도 거른다 */
@@ -135,6 +140,24 @@ export function isKnownRecord(value: unknown): value is SessionRecord {
 }
 
 /**
+ * 저장소에서 꺼낸 기록 자리의 값이 어떤 상태인가.
+ * - none: 읽을 줄 아는 기록이다
+ * - damaged: 손상됐다. 객체가 아니거나(null, 숫자, 배열 등), 읽을 줄 아는 판인데 모양이 틀리다.
+ *   다시 읽어도 같으니 치우는 쪽으로 간다
+ * - unknown-version: 판이 없거나 모르는 판인 객체다. 이 코드보다 새 코드가 쓴 기록일 수 있어
+ *   손상으로 보지 않는다. 무엇이 딸려 있는지 모르는 채로 지우지 않는다
+ *
+ * JSON 이 아닌 값은 여기까지 오지 않는다. 포트의 Stored 가 corrupt 로 가른다.
+ */
+export type RecordDamage = "none" | "damaged" | "unknown-version";
+
+export function recordDamage(value: unknown): RecordDamage {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return "damaged";
+  if (isKnownRecord(value)) return "none";
+  return isReadableRecordVersion((value as Record<string, unknown>).schemaVersion) ? "damaged" : "unknown-version";
+}
+
+/**
  * 대화 원문. 화면에 보였던 글자 그대로다(종료 리포트 꼬리는 이미 떼어져 있다).
  * sessionId 는 자리(키)와 겹치는 사본이다. 기준은 자리이고 이 값으로 무엇을 찾지 않는다.
  */
@@ -188,6 +211,7 @@ export function isKnownReport(value: unknown): value is StoredReport {
   const v = value as Record<string, unknown>;
   return (
     READABLE_ARCHIVE_VERSIONS.has(v.schemaVersion) &&
+    typeof v.sessionId === "string" &&
     typeof v.date === "string" &&
     typeof v.question === "string" &&
     typeof v.summary === "string" &&

@@ -267,7 +267,7 @@ describe.each<[string, (tag: string) => Harness]>([
     expect(summaries.map((s) => s.sessionId)).toEqual(["ok"]);
     expect([...skipped].sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
       { sessionId: "broken", reason: "unreadable" },
-      { sessionId: "foreign", reason: "unreadable" },
+      { sessionId: "foreign", reason: "foreign" },
       { sessionId: "future", reason: "version" },
       { sessionId: "rv", reason: "version" },
       { sessionId: "shape", reason: "unreadable" },
@@ -342,6 +342,35 @@ describe.each<[string, (tag: string) => Harness]>([
     expect((await store.readReport(s2)).kind).toBe("value");
     expect((await store.readReport(theirs)).kind).toBe("value");
   });
+
+  it("기록 키를 지운다. 이미 없어도 조용히 성공하고 남의 기록과 다른 세션은 그대로다", async () => {
+    const { store, me, other, putRaw } = make(tag("remove-record"));
+    await putRaw(`session:${me}:s1`, "{깨진 값");
+    await store.saveRecord(record(me, "s2"));
+    await store.saveRecord(record(other, "s1"));
+    await store.removeRecord(me, "s1");
+    await store.removeRecord(me, "s1");
+    expect(await store.findRecord(me, "s1")).toEqual({ kind: "missing" });
+    expect((await store.findRecord(me, "s2")).kind).toBe("value");
+    expect((await store.findRecord(other, "s1")).kind).toBe("value");
+    expect((await store.listSummaries(me)).summaries.map((x) => x.sessionId)).toEqual(["s2"]);
+  });
+
+  it.each([
+    ["null", "null"],
+    ["숫자", "42"],
+    ["배열", "[]"],
+  ])("요약이 없고 객체가 아닌 값(%s)인 기록은 unreadable 로 빠진다", async (_case, raw) => {
+    const { store, me, putRaw } = make(tag(`nonobject-${_case}`));
+    await putRaw(`session:${me}:s1`, raw);
+    expect((await store.listSummaries(me)).skipped).toEqual([{ sessionId: "s1", reason: "unreadable" }]);
+  });
+
+  it("본문의 주인이 자리와 다른 기록은 foreign 으로 빠진다(지우기로 치울 대상이 아니다)", async () => {
+    const { store, me, other, putRaw } = make(tag("foreign"));
+    await putRaw(`session:${me}:s1`, JSON.stringify(record(other, "s1")));
+    expect((await store.listSummaries(me)).skipped).toEqual([{ sessionId: "s1", reason: "foreign" }]);
+  });
 });
 
 describe("목록용 요약(metadata)", () => {
@@ -368,6 +397,34 @@ describe("목록용 요약(metadata)", () => {
     await store.saveRecord(record(me, "s1", { question: "\u0001".repeat(5000), questionId: "q".repeat(120) }));
     const { keys } = await env.DRILLS.list({ prefix: `session:${me}:` });
     expect(readMeta(keys[0].metadata, "s1").kind).toBe("summary");
+  });
+
+  it("주제가 아무리 길어도 KV metadata 한도 안이다", () => {
+    const worst = record("owner:x", crypto.randomUUID(), {
+      questionId: "q".repeat(120),
+      turnCount: Number.MAX_SAFE_INTEGER,
+      deletedAt: "2026-12-03T00:00:00.000Z",
+    });
+    for (const fill of ["\u0001", "😀", "한", "a"]) {
+      const meta = listMetaOf({ ...worst, question: fill.repeat(5000), topic: fill.repeat(5000) });
+      expect(bytes(meta), JSON.stringify(fill)).toBeLessThanOrEqual(KV_METADATA_LIMIT_BYTES);
+    }
+  });
+
+  it("긴 주제의 기록도 KV 가 받아 주고, 목록에서는 기타이며 본문에는 온전히 남는다", async () => {
+    const me = "owner:meta-long-topic";
+    const store = kvSessionRecordStore(env.DRILLS);
+    const topic = "주".repeat(2000);
+    await store.saveRecord(record(me, "s1", { topic }));
+    const { summaries } = await store.listSummaries(me);
+    expect(summaries).toEqual([expect.objectContaining({ sessionId: "s1", topic: "unknown" })]);
+    expect(await store.findRecord(me, "s1")).toMatchObject({ kind: "value", value: { topic } });
+  });
+
+  it("아는 주제는 목록용 요약에서 자르지 않는다", () => {
+    for (const topic of ["spring", "kotlin", "java", "infra", "design", "unknown"]) {
+      expect(listMetaOf(record("owner:x", "s1", { topic })).topic).toBe(topic);
+    }
   });
 
   it("요약에는 주체의 주소가 없고 본문의 판이 들어 있다", () => {
