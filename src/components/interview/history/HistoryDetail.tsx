@@ -7,6 +7,7 @@ import { deleteHistory, readHistory, seoulDay, topicLabel, type HistoryDetail } 
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
 import { useLoad } from "./useLoad";
+import { reloadAfterFailedDelete } from "@/lib/historyApi";
 
 const LABEL = { fontFamily: "var(--font-label)" } as const;
 const BODY = { fontFamily: "var(--font-body)", wordBreak: "keep-all", overflowWrap: "anywhere" } as const;
@@ -51,6 +52,9 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       setConfirming(false);
     } catch (e) {
       setProblem({ message: messageFor(e), login: needsOwnerLogin(e) });
+      // 일부는 이미 지워졌을 수 있다. 다시 읽어 저장소에 남은 모습으로 바꾼다
+      const fresh = await reloadAfterFailedDelete(sessionId);
+      if (fresh) setDetail(fresh);
     } finally {
       setDeleting(false);
     }

@@ -66,6 +66,15 @@ export async function deleteHistory(sessionId: string): Promise<SessionSummary> 
   return ((await res.json()) as { session: SessionSummary }).session;
 }
 
+/**
+ * 지우기가 실패한 뒤 상세를 다시 읽는다. 지우기는 원문, 리포트 순서로 지우다 중간에 실패할 수 있어
+ * 화면에 있던 원문이 이미 사라졌을 수 있다. 다시 읽은 모습으로 바꿔야 없는 원문을 보여 주지 않는다.
+ * 다시 읽기도 실패하면 null 이다. 그때 화면은 있던 것을 그대로 두고 실패 안내만 한다
+ */
+export async function reloadAfterFailedDelete(sessionId: string): Promise<HistoryDetail | null> {
+  return readHistory(sessionId).catch(() => null);
+}
+
 const TOPIC_LABELS: Record<Topic, string> = {
   spring: "Spring",
   kotlin: "Kotlin",

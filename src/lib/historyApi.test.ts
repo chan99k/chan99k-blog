@@ -5,6 +5,7 @@ import {
   listHistory,
   listDrillDays,
   readHistory,
+  reloadAfterFailedDelete,
   seoulDay,
   topicLabel,
 } from "./historyApi";
@@ -55,6 +56,26 @@ describe("historyApi", () => {
       method: "DELETE",
       credentials: "include",
     });
+  });
+
+  it("지우기가 실패한 뒤 상세를 다시 읽어 저장소에 남은 모습을 돌려준다", async () => {
+    // 원문은 지워졌고 리포트를 지우다 실패한 경우. 화면이 지워진 원문을 계속 보여 주면 안 된다
+    const fresh = {
+      session: { sessionId: ID, deletedAt: null, hasTranscript: true, hasReport: true },
+      messages: null,
+      report: { summary: "총평" },
+      candidates: [],
+      unreadable: ["transcript"],
+      unavailable: [],
+    };
+    const fetch = mockFetch(json(200, fresh));
+    expect(await reloadAfterFailedDelete(ID)).toEqual(fresh);
+    expect(fetch).toHaveBeenCalledWith(`/api/admin/interview/history/${ID}`, { credentials: "include" });
+  });
+
+  it("다시 읽기도 실패하면 null 이고 던지지 않는다", async () => {
+    mockFetch(json(500, { error: "INTERNAL_ERROR" }));
+    expect(await reloadAfterFailedDelete(ID)).toBeNull();
   });
 
   it("세션 id 는 경로에 넣기 전에 인코딩한다", async () => {
