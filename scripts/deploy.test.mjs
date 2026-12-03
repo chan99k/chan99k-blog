@@ -12,11 +12,17 @@ const FILE_EXT = '(?:mjs|cjs|js|mts|ts|tsx)'
 // 추적이 여기서도 출발해야 이 파일들이 import 하는 파일을 놓치지 않는다.
 const CONFIG_ENTRY_FILES = ['velite.config.ts', 'next.config.ts', 'postcss.config.mjs', 'mdx-components.tsx']
 
+// `npm run X` 호출. npm 과 run 사이, run 과 X 사이의 플래그(`-s`, `--silent`, `--silent=true`)를 건너뛴다.
+// 값을 따로 받는 플래그(`-w foo`, `--prefix x`)는 해석하지 않는다: 잘못 읽으면 visitScript 의 strict 검사가 잡는다.
+const FLAGS = String.raw`(?:\s+-{1,2}[\w-]+(?:=\S+)?)*`
+const NPM_RUN = new RegExp(String.raw`npm${FLAGS}\s+run(?:-script)?${FLAGS}\s+([\w:.][\w:.-]*)`, 'g')
+
 /**
  * 진입 스크립트(build, deploy, deploy:check)가 실행하는 모든 파일을 따라간 집합.
  * - npm 라이프사이클 훅: 따라가는 모든 스크립트의 pre/post 짝(prebuild, postbuild, postdeploy ...)
  * - `npm run X` 간접 호출
  * - `npm run --silent X`, `npm run -s X` 처럼 플래그가 붙은 호출
+ * - 디렉터리 import(`./x` -> `./x/index.ts`)
  * - 설정 파일(CONFIG_ENTRY_FILES)이 import 하는 파일: velite, next, postcss 가 명령에 안 적힌 채 읽는다
  * - 명령에 적힌 스크립트 파일(.mjs/.js/.ts 등)과, 그 파일의 상대 경로 import:
  *   `from '...'`, 부수효과 `import '...'`, 동적 `import('...')`, `require('...')`, 큰따옴표 포함
@@ -26,13 +32,18 @@ const CONFIG_ENTRY_FILES = ['velite.config.ts', 'next.config.ts', 'postcss.confi
 export function traceBuildFiles(pkg, read, exists) {
   const files = new Set()
   const scripts = new Set()
-  const visitScript = (name) => {
+  // strict: 명령에서 정규식으로 뽑은 이름이면, pkg.scripts 에 없을 때 조용히 넘기지 않고 실패시킨다.
+  // `-w foo gen` 처럼 값을 받는 플래그를 정규식이 잘못 읽으면 추적이 끊기는데, 이를 시끄럽게 드러낸다.
+  const visitScript = (name, strict = false) => {
+    if (strict && pkg.scripts?.[name] === undefined) {
+      throw new Error(`npm run 대상 '${name}' 이 package.json scripts 에 없다: 정규식이 명령을 잘못 읽었을 수 있다`)
+    }
     if (scripts.has(name) || pkg.scripts?.[name] === undefined) return
     scripts.add(name)
     const cmd = pkg.scripts[name]
     visitScript(`pre${name}`)
     visitScript(`post${name}`)
-    for (const m of cmd.matchAll(/npm\s+run(?:-script)?(?:\s+-{1,2}[\w-]+)*\s+([\w:.-]+)/g)) visitScript(m[1])
+    for (const m of cmd.matchAll(NPM_RUN)) visitScript(m[1], true)
     for (const m of cmd.matchAll(/npm\s+(test|start)\b/g)) visitScript(m[1])
     for (const m of cmd.matchAll(new RegExp(`(?:^|[\\s"'=])((?:\\./)?[\\w./-]+\\.${FILE_EXT})(?=$|[\\s"'])`, 'g'))) {
       const f = m[1].replace(/^\.\//, '')
@@ -45,7 +56,8 @@ export function traceBuildFiles(pkg, read, exists) {
     const src = read(file)
     for (const m of src.matchAll(/(?:from|import|require)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
       const base = normalize(join(dirname(file), m[1]))
-      const hit = ['', '.mjs', '.js', '.ts', '.tsx', '.mts'].map((e) => base + e).find(exists)
+      const exts = ['.mjs', '.js', '.ts', '.tsx', '.mts']
+      const hit = [base, ...exts.map((e) => base + e), ...exts.map((e) => `${base}/index${e}`)].find(exists)
       if (hit) visitFile(hit)
     }
   }
@@ -157,6 +169,8 @@ describe('scripts/ 의 빌드 경로 스크립트', () => {
     expect(reached).toContain('scripts/check-draft-leak.mjs')
     expect(reached).toContain('scripts/route-leak.mjs')
     expect(reached).toContain('scripts/deploy.mjs')
+    // 설정 파일 이름이 바뀌면(next.config.mjs 등) 조용히 추적 밖이 되므로 출발점이 실제로 닿는지 못 박는다
+    for (const f of CONFIG_ENTRY_FILES) expect(reached, `${f} 가 추적에 안 잡힌다. 이름이 바뀌었나?`).toContain(f)
     for (const file of reached) {
       expect(findDirtyPaths(` M ${file}\n`), `${file} 이 BUILD_INPUT_PREFIXES 에 없다`).toHaveLength(1)
     }
@@ -230,6 +244,23 @@ describe('traceBuildFiles: 누락 방지 추적의 범위', () => {
     expect(trace({ build: 'npm run --silent gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
     expect(trace({ build: 'npm run -s gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
     expect(trace({ build: 'npm run --silent --if-present gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
+  })
+
+  it('=값 플래그와 npm 앞의 플래그도 따라간다', () => {
+    const files = { 'scripts/gen.mjs': '' }
+    expect(trace({ build: 'npm run --silent=true gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
+    expect(trace({ build: 'npm -s run gen', gen: 'node scripts/gen.mjs' }, files)).toEqual(['scripts/gen.mjs'])
+  })
+
+  it('npm run 대상이 scripts 에 없으면 조용히 넘기지 않고 실패한다 (값을 받는 플래그 오독)', () => {
+    const scripts = { build: 'npm run -w foo gen', gen: 'node scripts/gen.mjs' }
+    expect(() => trace(scripts, { 'scripts/gen.mjs': '' })).toThrow(/foo/)
+    expect(() => trace({ build: 'npm run --workspace foo gen' }, {})).toThrow(/foo/)
+  })
+
+  it('디렉터리 import 는 index 파일을 따라간다', () => {
+    const files = { 'mdx-components.tsx': "import { C } from './src/components/mdx'", 'src/components/mdx/index.ts': '' }
+    expect(trace({ build: 'next build' }, files)).toEqual(['mdx-components.tsx', 'src/components/mdx/index.ts'])
   })
 
   it('설정 파일이 import 하는 파일을 따라간다', () => {
