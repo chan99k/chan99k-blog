@@ -54,6 +54,10 @@ export const reportKey = (of: ArchiveRef) => `report:${of.keyId}:${of.sessionId}
  * 예전 코드가 다시 쓰면 그 코드가 모르는 필드는 요약에서 빠진다. 그래서 요약에 선택 필드를
  * 더하는 코드는, 그 필드가 없는 요약을 못 쓰는 것으로 보고 본문을 읽어야 한다.
  * topic 은 저장된 값 그대로 넣는다(모르는 값도 문자열이면 받는다). 화면용으로 바꾸는 것은 읽을 때다.
+ * 다만 LIST_TOPIC_CHARS 글자를 넘으면 자른다. 지금은 서버의 열거값만 쓰지만 문자열에 상한이 없어,
+ * 긴 값이 들어오면 metadata 가 한도를 넘어 기록 저장 자체가 실패한다. 자른 값은 어떤 열거값과도
+ * 같지 않아(열거값은 모두 이보다 짧다) 목록에서 기타로 보인다. 기록 본문의 주제는 자르지 않는다.
+ * 10글자면 이스케이프되는 글자로 채워도 60바이트이고, 질문과 합쳐 최악에도 한도 안이다.
  *
  * 요약이 멀쩡하면 본문은 보지 않는다. 요약과 본문은 put 한 번으로 함께 쓰이므로 어긋나려면
  * 누군가 이 어댑터를 거치지 않고 값을 고쳐야 한다. 그런 기록은 목록에는 나오고 상세에서 걸린다.
@@ -61,6 +65,7 @@ export const reportKey = (of: ArchiveRef) => `report:${of.keyId}:${of.sessionId}
 export const LIST_META_VERSION = 1;
 const READABLE_META_VERSIONS: ReadonlySet<unknown> = new Set([LIST_META_VERSION]);
 export const LIST_QUESTION_CHARS = 100;
+export const LIST_TOPIC_CHARS = 10;
 export const KV_METADATA_LIMIT_BYTES = 1024;
 /** 요약을 쓸 수 없어 기록을 읽어야 할 때 한 번에 내는 get 의 수 */
 export const FALLBACK_BATCH = 20;
@@ -79,6 +84,12 @@ export function truncateQuestion(text: string): string {
   return `${chars.slice(0, LIST_QUESTION_CHARS - 1).join("")}…`;
 }
 
+/** 주제를 글자(코드 포인트) 단위로 자른다. 말줄임표를 붙이지 않는다. 어차피 기타로 읽힌다 */
+export function truncateTopic(topic: string): string {
+  const chars = [...topic];
+  return chars.length <= LIST_TOPIC_CHARS ? topic : chars.slice(0, LIST_TOPIC_CHARS).join("");
+}
+
 export function listMetaOf(record: SessionRecord): ListMeta {
   const { sessionId: _sessionId, ...summary } = summarize(record);
   void _sessionId;
@@ -86,7 +97,7 @@ export function listMetaOf(record: SessionRecord): ListMeta {
     v: LIST_META_VERSION,
     rv: record.schemaVersion,
     ...summary,
-    topic: record.topic,
+    topic: truncateTopic(record.topic),
     question: summary.question === null ? null : truncateQuestion(summary.question),
   };
 }

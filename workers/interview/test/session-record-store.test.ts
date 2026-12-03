@@ -9,6 +9,7 @@ import {
   FALLBACK_BATCH,
   KV_METADATA_LIMIT_BYTES,
   LIST_QUESTION_CHARS,
+  LIST_TOPIC_CHARS,
   kvSessionRecordStore,
   listMetaOf,
   readMeta,
@@ -357,7 +358,7 @@ describe("목록용 요약(metadata)", () => {
       deletedAt: "2026-12-03T00:00:00.000Z",
     });
     for (const fill of ["\u0001", "😀", "한", '"', "\\"]) {
-      const meta = listMetaOf({ ...worst, question: fill.repeat(5000) });
+      const meta = listMetaOf({ ...worst, question: fill.repeat(5000), topic: fill.repeat(5000) });
       expect(bytes(meta), JSON.stringify(fill)).toBeLessThanOrEqual(KV_METADATA_LIMIT_BYTES);
     }
   });
@@ -368,6 +369,26 @@ describe("목록용 요약(metadata)", () => {
     await store.saveRecord(record(me, "s1", { question: "\u0001".repeat(5000), questionId: "q".repeat(120) }));
     const { keys } = await env.DRILLS.list({ prefix: `session:${me}:` });
     expect(readMeta(keys[0].metadata, "s1").kind).toBe("summary");
+  });
+
+  it("주제가 아무리 길어도 KV 가 받아 주고, 목록에는 기타로 나오며 기록에는 온전히 남는다", async () => {
+    const me = "owner:meta-long-topic";
+    const store = kvSessionRecordStore(env.DRILLS);
+    const topic = "\u0001".repeat(5000);
+    await store.saveRecord(record(me, "s1", { topic }));
+    const { keys } = await env.DRILLS.list({ prefix: `session:${me}:` });
+    const reading = readMeta(keys[0].metadata, "s1");
+    expect(reading.kind === "summary" && reading.summary.topic).toBe("unknown");
+    const found = await store.findRecord(me, "s1");
+    expect(found.kind === "value" && (found.value as SessionRecord).topic).toBe(topic);
+  });
+
+  it("지금의 주제 값은 요약에서 잘리지 않는다", () => {
+    for (const topic of ["spring", "kotlin", "java", "infra", "design", "unknown"]) {
+      expect(listMetaOf(record("owner:x", "s1", { topic })).topic).toBe(topic);
+      // 자른 값(LIST_TOPIC_CHARS 글자)이 열거값과 같아지지 않으려면 열거값이 그보다 짧아야 한다
+      expect([...topic].length).toBeLessThan(LIST_TOPIC_CHARS);
+    }
   });
 
   it("요약에는 주체의 주소가 없고 본문의 판이 들어 있다", () => {
