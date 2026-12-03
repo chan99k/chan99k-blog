@@ -52,7 +52,7 @@ describe("historyApi", () => {
   it("지우기는 같은 경로에 DELETE 를 보내고 지운 뒤의 요약을 돌려준다", async () => {
     const fetch = mockFetch(json(200, { session: { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" } }));
     const session = await deleteHistory(ID);
-    expect(session.deletedAt).toBe("2026-12-03T00:00:00.000Z");
+    expect(session?.deletedAt).toBe("2026-12-03T00:00:00.000Z");
     expect(fetch).toHaveBeenCalledWith(`/api/admin/interview/history/${ID}`, {
       method: "DELETE",
       credentials: "include",

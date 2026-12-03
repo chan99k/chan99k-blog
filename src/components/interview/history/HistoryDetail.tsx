@@ -182,21 +182,22 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
               이 면접 지우기
             </button>
           )}
-          {problem ? (
-            <p role="alert" className="mt-3 text-body leading-relaxed text-[var(--text-muted)]">
-              {problem.message}
-              {problem.login ? (
-                <>
-                  {" "}
-                  <a href={loginHref} className="underline underline-offset-4">
-                    로그인하러 가기
-                  </a>
-                </>
-              ) : null}
-            </p>
-          ) : null}
         </section>
       )}
+      {/* 지우기 단추 밖에 둔다. 실패 뒤 다시 불러온 상세가 이미 지워진 상태여도 문구가 보이게 */}
+      {problem ? (
+        <p role="alert" className="mt-3 text-body leading-relaxed text-[var(--text-muted)]">
+          {problem.message}
+          {problem.login ? (
+            <>
+              {" "}
+              <a href={loginHref} className="underline underline-offset-4">
+                로그인하러 가기
+              </a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
     </div>
   );
 }
