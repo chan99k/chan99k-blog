@@ -51,11 +51,32 @@ function safeRoute(value: unknown): string {
   return typeof value === "string" && ROUTE.test(value) ? value : "other";
 }
 
-/** 처리되지 않은 오류의 로그 한 줄. 종류, 메서드, 라우트의 모양만 싣는다 */
-export function unhandledLine(err: unknown, at: { method: string; route: string }): string {
-  return `[unhandled] ${failureFields(err)} method=${safeWord(at.method)} route=${safeRoute(at.route)}`;
+/**
+ * 요청이 어느 단계에서 실패했는가. 라우트의 모양만으로는 갈리지 않는 경우가 있어 싣는다.
+ * 전역 미들웨어와 fallback 은 둘 다 `/*` 이고, 한도 미들웨어는 핸들러와 같은 라우트에 붙는다.
+ * - setup: 전역 미들웨어(어댑터 고르기)
+ * - auth: 인증과 owner 확인
+ * - limit: 턴 한도 판정과 환불
+ * - handler: 라우트 핸들러
+ * - fallback: /api 밖의 요청을 넘기는 곳(정적 자산)
+ * - entry: Hono 가 다시 던진 값을 엔트리가 받았다(Error 가 아닌 값). 라우트는 모른다
+ */
+export type Stage = "setup" | "auth" | "limit" | "handler" | "fallback" | "entry";
+
+export interface FailureAt {
+  method: string;
+  route: string;
+  stage: string;
 }
 
-export function logUnhandled(err: unknown, at: { method: string; route: string }): void {
+/** 처리되지 않은 오류의 로그 한 줄. 종류, 메서드, 라우트의 모양, 단계만 싣는다 */
+export function unhandledLine(err: unknown, at: FailureAt): string {
+  return (
+    `[unhandled] ${failureFields(err)} method=${safeWord(at.method)} route=${safeRoute(at.route)}` +
+    ` stage=${safeWord(at.stage)}`
+  );
+}
+
+export function logUnhandled(err: unknown, at: FailureAt): void {
   console.error(unhandledLine(err, at));
 }

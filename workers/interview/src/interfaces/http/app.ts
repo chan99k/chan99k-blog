@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { routePath } from "hono/route";
 import { AppError } from "../../errors";
 import type { Container } from "./container";
-import { logUnhandled } from "./error-log";
+import { logUnhandled, type Stage } from "./error-log";
 import admin from "./routes/admin";
 import drill from "./routes/drill";
 import interview from "./routes/interview";
@@ -18,7 +18,11 @@ import type { Env } from "../../types";
  */
 export interface AppEnv {
   Bindings: Env;
-  Variables: { key: string; container: Container; turnsRemaining: number | null };
+  /**
+   * stage 는 지금 어느 단계를 지나는가다. 처리되지 않은 오류의 로그에 싣는다(error-log.ts 의 Stage).
+   * 미들웨어가 들어설 때와 next() 로 넘길 때 고친다
+   */
+  Variables: { key: string; container: Container; turnsRemaining: number | null; stage: Stage };
 }
 
 export interface AppOptions {
@@ -35,7 +39,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
 
   app.use("*", async (c, next) => {
+    c.set("stage", "setup");
     c.set("container", options.resolve(c.env));
+    // 뒤의 미들웨어가 단계를 고치지 않으면 핸들러다
+    c.set("stage", "handler");
     await next();
   });
 
@@ -50,7 +57,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   // 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — HTML 대신 404 JSON을 준다.
   app.all("/api/*", (c) => c.notFound());
-  app.all("*", (c) => options.fallback(c));
+  app.all("*", (c) => {
+    c.set("stage", "fallback");
+    return options.fallback(c);
+  });
 
   app.onError((err, c) => {
     if (err instanceof AppError) {
@@ -67,7 +77,7 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     // routePath(c) 는 오류가 난 핸들러나 미들웨어가 등록된 경로의 모양이다(`/history/:sessionId`).
     // 요청의 실제 경로가 아니라서 세션 id 가 들어 있지 않다. error-log.ts 의 정규식은 실제 경로도
     // 통과시키므로 이것이 안전성의 근거다. c.req.routePath 는 hono 4.12 에서 deprecated 다
-    logUnhandled(err, { method: c.req.method, route: routePath(c) });
+    logUnhandled(err, { method: c.req.method, route: routePath(c), stage: c.get("stage") ?? "setup" });
     return c.json({ error: "INTERNAL_ERROR", message: "서버 내부 오류" }, 500);
   });
 

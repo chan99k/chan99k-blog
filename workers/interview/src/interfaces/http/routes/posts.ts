@@ -17,8 +17,10 @@ import { parseJsonBody } from "../body";
 const posts = new Hono<AppEnv>();
 
 const requirePostsCapability: MiddlewareHandler<AppEnv> = async (c, next) => {
+  c.set("stage", "auth");
   const { posts: store, postEvents } = c.get("container");
   if (!store || !postEvents) return c.notFound();
+  c.set("stage", "handler");
   await next();
 };
 

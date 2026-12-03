@@ -32,6 +32,7 @@ import type { AppEnv } from "./app";
  * 되살린다(C9K-423 조각 5).
  */
 export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+  c.set("stage", "limit");
   const { keys, usage } = c.get("container");
   const allowance = await consumeTurnAllowance({ keys, usage }, c.get("key"), new Date());
 
@@ -39,7 +40,9 @@ export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) =>
   // 핸들러가 읽는 값이라 아래 x-turns-remaining 헤더 규칙과 무관하다. owner 는 계량하지 않아 null
   c.set("turnsRemaining", allowance ? allowance.turnsRemaining : null);
 
+  c.set("stage", "handler");
   await next();
+  c.set("stage", "limit");
 
   if (!allowance) return;
 

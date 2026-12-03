@@ -492,8 +492,8 @@ describe("처리되지 않은 오류의 로그", () => {
 
       const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
       expect(lines).toEqual([
-        "[unhandled] kind=Error method=GET route=/api/admin/interview/history",
-        "[unhandled] kind=TypeError method=GET route=/api/admin/interview/history/:sessionId",
+        "[unhandled] kind=Error method=GET route=/api/admin/interview/history stage=handler",
+        "[unhandled] kind=TypeError method=GET route=/api/admin/interview/history/:sessionId stage=handler",
       ]);
       // 실제 세션 id 도 경로의 모양으로 바뀌어 남지 않는다
       expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
@@ -523,7 +523,7 @@ describe("처리되지 않은 오류의 로그", () => {
       fallback: (c) => c.notFound(),
     });
     const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
-    expect(lines).toEqual(["[unhandled] kind=Error method=GET route=/*"]);
+    expect(lines).toEqual(["[unhandled] kind=Error method=GET route=/* stage=setup"]);
     expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
   });
 
@@ -541,8 +541,44 @@ describe("처리되지 않은 오류의 로그", () => {
       fallback: (c) => c.notFound(),
     });
     const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
-    expect(lines).toEqual(["[unhandled] kind=TypeError method=GET route=/api/admin/interview/*"]);
+    expect(lines).toEqual(["[unhandled] kind=TypeError method=GET route=/api/admin/interview/* stage=auth"]);
     expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+  });
+
+  it("한도 미들웨어에서 난 오류는 핸들러와 같은 라우트지만 단계가 limit 이다", async () => {
+    let calls = 0;
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          keys: {
+            // 첫 읽기(ownerOnly)는 통과시키고 둘째 읽기(한도 판정)에서 던진다
+            find: async (key: string) => {
+              calls += 1;
+              if (calls > 1) throw new TypeError(`KV GET failed ${ME}`);
+              return container.keys.find(key);
+            },
+            save: async () => undefined,
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(
+        `${BASE}/review/sessions/${UNKNOWN_ID}/classify`,
+        { method: "POST", headers: { cookie } },
+        env,
+      );
+      expect(res.status).toBe(500);
+      expect(spy.mock.calls.map((c) => c.map(String).join(" "))).toEqual([
+        "[unhandled] kind=TypeError method=POST route=/api/admin/interview/review/sessions/:sessionId/classify stage=limit",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("fallback 에서 난 오류는 fallback 이 등록된 모양을 남긴다. 요청의 실제 경로는 남지 않는다", async () => {
@@ -553,7 +589,7 @@ describe("처리되지 않은 오류의 로그", () => {
       },
     });
     const lines = await unhandledLines(app, `https://example.com/posts/${UNKNOWN_ID}`, null);
-    expect(lines).toEqual(["[unhandled] kind=RangeError method=GET route=/*"]);
+    expect(lines).toEqual(["[unhandled] kind=RangeError method=GET route=/* stage=fallback"]);
   });
 });
 
