@@ -93,10 +93,28 @@ highlights:                               # 쇼케이스 카드에 표시되는 
   - "3계층 멱등성 설계로 결제 중복 처리 방지"
   - "Spring Batch ETL — 37만건 → 2만건 필터링"
 coverImage: /images/projects/giftify.png
+scene:                                    # 첫 화면 장면의 문구 (아래 참고)
+  host: "프로그래머스 데브코스 심화 4기"
+  paragraphs: ["설명 문단"]
+  brags:
+    - { id: "payment", tag: "결제", title: "카드 제목", body: "카드 본문" }
 ---
 ```
 
 `highlights`는 쇼케이스 카드에 bullet로 표시된다. 3~5개, 측정 수치 포함 권장.
+
+### 첫 화면 장면의 문구 (`scene`)
+
+첫 화면(`/`)의 프로젝트 장면에 나오는 글자(기관, 설명 문단, 카드 제목과 본문, 근거의 이름과 값)는
+프로젝트 파일의 `scene` 이 갖는다. 문구를 고칠 때 코드(`src/components/landing/scenes/`)를 열지 않는다.
+코드에는 그림과 색(구성)만 있다. 스키마는 `velite.config.ts` 의 `scene` 이 SSOT다.
+
+- `period` 를 비우면 기간은 `startDate`, `endDate` 에서 계산한다
+- `evidence` 는 `bars`(막대, `value` 0~100 은 길이, `display` 는 적는 값), `flow`(노드 목록),
+  `recording`(`src` 가 없으면 카드를 내보내지 않는다) 중 하나다
+- `draft: true` 이거나 `showOnLanding: false` 인 프로젝트의 `scene` 은 산출물에 나가지 않는다.
+  빌드의 `check-draft-leak.mjs` 가 12자 이상의 문구를 찾아 막는다
+- frontmatter 의 `#` 주석은 화면에 나가지 않는다. 소유자가 확인할 자리를 거기에 남긴다
 
 ---
 

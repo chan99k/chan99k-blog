@@ -36,7 +36,7 @@ export default function HomePage() {
   const posts = highlightPosts(getAllPosts());
   // 장면 카드가 글로 연결될 수 있는지 판단할 때 쓴다. 발행된 글의 slug 만 클라이언트로 간다
   const publishedPostSlugs = getAllPosts().map((post) => post.slug);
-  const storyProjects = projects.map(({ slug, title, summary, techStack, permalink, startDate, endDate }) => ({
+  const storyProjects = projects.map(({ slug, title, summary, techStack, permalink, startDate, endDate, scene }) => ({
     slug,
     title,
     summary,
@@ -44,6 +44,7 @@ export default function HomePage() {
     permalink,
     startDate,
     endDate,
+    scene,
   }));
 
   return (

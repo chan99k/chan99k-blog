@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SCENES } from "./scenes";
-import { visibleBrags, type Brag, type SceneRegistry } from "@/lib/landing/spec";
+import { visibleBrags, type Brag, type SceneCopy, type SceneRegistry } from "@/lib/landing/spec";
+import { projects as velite } from "../../../.velite";
 import GiftifyArt from "./scenes/GiftifyArt";
 import LandingStory from "./LandingStory";
 
@@ -11,18 +12,28 @@ import LandingStory from "./LandingStory";
  * 그래서 이 결과가 곧 "움직임을 줄이는 설정에서 모든 장면의 내용이 보인다"와 "JS 가 없어도 읽힌다"의
  * 검사다. 브라우저에서의 같은 확인은 PR 본문에 적는다.
  */
-const project = (slug: string, title = slug) => ({
+const project = (slug: string, title = slug, scene?: SceneCopy) => ({
   slug,
   title,
   summary: `${title} 요약 문장`,
   techStack: ["Kotlin", "Spring"],
   permalink: `/projects/${slug}`,
   startDate: "2026-01-01",
+  scene,
 });
-const render = (slugs: string[], extra: { registry?: SceneRegistry; published?: string[] } = {}) =>
+// 구성이 있는 프로젝트(SCENES 의 키)는 velite 가 읽은 프로젝트 파일의 글자로 그린다. 문구는 코드에 없다
+const real = (slug: string) => {
+  const found = velite.find((p) => p.slug === slug);
+  if (!found) throw new Error(`content/projects/${slug}.mdx 가 없다`);
+  return found;
+};
+const render = (
+  slugs: string[],
+  extra: { registry?: SceneRegistry; published?: string[]; scene?: SceneCopy } = {},
+) =>
   renderToStaticMarkup(
     createElement(LandingStory, {
-      projects: slugs.map((slug) => project(slug)),
+      projects: slugs.map((slug) => (slug in SCENES ? real(slug) : project(slug, slug, extra.scene))),
       publishedPostSlugs: extra.published ?? [],
       registry: extra.registry,
     }),
@@ -33,8 +44,15 @@ const text = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').re
 const rendered = text(html);
 
 describe("펼쳐진 모습(서버 렌더, 움직임 줄임)", () => {
-  for (const spec of Object.values(SCENES)) {
+  for (const slug of Object.keys(SCENES)) {
+    const { title, scene } = real(slug);
+    const spec = { name: title, host: scene?.host, period: scene?.period, paragraphs: scene?.paragraphs ?? [], brags: scene?.brags ?? [] };
     describe(spec.name, () => {
+      it("프로젝트 파일에 장면 문구가 있다", () => {
+        expect(scene, `content/projects/${slug}.mdx 에 scene 이 없다`).toBeDefined();
+        expect(spec.paragraphs.length).toBeGreaterThan(0);
+      });
+
       it("이름, 기관, 기간, 설명 글이 모두 있다", () => {
         expect(rendered).toContain(`>${spec.name}</h2>`);
         if (spec.host) expect(rendered).toContain(spec.host);
@@ -100,25 +118,20 @@ describe("장면 규격이 없는 프로젝트", () => {
 });
 
 describe("화면 녹화 근거", () => {
-  const rec = (src?: string): SceneRegistry => ({
-    fixture: {
-      slug: "fixture",
-      name: "픽스처",
-      colors: ["#ff0000", "#00ff00"],
-      Art: GiftifyArt,
-      paragraphs: ["문단"],
-      brags: [{ id: "r", tag: "화면", title: "녹화 카드 제목", body: "녹화 카드 본문", evidence: { kind: "recording", caption: "녹화 설명", src } }],
-    },
+  const registry: SceneRegistry = { fixture: { colors: ["#ff0000", "#00ff00"], Art: GiftifyArt } };
+  const rec = (src?: string): SceneCopy => ({
+    paragraphs: ["문단"],
+    brags: [{ id: "r", tag: "화면", title: "녹화 카드 제목", body: "녹화 카드 본문", evidence: { kind: "recording", caption: "녹화 설명", src } }],
   });
 
   it("파일이 없으면 카드를 내보내지 않는다", () => {
-    const out = render(["fixture"], { registry: rec() });
+    const out = render(["fixture"], { registry, scene: rec() });
     expect(out).not.toContain("녹화 카드 제목");
     expect(out).not.toContain("<video");
   });
 
   it("파일이 있으면 카드와 video 를 내보낸다", () => {
-    const out = render(["fixture"], { registry: rec("/rec.mp4") });
+    const out = render(["fixture"], { registry, scene: rec("/rec.mp4") });
     expect(out).toContain("녹화 카드 제목");
     expect(out).toContain('src="/rec.mp4"');
     expect(out).toContain("녹화 설명");
@@ -127,12 +140,11 @@ describe("화면 녹화 근거", () => {
 
 describe("글이 연결된 카드", () => {
   const brag = (postSlug?: string): Brag => ({ id: "b", tag: "태그", title: "제목입니다", body: "본문입니다", postSlug });
-  const registryWith = (b: Brag): SceneRegistry => ({
-    fixture: { slug: "fixture", name: "픽스처", colors: ["#ff0000", "#00ff00"], Art: GiftifyArt, paragraphs: ["문단"], brags: [b] },
-  });
+  const registry: SceneRegistry = { fixture: { colors: ["#ff0000", "#00ff00"], Art: GiftifyArt } };
+  const withBrag = (b: Brag): SceneCopy => ({ paragraphs: ["문단"], brags: [b] });
 
   it("발행된 글이 연결되면 카드 전체가 그 글로 가는 링크다", () => {
-    const out = render(["fixture"], { registry: registryWith(brag("a-post")), published: ["a-post"] });
+    const out = render(["fixture"], { registry, scene: withBrag(brag("a-post")), published: ["a-post"] });
     const card = out.match(/<a [^>]*data-brag-card[^>]*>[\s\S]*?<\/a>/)?.[0] ?? "";
     expect(card).toContain('href="/blog/a-post"');
     expect(card).toContain("data-linked");
@@ -141,16 +153,16 @@ describe("글이 연결된 카드", () => {
   });
 
   it("글이 발행되지 않았으면 눌리지 않는 카드다", () => {
-    const out = render(["fixture"], { registry: registryWith(brag("draft-post")), published: [] });
+    const out = render(["fixture"], { registry, scene: withBrag(brag("draft-post")), published: [] });
     expect(out).not.toContain("data-linked");
     expect(out).toContain("<article");
   });
 
   it("글이 연결되지 않은 카드는 눌리지 않는다", () => {
-    expect(render(["fixture"], { registry: registryWith(brag()) })).not.toContain("data-linked");
+    expect(render(["fixture"], { registry, scene: withBrag(brag()) })).not.toContain("data-linked");
   });
 
   it("자랑거리 제목은 제목 요소다", () => {
-    expect(render(["fixture"], { registry: registryWith(brag()) })).toContain('<h3 class="landing-brag-title">제목입니다</h3>');
+    expect(render(["fixture"], { registry, scene: withBrag(brag()) })).toContain('<h3 class="landing-brag-title">제목입니다</h3>');
   });
 });
