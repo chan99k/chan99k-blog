@@ -5,7 +5,10 @@ import { unhandledLine } from "../../src/interfaces/http/error-log";
 import {
   candidatesRetryFailedLine,
   classifierUnreadableLine,
+  classifiedLine,
   incompleteDeleteLine,
+  listSkippedLine,
+  reviewSkippedLine,
   recordFailureLine,
   unavailableSectionsLine,
   unreadableSectionsLine,
@@ -46,6 +49,12 @@ describe("어떤 줄에도 이메일과 오류 문구를 싣지 않는다", () =
     ["unavailable", unavailableSectionsLine(SID, [poison])!],
     ["delete incomplete", incompleteDeleteLine(`owner:${EMAIL}`, [poison])],
     ["record failed", recordFailureLine({ stage: poison, cause: new Error(poison) })],
+    ["list skipped", listSkippedLine([{ sessionId: `session:owner:${EMAIL}:${SID}`, reason: poison }])!],
+    ["review list skipped", reviewSkippedLine([{ sessionId: `owner:${EMAIL}`, reason: poison }])!],
+    [
+      "classified",
+      classifiedLine(`owner:${EMAIL}`, { candidates: [], dropped: 0, truncated: false, calledModel: true }),
+    ],
   ];
   it.each([...noSessionId, ...diagnostics])("%s", (_name, line) => {
     expect(line).not.toContain("@");
