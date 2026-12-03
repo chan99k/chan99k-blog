@@ -7,6 +7,7 @@ import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicL
 import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
+import UnreadableDelete from "./UnreadableDelete";
 import { useLoad } from "./useLoad";
 
 const LABEL = { fontFamily: "var(--font-label)" } as const;
@@ -42,6 +43,29 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
         읽을 수 없던 이 면접의 기록을 지웠습니다.
       </p>
+    );
+  }
+  // 목록용 요약은 멀쩡한데 기록 본문이 깨졌다(C9K-441). 목록에는 보통 기록으로 나와 여기까지 온다.
+  // 저장소의 일시적인 실패(INTERNAL_ERROR)와 달리 다시 열어도 같으니 지우기를 권한다
+  if (state.phase === "failed" && state.code === "RECORD_UNREADABLE") {
+    return (
+      <div className="flex flex-col gap-4">
+        <p role="alert" className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+          저장된 기록이 손상돼 이 면접을 열 수 없습니다. 다시 열어도 같습니다. 아래에서 이 기록을 지울 수 있습니다.
+        </p>
+        <UnreadableDelete
+          sessionId={sessionId}
+          loginHref={loginHref}
+          onDeleted={async (session) => {
+            if (session === null) {
+              setGone(true);
+              return;
+            }
+            // 그 사이에 기록이 고쳐져 보통의 지우기가 됐다. 지운 뒤의 상세를 다시 읽는다
+            setDetail(await readHistory(sessionId));
+          }}
+        />
+      </div>
     );
   }
   if (state.phase !== "ready") return <LoadNotice state={state} loginHref={loginHref} />;

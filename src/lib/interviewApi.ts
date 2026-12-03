@@ -202,6 +202,7 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   DRILL_NOT_FOUND: "오늘의 질문을 찾지 못했습니다. 알림 링크로 다시 들어와 주세요.",
   DRILL_NOT_OPEN: "오늘의 질문은 이미 끝났습니다. 내일 다시 만나요.",
   RECORD_NOT_FOUND: "면접 기록을 찾지 못했습니다.",
+  RECORD_UNREADABLE: "저장된 면접 기록이 손상돼 읽지 못했습니다.",
   TRANSCRIPT_GONE: "대화 원문이 지워진 면접이라 표현 후보를 뽑을 수 없습니다.",
   CANDIDATES_EXIST: "이 면접은 이미 표현 후보를 뽑았습니다. 목록을 새로 고쳐 주세요.",
   CLASSIFY_IN_PROGRESS: "이 면접의 후보를 뽑는 중입니다. 잠시 뒤 목록을 새로 고쳐 주세요.",

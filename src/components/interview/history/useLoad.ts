@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
+import { ApiError, messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 
 export type Loaded<T> =
   | { phase: "loading" }
   | { phase: "login" }
-  | { phase: "failed"; message: string }
+  /** code 는 서버가 보낸 오류 코드다. 화면이 실패의 종류에 따라 다른 길을 낼 때 쓴다 */
+  | { phase: "failed"; message: string; code: string | null }
   | { phase: "ready"; data: T };
 
 /**
@@ -26,7 +27,11 @@ export function useLoad<T>(load: () => Promise<T>): [Loaded<T>, (data: T) => voi
       },
       (e: unknown) => {
         if (!alive) return;
-        setState(needsOwnerLogin(e) ? { phase: "login" } : { phase: "failed", message: messageFor(e) });
+        setState(
+          needsOwnerLogin(e)
+            ? { phase: "login" }
+            : { phase: "failed", message: messageFor(e), code: e instanceof ApiError ? e.code : null },
+        );
       },
     );
     return () => {

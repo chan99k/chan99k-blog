@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
+import { listMetaOf } from "../../src/infrastructure/kv/KvSessionRecordStore";
 import { createApp, guardThrownValues } from "../../src/interfaces/http/app";
 import { containerFor } from "../../src/interfaces/http/container";
 
@@ -695,5 +696,54 @@ describe("지우기에서 후보 문서를 한 번 더 지우다 실패할 때",
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("목록용 요약은 멀쩡하고 본문만 깨진 기록 (C9K-441)", () => {
+  it("목록에는 보통 기록으로 나오고, 상세가 RECORD_UNREADABLE 로 알리며, 같은 지우기로 치울 수 있다", async () => {
+    const owner = "owner:history-meta-ok@example.com";
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
+    const id = "55555555-5555-4555-8555-555555555555";
+    const meta = listMetaOf({
+      schemaVersion: 1,
+      sessionId: id,
+      keyId: owner,
+      questionId: "java-gc-pause",
+      question: "GC 로그에서 Full GC가 반복됩니다",
+      topic: "java",
+      startedAt: "2026-12-02T01:00:00.000Z",
+      endedAt: "2026-12-02T01:20:00.000Z",
+      turnCount: 3,
+      hasTranscript: true,
+      hasReport: true,
+      deletedAt: null,
+    });
+    await env.DRILLS.put(`session:${owner}:${id}`, "{본문이 깨졌다", { metadata: meta });
+    await env.DRILLS.put(`transcript:${owner}:${id}`, "{}");
+
+    const list = await SELF.fetch(`${BASE}/history`, { headers: { cookie: as } });
+    const listed = (await list.json()) as { sessions: { sessionId: string }[]; unreadable: string[] };
+    // 요약만 읽으므로 목록은 손상을 모른다. 치울 길은 상세다
+    expect(listed.sessions.map((s) => s.sessionId)).toEqual([id]);
+    expect(listed.unreadable).toEqual([]);
+
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const detail = await SELF.fetch(`${BASE}/history/${id}`, { headers: { cookie: as } });
+      expect(detail.status).toBe(500);
+      expect(((await detail.json()) as { error: string }).error).toBe("RECORD_UNREADABLE");
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[history] record unreadable"]);
+      expect(lines.join("\n")).not.toContain(id);
+    } finally {
+      spy.mockRestore();
+    }
+
+    const del = await SELF.fetch(`${BASE}/history/${id}`, { method: "DELETE", headers: { cookie: as } });
+    expect(del.status).toBe(200);
+    expect(await del.json()).toEqual({ session: null });
+    expect(await env.DRILLS.get(`session:${owner}:${id}`)).toBeNull();
+    expect(await env.DRILLS.get(`transcript:${owner}:${id}`)).toBeNull();
   });
 });

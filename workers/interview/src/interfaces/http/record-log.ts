@@ -58,6 +58,16 @@ export function logUnreadableSections(sessionId: string, sections: readonly stri
   if (line !== null) console.error(line);
 }
 
+/**
+ * 상세를 열었는데 기록 본문이 손상돼 있었다. 화면에는 RECORD_UNREADABLE 이 가고 지우기를 권한다.
+ * 예전에는 처리되지 않은 오류의 줄(kind=CorruptRecordError)로 남았다. 세션 id 와 주체는 싣지 않는다
+ */
+export const UNREADABLE_RECORD_LINE = "[history] record unreadable";
+
+export function logUnreadableRecord(): void {
+  console.error(UNREADABLE_RECORD_LINE);
+}
+
 /** 상세에서 저장소의 실패로 내주지 못한 구획의 로그. 손상(unreadable)과 줄을 달리해 가른다 */
 export function unavailableSectionsLine(sessionId: string, sections: readonly string[]): string | null {
   if (sections.length === 0) return null;
