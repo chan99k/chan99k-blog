@@ -188,6 +188,7 @@ export function isKnownReport(value: unknown): value is StoredReport {
   const v = value as Record<string, unknown>;
   return (
     READABLE_ARCHIVE_VERSIONS.has(v.schemaVersion) &&
+    typeof v.sessionId === "string" &&
     typeof v.date === "string" &&
     typeof v.question === "string" &&
     typeof v.summary === "string" &&

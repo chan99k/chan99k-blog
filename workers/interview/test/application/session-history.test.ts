@@ -855,3 +855,38 @@ describe("기록을 읽다 저장소가 잠깐 실패한 지우기", () => {
     expect(w.sessions.ids()).toEqual(["s1"]);
   });
 });
+
+describe("상세는 원문과 리포트에서 아는 필드만 내보낸다", () => {
+  it("원문의 메시지에 더 있는 필드는 응답에 섞이지 않는다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    w.records.putRaw(
+      `transcript:${ME}:s1`,
+      JSON.stringify({
+        schemaVersion: 1,
+        sessionId: "s1",
+        messages: [
+          { role: "assistant", content: "질문", at: "2026-12-02T01:00:00.000Z", secret: "흘리면 안 되는 값" },
+          { role: "user", content: "답", extra: { nested: true } },
+        ],
+      }),
+    );
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: "s1" });
+    expect(detail.messages).toEqual([
+      { role: "assistant", content: "질문" },
+      { role: "user", content: "답" },
+    ]);
+    expect(JSON.stringify(detail)).not.toContain("흘리면 안 되는 값");
+  });
+
+  it("sessionId 가 문자열이 아닌 리포트는 읽지 못한 구획이다", async () => {
+    const w = world();
+    await playTurn(w, { key: ME, sessionId: "s1", reply: `끝 ${REPORT}` });
+    const stored = await w.records.readReport({ keyId: ME, sessionId: "s1" });
+    const report = { ...(stored.kind === "value" ? (stored.value as object) : {}) } as Record<string, unknown>;
+    delete report.sessionId;
+    w.records.putRaw(`report:${ME}:s1`, JSON.stringify(report));
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: "s1" });
+    expect(detail).toMatchObject({ report: null, unreadable: ["report"] });
+  });
+});

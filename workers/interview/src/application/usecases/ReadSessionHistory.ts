@@ -64,7 +64,7 @@ export async function readSessionHistory(
     const stored = await deps.records.readTranscript(of).catch(() => null);
     if (stored === null) unavailable.push("transcript");
     // 기록은 있다고 하는데 값이 없는 경우(missing)도 손상이다
-    else if (stored.kind === "value" && isKnownTranscript(stored.value)) messages = stored.value.messages;
+    else if (stored.kind === "value" && isKnownTranscript(stored.value)) messages = stored.value.messages.map(messageOf);
     else unreadable.push("transcript");
   }
 
@@ -91,4 +91,9 @@ function reportOf(stored: StoredReport): StoredReport {
     weaknesses: stored.weaknesses,
     next: stored.next,
   };
+}
+
+/** 메시지도 리포트처럼 아는 필드(role, content)만 골라 내보낸다 */
+function messageOf(stored: Message): Message {
+  return { role: stored.role, content: stored.content };
 }
