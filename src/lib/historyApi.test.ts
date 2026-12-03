@@ -5,7 +5,6 @@ import {
   deleteThenRefresh,
   hasLeftoverCandidates,
   type HistoryDetail,
-  purgeUnreadable,
   listHistory,
   listDrillDays,
   readHistory,
@@ -92,28 +91,6 @@ describe("손상된 기록의 지우기", () => {
     expect(await deleteHistory(ID)).toBeNull();
   });
 
-  it("목록의 읽을 수 없는 기록을 하나씩 지우고, 실패한 것은 건너뛰어 따로 알려 준다", async () => {
-    const OTHER_ID = "22222222-3333-4444-8555-666666666666";
-    const THIRD_ID = "33333333-4444-4555-8666-777777777777";
-    const fetch = mockFetch(
-      json(200, { session: null }),
-      json(500, { error: "DELETE_INCOMPLETE", message: "일부를 지우지 못했습니다" }),
-      json(200, { session: null }),
-    );
-    const result = await purgeUnreadable([ID, OTHER_ID, THIRD_ID]);
-    expect(result.failed).toEqual([OTHER_ID]);
-    expect(result.error).toMatchObject({ code: "DELETE_INCOMPLETE" });
-    expect(fetch.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
-      [`/api/admin/interview/history/${ID}`, "DELETE"],
-      [`/api/admin/interview/history/${OTHER_ID}`, "DELETE"],
-      [`/api/admin/interview/history/${THIRD_ID}`, "DELETE"],
-    ]);
-  });
-
-  it("모두 지우면 실패가 없다", async () => {
-    mockFetch(json(200, { session: null }));
-    expect(await purgeUnreadable([ID])).toEqual({ failed: [], error: null });
-  });
 });
 
 describe("상세 화면의 지우기", () => {

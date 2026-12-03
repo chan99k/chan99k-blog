@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import {
   barPercents,
   listHistory,
   listDrillDays,
-  purgeUnreadable,
   seoulDay,
   topicLabel,
   type HistoryStats,
@@ -16,6 +14,7 @@ import {
 } from "@/lib/historyApi";
 import { approvalSummary } from "@/lib/reviewApi";
 import LoadNotice from "./LoadNotice";
+import UnreadableDelete from "./UnreadableDelete";
 import { useLoad } from "./useLoad";
 
 const LABEL = { fontFamily: "var(--font-label)" } as const;
@@ -77,8 +76,9 @@ export default function HistoryList({ loginHref }: Props) {
 }
 
 /**
- * 손상돼 목록에 넣지 못한 기록. 무엇을 물었는지조차 읽을 수 없어서 하나씩 보여 주지 않고
- * 건수와 지우기만 둔다. 지우면 그 세션의 원문, 리포트, 깨진 기록 키가 모두 사라진다.
+ * 손상돼 목록에 넣지 못한 기록. 무엇을 물었는지조차 읽을 수 없어서 세션 id 만 보여 주고 하나씩
+ * 지운다(C9K-441). 날짜도 알 수 없다. 목록용 요약을 쓸 수 없어 본문을 읽었는데 본문도 깨진 기록이다.
+ * 예전에는 건수와 "모두 지우기"만 있어 무엇을 지우는지 보이지 않았다.
  */
 function UnreadableRecords({
   ids,
@@ -89,81 +89,38 @@ function UnreadableRecords({
   loginHref: string;
   onSettled: (list: Awaited<ReturnType<typeof listHistory>>) => void;
 }) {
-  const [confirming, setConfirming] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [problem, setProblem] = useState<{ message: string; login: boolean } | null>(null);
+  // 지운 뒤 목록을 다시 불러 남은 것을 보여 준다. 다시 부르기가 실패하면 지운 id 만 화면에서 뺀다
+  const [removed, setRemoved] = useState<string[]>([]);
+  const shown = ids.filter((id) => !removed.includes(id));
 
-  async function purge() {
-    setDeleting(true);
-    setProblem(null);
+  async function settle(id: string) {
+    setRemoved((prev) => [...prev, id]);
     try {
-      const { failed, error } = await purgeUnreadable(ids);
-      if (failed.length > 0) setProblem({ message: messageFor(error), login: needsOwnerLogin(error) });
-      // 성공했든 일부만 지웠든 목록을 다시 불러 남은 것을 보여 준다
       onSettled(await listHistory());
-      setConfirming(false);
-    } catch (e) {
-      setProblem({ message: messageFor(e), login: needsOwnerLogin(e) });
-    } finally {
-      setDeleting(false);
+    } catch {
+      // 지우기는 끝났다. 목록은 다음에 열 때 새로 고쳐진다
     }
   }
 
+  if (shown.length === 0) return null;
   return (
     <section aria-labelledby="history-unreadable" className="border-y border-[var(--border-subtle)] py-4">
       <h2 id="history-unreadable" className="text-body text-[var(--text-secondary)]" style={BODY}>
-        읽을 수 없는 기록 {ids.length}건
+        읽을 수 없는 기록 {shown.length}건
       </h2>
       <p className="mt-1 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
-        저장된 기록이 손상돼 목록과 통계에 넣지 못했습니다.
+        저장된 기록이 손상돼 목록과 통계에 넣지 못했습니다. 질문과 날짜도 읽을 수 없어 세션 id 로만 보여 줍니다.
       </p>
-      {confirming ? (
-        <div className="mt-3 flex flex-col gap-3">
-          <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
-            이 기록들과 딸린 대화 원문, 종료 리포트를 모두 지웁니다. 되돌릴 수 없습니다.
-          </p>
-          <div className="flex gap-4 text-meta" style={LABEL}>
-            <button
-              type="button"
-              onClick={() => void purge()}
-              disabled={deleting}
-              className="underline underline-offset-4 disabled:opacity-50"
-            >
-              {deleting ? "지우는 중…" : "지우기"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirming(false)}
-              disabled={deleting}
-              className="text-[var(--text-muted)] underline underline-offset-4"
-            >
-              취소
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="mt-3 text-meta text-[var(--text-muted)] underline underline-offset-4"
-          style={LABEL}
-        >
-          읽을 수 없는 기록 지우기
-        </button>
-      )}
-      {problem ? (
-        <p role="alert" className="mt-3 text-body leading-relaxed text-[var(--text-muted)]">
-          {problem.message}
-          {problem.login ? (
-            <>
-              {" "}
-              <a href={loginHref} className="underline underline-offset-4">
-                로그인하러 가기
-              </a>
-            </>
-          ) : null}
-        </p>
-      ) : null}
+      <ul className="mt-3 flex flex-col gap-4">
+        {shown.map((id) => (
+          <li key={id} className="flex flex-col gap-2">
+            <p className="text-meta text-[var(--text-secondary)]" style={LABEL}>
+              세션 <code>{id}</code>
+            </p>
+            <UnreadableDelete sessionId={id} loginHref={loginHref} onDeleted={() => settle(id)} />
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

@@ -90,26 +90,6 @@ export async function deleteHistory(sessionId: string): Promise<SessionSummary |
 }
 
 /**
- * 목록의 읽을 수 없는 기록을 하나씩 지운다. 하나가 실패해도 나머지는 지운다.
- * 실패한 id 와 마지막 실패를 돌려준다. 화면은 끝나면 목록을 다시 불러 남은 것을 보여 준다.
- * 한꺼번에 보내지 않는 이유: 소유자 한 명의 손상된 기록은 몇 건뿐이고, 동시에 보내면 KV 의
- * 같은 키 쓰기 한도에 걸릴 수 있다.
- */
-export async function purgeUnreadable(ids: readonly string[]): Promise<{ failed: string[]; error: unknown }> {
-  const failed: string[] = [];
-  let error: unknown = null;
-  for (const id of ids) {
-    try {
-      await deleteHistory(id);
-    } catch (e) {
-      failed.push(id);
-      error = e;
-    }
-  }
-  return { failed, error };
-}
-
-/**
  * 지운 면접에 "남은 후보 치우기"를 보여 줄지(C9K-438). 치우기는 같은 지우기 API 를 다시 부른다.
  * 지운 세션을 다시 지우면 기록은 그대로 두고 후보 문서만 지운다
  */
