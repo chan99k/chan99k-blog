@@ -11,6 +11,34 @@ describe('expressionPieces', () => {
   })
 })
 
+describe('expressionPieces: 한 줄짜리 긴 문단', () => {
+  const long = expr(
+    'l',
+    'draft',
+    '장애가 나면 먼저 로그와 지표를 함께 보고 원인을 좁힙니다. 배포는 작은 단위로 나누고 되돌리는 길을 먼저 확인합니다. 회고에서는 사람이 아니라 절차를 고칩니다.',
+  )
+
+  it('문장 단위로 나눈다', () => {
+    expect(expressionPieces(long)).toEqual([
+      '장애가 나면 먼저 로그와 지표를 함께 보고 원인을 좁힙니다.',
+      '배포는 작은 단위로 나누고 되돌리는 길을 먼저 확인합니다.',
+      '회고에서는 사람이 아니라 절차를 고칩니다.',
+    ])
+  })
+
+  it('앞 문장만 산출물에 실려도 잡는다', () => {
+    const leaks = findExpressionLeaks([long], [file('out/x.html', '<p>장애가 나면 먼저 로그와 지표를 함께 보고 원인을 좁힙니다.</p>')])
+    expect(leaks).toHaveLength(1)
+  })
+
+  it('문장 끝이 없는 긴 글은 일정 길이씩 잘라 찾는다', () => {
+    const noStop = expr('n', 'draft', '가나다라마바사아자차카타파하'.repeat(6))
+    const pieces = expressionPieces(noStop)
+    expect(pieces.length).toBeGreaterThan(1)
+    expect(findExpressionLeaks([noStop], [file('out/x', pieces[0])])).toHaveLength(1)
+  })
+})
+
 describe('findExpressionLeaks (draft 표현 누출 검사)', () => {
   it('draft 표현의 글자가 산출물에 없으면 통과한다', () => {
     expect(findExpressionLeaks([draft], [file('out/index.html', '<p>다른 글</p>')])).toEqual([])

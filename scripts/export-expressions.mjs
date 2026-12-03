@@ -18,7 +18,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { planExpressions, refInFile } from './expressions-plan.mjs'
+import { isLiveRecord, planExpressions, refInFile } from './expressions-plan.mjs'
 
 const REPO_ROOT = join(import.meta.dirname, '..')
 const WORKER_DIR = join(REPO_ROOT, 'workers', 'interview')
@@ -28,7 +28,16 @@ const local = process.argv.includes('--local')
 const CONFIG = local ? 'wrangler.toml' : 'wrangler.deploy.toml'
 const PREFIX = 'candidate:'
 const persistAt = process.argv.indexOf('--persist-to')
-const persistTo = local && persistAt !== -1 ? process.argv[persistAt + 1] : undefined
+const persistTo = persistAt !== -1 ? process.argv[persistAt + 1] : undefined
+// --local 없이 --persist-to 를 주면 운영을 읽게 된다. 조용히 무시하지 않고 멈춘다
+if (persistTo !== undefined && !local) {
+  console.error('[expressions] --persist-to 는 --local 과 함께만 씁니다. 운영 KV 를 읽으려면 둘 다 빼세요')
+  process.exit(1)
+}
+if (persistAt !== -1 && !persistTo) {
+  console.error('[expressions] --persist-to 뒤에 디렉터리가 없습니다')
+  process.exit(1)
+}
 const dryRun = process.argv.includes('--dry-run')
 
 if (!local && !existsSync(join(WORKER_DIR, CONFIG))) {
@@ -40,24 +49,52 @@ if (!local && !existsSync(join(WORKER_DIR, CONFIG))) {
 // 찍는다(2026-12-03 컨테이너에서 확인). 그 줄만 떼고 나머지를 값으로 본다
 const PROXY_BANNER = /^Proxy environment variables detected\.[^\n]*\n/
 
+/**
+ * wrangler 가 실패하면(인증, 네트워크, 설정) 깨진 값으로 세지 않고 멈춘다. 일부만 읽은 채로 계획을 세우면
+ * 옮겨야 할 표현을 빠뜨린 것을 "건너뜀"으로 보게 된다
+ */
 function wrangler(args) {
   const where = local ? ['--local', ...(persistTo ? ['--persist-to', persistTo] : [])] : []
-  return execFileSync('npx', ['wrangler', 'kv', ...args, '-c', CONFIG, '--binding', 'DRILLS', ...where], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
-    cwd: WORKER_DIR,
-  }).replace(PROXY_BANNER, '')
+  try {
+    return execFileSync('npx', ['wrangler', 'kv', ...args, '-c', CONFIG, '--binding', 'DRILLS', ...where], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: WORKER_DIR,
+    }).replace(PROXY_BANNER, '')
+  } catch {
+    // 키 이름에는 주체의 주소가 들어 있어 명령을 그대로 찍지 않는다
+    console.error(`[expressions] wrangler kv ${args[0]} ${args[1]} 가 실패했습니다. 로그인과 설정을 확인하세요. 아무 파일도 쓰지 않았습니다`)
+    process.exit(1)
+  }
 }
 
-const keys = JSON.parse(wrangler(['key', 'list', '--prefix', PREFIX])).map((k) => k.name)
-const sets = []
-for (const key of keys) {
+/** 값 하나를 읽어 JSON 으로 푼다. 없으면 undefined, JSON 이 아니면 null 이다 */
+function getJson(key) {
+  const text = wrangler(['key', 'get', key, '--text'])
+  // wrangler 3 은 없는 키에 오류 대신 이 문구를 찍는다
+  if (text.trim() === 'Value not found') return undefined
   try {
-    sets.push(JSON.parse(wrangler(['key', 'get', key, '--text'])))
+    return JSON.parse(text)
   } catch {
-    // 키 이름에는 주체의 주소가 들어 있어 찍지 않는다
-    sets.push(null)
+    return null
   }
+}
+
+let keys
+try {
+  keys = JSON.parse(wrangler(['key', 'list', '--prefix', PREFIX])).map((k) => k.name)
+} catch {
+  console.error('[expressions] 키 목록을 읽지 못했습니다(JSON 이 아닙니다). 아무 파일도 쓰지 않았습니다')
+  process.exit(1)
+}
+const sets = keys.map((key) => getJson(key) ?? null)
+
+// 지운 세션의 후보를 옮기지 않으려고 세션 기록을 읽는다(워커의 승인 API 와 같은 기준)
+const liveSessionIds = new Set()
+for (const set of sets) {
+  if (typeof set?.keyId !== 'string' || typeof set?.sessionId !== 'string') continue
+  const record = getJson(`session:${set.keyId}:${set.sessionId}`)
+  if (isLiveRecord(record, set)) liveSessionIds.add(set.sessionId)
 }
 
 const existingRefs = existsSync(OUT_DIR)
@@ -67,7 +104,7 @@ const existingRefs = existsSync(OUT_DIR)
       .filter((ref) => ref !== null)
   : []
 
-const { write, skipped } = planExpressions(sets, existingRefs)
+const { write, skipped } = planExpressions(sets, existingRefs, liveSessionIds)
 
 if (!dryRun) mkdirSync(OUT_DIR, { recursive: true })
 for (const file of write) {

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { expressionFile, fileNameOf, planExpressions, refInFile } from './expressions-plan.mjs'
+import { expressionFile, fileNameOf, isLiveRecord, planExpressions, refInFile } from './expressions-plan.mjs'
 
 const SID = '11111111-1111-4111-8111-111111111111'
+const LIVE = new Set([SID])
 const candidate = (id, status, over = {}) => ({
   id,
   text: `모델 초안 ${id}`,
@@ -23,7 +24,7 @@ const set = (candidates, over = {}) => ({
 
 describe('planExpressions (승인한 문단만 파일이 된다)', () => {
   const sets = [set([candidate('c1', 'approved'), candidate('c2', 'pending'), candidate('c3', 'discarded')])]
-  const { write } = planExpressions(sets, [])
+  const { write } = planExpressions(sets, [], LIVE)
   const all = write.map((w) => w.body).join('\n')
 
   it('승인한 후보 하나만 파일이 된다', () => {
@@ -47,7 +48,7 @@ describe('planExpressions (승인한 문단만 파일이 된다)', () => {
   })
 
   it('이미 옮긴 후보는 다시 쓰지 않는다', () => {
-    const again = planExpressions(sets, [`${SID}:c1`])
+    const again = planExpressions(sets, [`${SID}:c1`], LIVE)
     expect(again.write).toEqual([])
     expect(again.skipped).toEqual([{ ref: `${SID}:c1`, reason: 'exists' }])
   })
@@ -60,9 +61,56 @@ describe('planExpressions (승인한 문단만 파일이 된다)', () => {
         null,
       ],
       [],
+      LIVE,
     )
     expect(r.write).toEqual([])
     expect(r.skipped.map((s) => s.reason)).toEqual(['unreadable-set', 'unreadable-candidate', 'unreadable-candidate', 'unreadable-set'])
+  })
+})
+
+describe('planExpressions: 리뷰에서 나온 경우 (PR #23)', () => {
+  it('지웠거나 기록이 없는 세션의 후보는 승인 상태여도 옮기지 않는다', () => {
+    const r = planExpressions([set([candidate('c1', 'approved')])], [], new Set())
+    expect(r.write).toEqual([])
+    expect(r.skipped).toEqual([{ ref: null, reason: 'deleted-session' }])
+  })
+
+  it('세션 id 나 후보 id 가 경로를 벗어나는 모양이면 파일을 만들지 않는다', () => {
+    const evil = '../../../etc/passwd'
+    const r = planExpressions(
+      [set([candidate('c1', 'approved')], { sessionId: evil }), set([candidate('../x', 'approved')])],
+      [],
+      new Set([evil, SID]),
+    )
+    expect(r.write).toEqual([])
+    expect(r.write.every((w) => !w.name.includes('/'))).toBe(true)
+  })
+
+  it('제어 문자가 든 문단은 옮기지 않는다', () => {
+    const r = planExpressions([set([candidate('c1', 'approved', { approvedText: '문단\u001b[31m' })])], [], LIVE)
+    expect(r.write).toEqual([])
+    expect(r.skipped[0].reason).toBe('unreadable-candidate')
+  })
+
+  it('본문에 --- 줄이 있어도 frontmatter 는 맨 앞 한 덩어리이고 ref 와 status 가 그대로 읽힌다', () => {
+    const text = '첫 문단\n---\nref: "evil:c9"\nstatus: published\n---\n끝'
+    const { write } = planExpressions([set([candidate('c1', 'approved', { approvedText: text })])], [], LIVE)
+    expect(refInFile(write[0].body)).toBe(`${SID}:c1`)
+    const fm = /^---\n([\s\S]*?)\n---/.exec(write[0].body)[1]
+    expect(fm).toContain('status: draft')
+    expect(fm).not.toContain('published')
+  })
+})
+
+describe('isLiveRecord', () => {
+  const s = set([])
+  const record = { schemaVersion: 1, sessionId: SID, keyId: 'owner:me@example.com', deletedAt: null }
+  it('같은 주체의 같은 세션이고 지우지 않았을 때만 살아 있다', () => {
+    expect(isLiveRecord(record, s)).toBe(true)
+    expect(isLiveRecord({ ...record, deletedAt: '2026-12-03T00:00:00.000Z' }, s)).toBe(false)
+    expect(isLiveRecord({ ...record, keyId: 'owner:other@example.com' }, s)).toBe(false)
+    expect(isLiveRecord({ ...record, schemaVersion: 2 }, s)).toBe(false)
+    expect(isLiveRecord(null, s)).toBe(false)
   })
 })
 
@@ -80,7 +128,7 @@ describe('refInFile', () => {
 describe('KV 의 후보에서 CORPUS 업로드 목록까지 (끝났다는 기준: 승인하지 않은 후보와 답변 원문은 없다)', async () => {
   const { planCorpus } = await import('../workers/interview/scripts/corpus-plan.mjs')
   const sets = [set([candidate('c1', 'approved'), candidate('c2', 'pending'), candidate('c3', 'discarded')])]
-  const { write } = planExpressions(sets, [])
+  const { write } = planExpressions(sets, [], LIVE)
   // velite 가 읽는 모양으로 옮긴다. status 는 파일의 frontmatter 그대로다
   const asVelite = write.map((w) => ({
     slug: w.name.replace(/\.md$/, ''),

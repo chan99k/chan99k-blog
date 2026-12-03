@@ -5,17 +5,30 @@
  * 지금은 어떤 화면도 표현을 그리지 않으므로 이 검사는 늘 통과해야 한다. 표현을 쓰는 화면(조각 5)이
  * draft 를 걸러 내지 못하는 순간을 잡으려고 미리 둔다.
  *
- * 조각은 본문의 줄 단위다. 승인한 문단은 마크다운 서식이 없는 글이라 줄이 곧 산출물에 실릴 글자다.
- * 발행된 표현이나 발행된 문서(글, 프로젝트, FAQ)에 이미 있는 줄은 누출로 세지 않는다.
+ * 조각은 문장 단위다. 승인한 문단은 보통 줄 하나(최대 600자)라서 줄 전체를 찾으면 앞 몇 문장만 실린
+ * 누출을 놓친다(2026-12-03 리뷰). 줄을 문장 끝(. ! ? 와 그 뒤의 공백)에서 나누고, 문장 끝이 없이 긴 줄은
+ * PIECE_CHARS 글자씩 자른다. 여전히 문장의 일부만 실리거나 다른 말로 바뀌어 실린 경우는 검사 밖이다.
+ * 발행된 표현이나 발행된 문서(글, 프로젝트, FAQ)에 이미 있는 조각은 누출로 세지 않는다.
  */
 import { MIN_PIECE, needleVariants } from './faq-leak.mjs'
 
-/** 본문의 줄 가운데 MIN_PIECE 이상인 것 */
+/** 문장 끝이 없는 긴 글을 이 길이씩 자른다 */
+export const PIECE_CHARS = 40
+
+/** 본문을 문장으로, 긴 문장은 PIECE_CHARS 씩 나눈 조각 가운데 MIN_PIECE 이상인 것 */
 export function expressionPieces(expression) {
-  return (expression.raw ?? '')
+  const sentences = (expression.raw ?? '')
     .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length >= MIN_PIECE)
+    .flatMap((line) => line.split(/(?<=[.!?])\s+/))
+    .map((piece) => piece.trim())
+  const pieces = sentences.flatMap((sentence) => {
+    const chars = [...sentence]
+    if (chars.length <= PIECE_CHARS) return [sentence]
+    const out = []
+    for (let i = 0; i < chars.length; i += PIECE_CHARS) out.push(chars.slice(i, i + PIECE_CHARS).join('').trim())
+    return out
+  })
+  return [...new Set(pieces)].filter((piece) => piece.length >= MIN_PIECE)
 }
 
 /**

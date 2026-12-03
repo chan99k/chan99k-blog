@@ -16,6 +16,8 @@ const CANDIDATE_ID = /^c[1-9][0-9]?$/
 const ISO_UTC_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
 /** Candidate.ts 의 MAX_CANDIDATE_CHARS 와 같은 값 */
 export const MAX_EXPRESSION_CHARS = 600
+/** Candidate.ts 의 CONTROL_CHARS 와 같은 기준. 줄바꿈, 탭, \r 말고 제어 문자가 있는 문단은 옮기지 않는다 */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/
 
 const SEOUL_DAY = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Seoul',
@@ -45,9 +47,11 @@ export function refInFile(body) {
 /**
  * @param {unknown[]} sets KV 에서 읽어 JSON 으로 푼 후보 문서들
  * @param {Iterable<string>} existingRefs content/expressions/ 의 파일들이 가진 ref
+ * @param {Set<string>} liveSessionIds 세션 기록이 있고 지우지 않은 세션의 id. 여기 없는 세션의 후보는 옮기지
+ *   않는다. 분류가 지우기와 겹쳐 지운 세션에 후보 문서가 남은 경우를 막는다(워커의 승인 API 도 같은 기준이다)
  * @returns {{ write: Array<{name: string, ref: string, body: string}>, skipped: Array<{ref: string|null, reason: string}> }}
  */
-export function planExpressions(sets, existingRefs) {
+export function planExpressions(sets, existingRefs, liveSessionIds) {
   const existing = new Set(existingRefs)
   const write = []
   const skipped = []
@@ -56,11 +60,21 @@ export function planExpressions(sets, existingRefs) {
       skipped.push({ ref: null, reason: 'unreadable-set' })
       continue
     }
+    if (!liveSessionIds.has(set.sessionId)) {
+      skipped.push({ ref: null, reason: 'deleted-session' })
+      continue
+    }
     for (const c of set.candidates) {
       if (typeof c !== 'object' || c === null || c.status !== 'approved') continue
       const ref = CANDIDATE_ID.test(c.id) ? refOf(set.sessionId, c.id) : null
       const text = typeof c.approvedText === 'string' ? c.approvedText.trim() : ''
-      if (ref === null || text === '' || [...text].length > MAX_EXPRESSION_CHARS || !ISO_UTC_MS.test(c.decidedAt ?? '')) {
+      if (
+        ref === null ||
+        text === '' ||
+        [...text].length > MAX_EXPRESSION_CHARS ||
+        CONTROL_CHARS.test(text) ||
+        !ISO_UTC_MS.test(c.decidedAt ?? '')
+      ) {
         skipped.push({ ref, reason: 'unreadable-candidate' })
         continue
       }
@@ -73,4 +87,20 @@ export function planExpressions(sets, existingRefs) {
     }
   }
   return { write, skipped }
+}
+
+/**
+ * 세션 기록 본문이 그 후보 문서의 살아 있는(지우지 않은) 세션인가. 워커의 isKnownRecord, belongsTo,
+ * isDeleted 와 같은 기준을 필요한 만큼만 본다(SSOT 는 workers/interview/src/domain/interview/SessionRecord.ts).
+ * 읽을 줄 모르는 판의 기록도 살아 있는 것으로 보지 않는다. 모르는 채로 옮기지 않는다
+ */
+export function isLiveRecord(record, set) {
+  return (
+    typeof record === 'object' &&
+    record !== null &&
+    record.schemaVersion === 1 &&
+    record.sessionId === set?.sessionId &&
+    record.keyId === set?.keyId &&
+    record.deletedAt === null
+  )
 }
