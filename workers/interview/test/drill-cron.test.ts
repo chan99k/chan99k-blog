@@ -18,13 +18,13 @@ beforeAll(() => {
   fetchMock.disableNetConnect();
 });
 
-async function runCron() {
+async function runCron(over: Partial<typeof env> = {}) {
   const controller = createScheduledController({
     scheduledTime: SCHEDULED,
     cron: "0 22 * * *",
   });
   const ctx = createExecutionContext();
-  await worker.scheduled(controller, { ...env, SLACK_DRILL_WEBHOOK_URL: WEBHOOK }, ctx);
+  await worker.scheduled(controller, { ...env, SLACK_DRILL_WEBHOOK_URL: WEBHOOK, ...over }, ctx);
   await waitOnExecutionContext(ctx);
 }
 
@@ -57,5 +57,28 @@ describe("scheduled()", () => {
     // 웹훅 URL은 로그에 남지 않는다
     expect(lines.join("\n")).not.toContain("hooks.slack.com");
     log.mockRestore();
+  });
+});
+
+describe("scheduled() 가 실패할 때", () => {
+  it("오류의 종류만 로그에 남긴다. 문구에 든 키와 주체의 주소는 남지 않는다", async () => {
+    const email = env.OWNER_EMAIL.toLowerCase();
+    // 어떤 메서드를 불러도 키와 주소가 든 문구로 던지는 DRILLS
+    const failing = new Proxy(env.DRILLS, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop);
+        if (typeof value !== "function") return value;
+        return () => Promise.reject(new TypeError(`KV GET failed: 503 drill:owner:${email}:2026-09-28\n둘째 줄`));
+      },
+    }) as KVNamespace;
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runCron({ DRILLS: failing });
+      const lines = error.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[drill] cron failed kind=TypeError"]);
+      expect(lines.join("\n").toLowerCase()).not.toContain(email);
+    } finally {
+      error.mockRestore();
+    }
   });
 });
