@@ -3,6 +3,7 @@ import {
   expressionFile,
   fileNameOf,
   isLiveRecord,
+  parseExportArgs,
   planExpressions,
   refInFile,
   setsMatchingKeys,
@@ -200,3 +201,26 @@ describe('setsMatchingKeys: KV 키와 본문의 주인 대조 (C9K-439)', () => 
   })
 })
 
+describe('parseExportArgs (C9K-439)', () => {
+  it('플래그를 읽는다', () => {
+    expect(parseExportArgs([])).toEqual({ local: false, persistTo: undefined, dryRun: false })
+    expect(parseExportArgs(['--local', '--persist-to', '/tmp/x', '--dry-run'])).toEqual({
+      local: true,
+      persistTo: '/tmp/x',
+      dryRun: true,
+    })
+  })
+
+  it('--persist-to --local 순서로 주어도 --local 을 디렉터리로 읽지 않는다', () => {
+    expect(parseExportArgs(['--persist-to', '--local'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
+    expect(parseExportArgs(['--persist-to', '--dry-run', '--local'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
+  })
+
+  it('--persist-to 뒤에 아무것도 없으면 멈춘다', () => {
+    expect(parseExportArgs(['--local', '--persist-to'])).toEqual({ error: expect.stringContaining('--persist-to 뒤에 디렉터리') })
+  })
+
+  it('--local 없이 --persist-to 를 주면 운영을 읽게 되므로 멈춘다', () => {
+    expect(parseExportArgs(['--persist-to', '/tmp/x'])).toEqual({ error: expect.stringContaining('--local 과 함께') })
+  })
+})

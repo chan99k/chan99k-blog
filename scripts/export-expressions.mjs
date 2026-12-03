@@ -18,27 +18,20 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isLiveRecord, planExpressions, refInFile, setsMatchingKeys } from './expressions-plan.mjs'
+import { isLiveRecord, parseExportArgs, planExpressions, refInFile, setsMatchingKeys } from './expressions-plan.mjs'
 
 const REPO_ROOT = join(import.meta.dirname, '..')
 const WORKER_DIR = join(REPO_ROOT, 'workers', 'interview')
 const OUT_DIR = join(REPO_ROOT, 'content', 'expressions')
-const local = process.argv.includes('--local')
+const args = parseExportArgs(process.argv.slice(2))
+if ('error' in args) {
+  console.error(args.error)
+  process.exit(1)
+}
+const { local, persistTo, dryRun } = args
 // 로컬 KV 는 바인딩 이름으로 찾으므로 기본 설정(placeholder ID)으로도 맞는 곳을 읽는다
 const CONFIG = local ? 'wrangler.toml' : 'wrangler.deploy.toml'
 const PREFIX = 'candidate:'
-const persistAt = process.argv.indexOf('--persist-to')
-const persistTo = persistAt !== -1 ? process.argv[persistAt + 1] : undefined
-// --local 없이 --persist-to 를 주면 운영을 읽게 된다. 조용히 무시하지 않고 멈춘다
-if (persistTo !== undefined && !local) {
-  console.error('[expressions] --persist-to 는 --local 과 함께만 씁니다. 운영 KV 를 읽으려면 둘 다 빼세요')
-  process.exit(1)
-}
-if (persistAt !== -1 && !persistTo) {
-  console.error('[expressions] --persist-to 뒤에 디렉터리가 없습니다')
-  process.exit(1)
-}
-const dryRun = process.argv.includes('--dry-run')
 
 if (!local && !existsSync(join(WORKER_DIR, CONFIG))) {
   console.error(`[expressions] ${CONFIG} 가 없습니다. 기본 설정은 placeholder KV ID 라 엉뚱한 곳을 읽습니다`)

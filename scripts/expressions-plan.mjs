@@ -135,3 +135,29 @@ export function setsMatchingKeys(entries) {
   return { sets, mismatched }
 }
 
+/**
+ * export-expressions.mjs 의 인자. 잘못 주면 error 를 돌려준다(스크립트가 찍고 멈춘다).
+ * `--persist-to` 바로 뒤의 값이 다른 플래그(`--` 로 시작)이면 디렉터리로 읽지 않는다. 예전에는
+ * `--persist-to --local` 이 `--local` 이라는 디렉터리를 읽었다(C9K-439)
+ *
+ * @param {string[]} argv process.argv.slice(2)
+ * @returns {{ local: boolean, persistTo: string | undefined, dryRun: boolean } | { error: string }}
+ */
+export function parseExportArgs(argv) {
+  const local = argv.includes('--local')
+  const dryRun = argv.includes('--dry-run')
+  const at = argv.indexOf('--persist-to')
+  let persistTo
+  if (at !== -1) {
+    const next = argv[at + 1]
+    if (next === undefined || next === '' || next.startsWith('--')) {
+      return { error: '[expressions] --persist-to 뒤에 디렉터리가 없습니다' }
+    }
+    persistTo = next
+  }
+  // --local 없이 --persist-to 를 주면 운영을 읽게 된다. 조용히 무시하지 않고 멈춘다
+  if (persistTo !== undefined && !local) {
+    return { error: '[expressions] --persist-to 는 --local 과 함께만 씁니다. 운영 KV 를 읽으려면 둘 다 빼세요' }
+  }
+  return { local, persistTo, dryRun }
+}
