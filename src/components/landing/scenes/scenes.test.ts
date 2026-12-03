@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { projects } from "../../../../.velite";
+import { SCENES_SOURCE, composedSceneSlugs } from "../../../../scripts/scene-leak.mjs";
 import { SCENES } from "./index";
 
 /**
@@ -31,5 +33,10 @@ describe("장면 구성 목록", () => {
   it("velite 가 값을 제대로 읽는다(시험의 시험)", () => {
     expect(projects.find((p) => p.slug === "giftify")?.showOnLanding).toBe(true);
     expect(projects.some((p) => p.draft === true && Object.hasOwn(SCENES, p.slug))).toBe(false);
+  });
+
+  it("누출 검사(scripts/scene-leak.mjs)가 소스에서 읽은 구성 목록이 실제 SCENES 와 같다", () => {
+    // 검사는 TS 를 import 할 수 없어 소스를 읽는다. 모양이 바뀌어 어긋나면 구성 없는 프로젝트의 문구 검사(C9K-447)가 틀린다
+    expect(composedSceneSlugs(readFileSync(SCENES_SOURCE, "utf8")).sort()).toEqual(Object.keys(SCENES).sort());
   });
 });

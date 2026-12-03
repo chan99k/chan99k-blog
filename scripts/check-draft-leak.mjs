@@ -35,14 +35,15 @@
  *      자리표시(prune-placeholder.mjs 가 지운다)가 남아 있지도 않다. 로직은 route-leak.mjs
  *
  * 첫 화면 장면의 문구 추가 (C9K-435): 문구가 프로젝트 파일의 scene 으로 옮겨 갔다.
- *   10. draft 이거나 showOnLanding 이 false 인 프로젝트의 scene 문구(12자 이상)가 out/ 에 없다. 로직은 scene-leak.mjs
+ *   10. draft 이거나 showOnLanding 이 false 이거나 장면 구성(SCENES)이 없는 프로젝트의 scene 문구(12자 이상)가
+ *       out/ 에 없다(C9K-447). 로직은 scene-leak.mjs
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { findFaqLeaks, publishedTexts } from './faq-leak.mjs'
 import { findExpressionLeaks } from './expression-leak.mjs'
 import { findRouteLeaks } from './route-leak.mjs'
-import { findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
+import { SCENES_SOURCE, composedSceneSlugs, findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
 import { PLACEHOLDER } from './prune-placeholder.mjs'
 
 const OUT = 'out'
@@ -72,7 +73,8 @@ const expressions = existsSync('.velite/expressions.json')
   : []
 const draftExpressions = expressions.filter((e) => e.status !== 'published')
 
-const hiddenScenes = projects.filter((p) => isHiddenScene(p) && sceneStrings(p.scene).length > 0)
+const composedScenes = new Set(composedSceneSlugs(readFileSync(SCENES_SOURCE, 'utf8')))
+const hiddenScenes = projects.filter((p) => isHiddenScene(p, composedScenes) && sceneStrings(p.scene).length > 0)
 
 if (
   drafts.length === 0 &&
@@ -168,8 +170,8 @@ leaks.push(...findFaqLeaks(faqs, files, publishedTexts(posts, projects)))
 const publicFaqTexts = faqs.filter((f) => f.status === 'published').flatMap((f) => [f.question, f.answerText ?? ''])
 leaks.push(...findExpressionLeaks(expressions, files, [...publishedTexts(posts, projects), ...publicFaqTexts]))
 
-// 10. 숨긴 프로젝트(draft, showOnLanding false)의 장면 문구. 로직과 이유는 scene-leak.mjs
-leaks.push(...findSceneLeaks(projects, files, publishedTexts(posts, projects)))
+// 10. 숨긴 장면(draft, showOnLanding false, 장면 구성 없음)의 문구. 로직과 이유는 scene-leak.mjs
+leaks.push(...findSceneLeaks(projects, files, composedScenes, publishedTexts(posts, projects)))
 
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)

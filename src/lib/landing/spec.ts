@@ -125,7 +125,24 @@ export function resolveScenes<P extends { slug: string; title: string; summary: 
   fallback: (project: P) => SceneSpec,
 ): Array<{ project: P; spec: SceneSpec }> {
   return projects.map((project) => {
-    const composition = registry[project.slug];
+    // withComposedScene 과 같은 판정이다. 상속 속성(constructor 등)을 구성으로 보지 않는다
+    const composition = Object.hasOwn(registry, project.slug) ? registry[project.slug] : undefined;
     return { project, spec: composition ? composeScene(project, composition) : fallback(project) };
   });
+}
+
+/**
+ * 장면 구성이 있는 프로젝트만 문구(scene)를 남긴다(C9K-447). 구성이 없는 프로젝트는 기본 장면으로 나와
+ * scene 을 그리지 않는데, 넘기면 화면에 안 보여도 문구 전체가 페이지 데이터(RSC payload)에 실린다.
+ * 구성을 만들기 전에 미리 써 둔 문구가 공개되지 않도록 서버가 컴포넌트에 넘기기 전에 뺀다.
+ * scripts/scene-leak.mjs 가 같은 기준으로 out/ 을 검사한다.
+ */
+export function withComposedScene<P extends { slug: string; scene?: SceneCopy }>(
+  project: P,
+  registry: SceneRegistry,
+): P {
+  if (Object.hasOwn(registry, project.slug)) return project;
+  const rest = { ...project };
+  delete rest.scene;
+  return rest;
 }
