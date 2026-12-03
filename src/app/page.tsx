@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllPosts, getAllProjects } from "@/lib/content";
-import { featuredFirst, highlightPosts } from "@/lib/landing";
+import { highlightPosts, landingProjects } from "@/lib/landing";
 import { createMetadata } from "@/lib/metadata";
 import { CONTACTS, INTRO, MOTTO, POSTS_SECTION, ROLE, STACK } from "@/lib/profile";
 import CardRow from "@/components/board/CardRow";
 import PostCard from "@/components/board/PostCard";
-import ProjectCard from "@/components/board/ProjectCard";
 import InviteNotice from "@/components/home/InviteNotice";
+import LandingStory from "@/components/landing/LandingStory";
+import ScrollCue from "@/components/landing/ScrollCue";
 
 export const metadata: Metadata = createMetadata({
   title: "chan99k's",
@@ -23,17 +24,30 @@ const SECTION_TITLE =
 /**
  * 첫 화면. 포트폴리오 본체다(ADR-045 결정 1). `/about-me` 가 여기로 합쳐졌다.
  *
- * 표어와 소개, 프로젝트, 글 하이라이트를 정적인 모습으로 세로로 놓는다. 스크롤에 묶인 장면과
- * 실은 다른 조각의 일이다. 움직임에 기대는 내용이 없어, 움직임을 줄이는 설정에서도 모두 보인다.
+ * 표어와 소개 뒤로 프로젝트 장면(LandingStory)이 이어지고 끝에 글 하이라이트가 온다. 장면의
+ * 순서와 노출은 프로젝트 파일의 landingOrder 와 showOnLanding 이 정한다. 장면의 내용은 정적 HTML 에
+ * 모두 있어서, JS 가 없거나 움직임을 줄이는 설정에서도 펼쳐진 모습으로 읽힌다.
  *
  * 비어 있는 구획은 그리지 않는다. 발행된 글이 없으면 글 구획이 없고, 자기소개를 아직 쓰지
  * 않았으면 그 문단도 없다. 문구는 src/lib/profile.ts 에서만 온다.
  */
 export default function HomePage() {
-  const projects = featuredFirst(getAllProjects());
+  const projects = landingProjects(getAllProjects());
   const posts = highlightPosts(getAllPosts());
+  // 장면 카드가 글로 연결될 수 있는지 판단할 때 쓴다. 발행된 글의 slug 만 클라이언트로 간다
+  const publishedPostSlugs = getAllPosts().map((post) => post.slug);
+  const storyProjects = projects.map(({ slug, title, summary, techStack, permalink, startDate, endDate }) => ({
+    slug,
+    title,
+    summary,
+    techStack,
+    permalink,
+    startDate,
+    endDate,
+  }));
 
   return (
+    <>
     <div className="mx-auto w-full max-w-[var(--width-wide)] px-[var(--spacing-page-mobile)] md:px-[var(--spacing-page)]">
       <div className="mx-auto max-w-[var(--width-narrow)] pt-8 empty:hidden">
         <InviteNotice />
@@ -86,24 +100,21 @@ export default function HomePage() {
             ))}
           </ul>
         )}
+
+        {projects.length > 0 && <ScrollCue targetId={`scene-${projects[0].slug}`} label="프로젝트" />}
       </header>
 
+    </div>
+
+      <LandingStory projects={storyProjects} publishedPostSlugs={publishedPostSlugs} />
+
+    <div className="mx-auto w-full max-w-[var(--width-wide)] px-[var(--spacing-page-mobile)] md:px-[var(--spacing-page)]">
       {projects.length > 0 && (
-        <section aria-labelledby="landing-projects" className="animate-fade-in animate-delay-1 pb-20">
-          <div className="mb-6 flex flex-wrap items-baseline justify-between gap-3">
-            <h2 id="landing-projects" className={SECTION_TITLE} style={{ fontFamily: "var(--font-heading)" }}>
-              프로젝트
-            </h2>
-            <Link href="/projects" className="filter-chip">
-              프로젝트 모두 보기 →
-            </Link>
-          </div>
-          <div className="board-grid">
-            {projects.map((project) => (
-              <ProjectCard key={project.slug} project={project} as="h3" />
-            ))}
-          </div>
-        </section>
+        <div className="flex justify-center pb-16 pt-4">
+          <Link href="/projects" className="filter-chip">
+            프로젝트 모두 보기 →
+          </Link>
+        </div>
       )}
 
       {posts.length > 0 && (
@@ -129,5 +140,6 @@ export default function HomePage() {
         </section>
       )}
     </div>
+    </>
   );
 }
