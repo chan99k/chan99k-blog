@@ -114,6 +114,9 @@ scene:                                    # 첫 화면 장면의 문구 (아래 
   `recording`(`src` 가 없으면 카드를 내보내지 않는다) 중 하나다
 - `draft: true` 이거나 `showOnLanding: false` 인 프로젝트의 `scene` 은 산출물에 나가지 않는다.
   빌드의 `check-draft-leak.mjs` 가 12자 이상의 문구를 찾아 막는다
+- 장면 구성(`src/components/landing/scenes/index.ts` 의 `SCENES`)이 아직 없는 프로젝트의 `scene` 도
+  나가지 않는다. 그 프로젝트는 기본 장면(제목과 요약)으로 나온다. 그래서 구성보다 문구를 먼저 써 둬도 된다.
+  공개되는 시점은 `SCENES` 에 줄을 더하는 커밋이다(C9K-447)
 - frontmatter 의 `#` 주석은 화면에 나가지 않는다. 소유자가 확인할 자리를 거기에 남긴다
 
 ---
