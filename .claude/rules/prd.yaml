@@ -94,7 +94,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
           주별 세션 수와 주제 분포, 오늘의 질문 기록(오늘의 질문 답변) 보기가 있다.
           API 는 `/api/admin/interview/history*` 이고 owner 전용이다. 배포 전이다
         - 표현 후보와 승인(조각 7b, C9K-430). `/interview/review` 에서 끝난 면접의 소유자 답변으로 후보를
-          뽑고(소유자가 누를 때만, 예산 3턴), 근거 구절과 나란히 보며 고쳐서 승인하거나 버린다. 후보는 DRILLS KV 의
+          뽑고(소유자가 누를 때만, 예산 4턴), 근거 구절과 나란히 보며 고쳐서 승인하거나 버린다. 후보는 DRILLS KV 의
           candidate:{keyId}:{sessionId} 에 있다. 승인한 문단은 맥의 scripts/export-expressions.mjs 가
           content/expressions/ 의 draft 파일로 옮기고 소유자가 published 로 바꾼다. 다시 보기에 후보와 처리 결과,
           통계에 승인 비율이 붙는다. API 는 `/api/admin/interview/review*`. 배포 전이다
