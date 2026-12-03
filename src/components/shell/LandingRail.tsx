@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { readOwnerHint } from "@/lib/ownerHint";
 import { MenuIcon } from "./icons";
 import LeftRail from "./LeftRail";
+import { focusAfterCollapse, focusAfterExpand, spotOf, viaOfClick, type RailVia } from "./railFocus";
 import { useDismiss } from "./useDismiss";
 import { useOwnerHint } from "./useOwnerHint";
 
@@ -29,7 +30,7 @@ export default function LandingRail() {
 
   const navRef = useRef<HTMLElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
-  // 키보드로 펴고 접을 때 포커스가 갈 곳. 펴면 레일의 첫 버튼, 접으면 손잡이다. 누르던 요소가 display:none 이
+  // 키보드로 펴고 접을 때 포커스가 갈 곳(판정은 railFocus.ts). 마우스로 할 때는 옮기지 않는다. 펴면 레일의 첫 버튼, 접으면 손잡이다. 누르던 요소가 display:none 이
   // 되면 포커스가 body 로 떨어져, 다음 Tab 이 본문 첫 링크로 간다. 바뀐 화면이 그려진 뒤에야 줄 수 있어 효과로 준다
   const focusAfter = useRef<"handle" | "rail" | null>(null);
   useEffect(() => {
@@ -39,12 +40,14 @@ export default function LandingRail() {
     else if (target === "rail") navRef.current?.querySelector<HTMLElement>("button, a")?.focus();
   }, [choice]);
 
-  const collapse = (restoreFocus: boolean) => {
-    if (restoreFocus) focusAfter.current = "handle";
+  // 포커스가 있던 곳은 접는 순간에 읽는다. 효과가 돌 때는 다른 핸들러(Esc 로 입력 칸을 푸는 것)가 이미 body 로 옮겨 놓았다
+  const collapse = (via: RailVia) => {
+    const spot = spotOf(document.activeElement, document.body, navRef.current);
+    focusAfter.current = focusAfterCollapse(via, spot);
     setChoice(false);
   };
   // 바깥을 눌러 접을 때는 포커스를 옮기지 않는다. 누른 곳이 포커스를 가져간다
-  useDismiss(choice === true && !owner, (reason) => collapse(reason === "escape"), [navRef]);
+  useDismiss(choice === true && !owner, (reason) => collapse(reason === "escape" ? "keyboard" : "pointer"), [navRef]);
 
   // 속성은 로드할 때 한 번 심긴다. 그 뒤 쿠키가 생기거나 사라졌으면 지금의 쿠키로 맞춘다.
   // useOwnerHint 의 값으로 맞추지 않는다. 하이드레이션 렌더의 값은 서버 스냅숏(false)이라
@@ -64,14 +67,14 @@ export default function LandingRail() {
         data-landing={state}
         aria-label="메뉴 열기"
         aria-expanded={open}
-        onClick={() => {
-          focusAfter.current = "rail";
+        onClick={(e) => {
+          focusAfter.current = focusAfterExpand(viaOfClick(e.detail));
           setChoice(true);
         }}
       >
         <MenuIcon />
       </button>
-      <LeftRail navRef={navRef} panel={null} chatBar landingState={state} onCollapse={() => collapse(true)} />
+      <LeftRail navRef={navRef} panel={null} chatBar landingState={state} onCollapse={(via) => collapse(via)} />
     </>
   );
 }
