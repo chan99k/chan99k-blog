@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
-import { createApp } from "../src/interfaces/http/app";
+import { createApp, guardThrownValues } from "../src/interfaces/http/app";
 import type { Container } from "../src/interfaces/http/container";
 import { sessionCookie } from "../src/interfaces/http/cookie";
 import { safeReturnPath } from "../src/interfaces/http/return-to";
@@ -112,7 +112,7 @@ app.route("/", inner);
 
 // env를 명시적으로 넘긴다. Workers는 런타임이 바인딩을 주지만 Node에는 그런 것이 없어,
 // 넘기지 않으면 c.env가 비고 TOKEN_SIGNING_SECRET이 빈 문자열이 된다(HMAC이 즉시 실패).
-const server = serve({ fetch: (req) => app.fetch(req, env), port: PORT, hostname: "127.0.0.1" }, () => {
+const server = serve({ fetch: guardThrownValues((req: Request) => app.fetch(req, env)), port: PORT, hostname: "127.0.0.1" }, () => {
   console.log(`로컬 면접 서버: http://127.0.0.1:${PORT}/admin  (여기로 먼저 들어가 쿠키를 받는다)`);
   console.log(`정적 화면은 ${NEXT_DEV} 로 프록시합니다 — 다른 탭에서 npm run dev 를 띄워두세요.`);
 });

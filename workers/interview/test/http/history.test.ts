@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { kvDrillStore } from "../../src/infrastructure/kv/KvDrillStore";
-import { createApp } from "../../src/interfaces/http/app";
+import { createApp, guardThrownValues } from "../../src/interfaces/http/app";
 import { containerFor } from "../../src/interfaces/http/container";
 
 const ME = "owner:history@example.com";
@@ -543,6 +543,36 @@ describe("처리되지 않은 오류의 로그", () => {
     const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
     expect(lines).toEqual(["[unhandled] kind=TypeError method=GET route=/api/admin/interview/* stage=auth"]);
     expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+  });
+
+  it("Error 가 아닌 값을 던지면 Hono 는 onError 를 건너뛰고 다시 던진다. 엔트리가 받아 같은 형식으로 남긴다", async () => {
+    const thrown = { key: `session:${ME}:${UNKNOWN_ID}` };
+    const app = createApp({
+      resolve: () => {
+        throw thrown;
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const url = `${BASE}/history/${UNKNOWN_ID}`;
+    // Hono 만으로는 값이 그대로 빠져나가 런타임이 통째로 찍는다
+    await expect(app.request(url, { headers: { cookie } }, env)).rejects.toBe(thrown);
+
+    const fetch = guardThrownValues(app.fetch);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await fetch(new Request(url, { headers: { cookie } }), env, {
+        waitUntil: () => undefined,
+        passThroughOnException: () => undefined,
+        props: {},
+      } as unknown as ExecutionContext);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "INTERNAL_ERROR", message: "서버 내부 오류" });
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[unhandled] kind=other method=GET route=other stage=entry"]);
+      expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("한도 미들웨어에서 난 오류는 핸들러와 같은 라우트지만 단계가 limit 이다", async () => {

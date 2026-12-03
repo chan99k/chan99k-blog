@@ -83,3 +83,23 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
 
   return app;
 }
+
+/**
+ * 엔트리의 fetch 를 감싼다. Hono 는 Error 가 아닌 값(문자열, 객체)이 던져지면 onError 로 보내지
+ * 않고 그대로 다시 던진다(hono-base 의 handleError, compose). 그러면 런타임이 그 값을 통째로
+ * 찍는데, 값에 키나 주소가 들어 있으면 그대로 로그에 남는다. 여기서 받아 onError 와 같은 형식으로
+ * 남기고 같은 500 을 준다. 라우트는 이미 알 수 없어서 route=other stage=entry 다.
+ * Error 는 여기까지 오지 않는다(onError 가 먼저 받는다).
+ */
+export function guardThrownValues<A extends unknown[]>(
+  fetch: (request: Request, ...rest: A) => Response | Promise<Response>,
+): (request: Request, ...rest: A) => Promise<Response> {
+  return async (request, ...rest) => {
+    try {
+      return await fetch(request, ...rest);
+    } catch (thrown) {
+      logUnhandled(thrown, { method: request.method, route: "", stage: "entry" });
+      return Response.json({ error: "INTERNAL_ERROR", message: "서버 내부 오류" }, { status: 500 });
+    }
+  };
+}

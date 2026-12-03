@@ -1,5 +1,5 @@
 import { openDrill } from "./application/usecases/OpenDrill";
-import { createApp } from "./interfaces/http/app";
+import { createApp, guardThrownValues } from "./interfaces/http/app";
 import { containerFor } from "./interfaces/http/container";
 import { logCronFailed, logOpen } from "./interfaces/http/routes/drill";
 import type { Env } from "./types";
@@ -19,7 +19,8 @@ const app = createApp({
 });
 
 export default {
-  fetch: app.fetch,
+  // Error 가 아닌 값이 던져져도 같은 형식의 로그와 500 으로 끝낸다(app.ts)
+  fetch: guardThrownValues(app.fetch),
   /**
    * 매일 아침 오늘의 질문을 연다. 같은 날 owner가 먼저 열었어도 OpenDrill이 읽기만 하고 끝난다.
    * 실패는 로그로만 남긴다. 재시도하지 않는다. owner가 /interview 에서 직접 열 수 있다.
