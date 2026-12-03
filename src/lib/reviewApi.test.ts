@@ -1,0 +1,90 @@
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { MAX_CANDIDATE_CHARS } from "@interview-domain/interview/Candidate";
+import {
+  approvalOf,
+  approvalSummary,
+  classifySession,
+  decideCandidate,
+  listReview,
+  MAX_APPROVED_CHARS,
+  statusLabel,
+} from "./reviewApi";
+import { ApiError, needsOwnerLogin } from "./interviewApi";
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function mockFetch(...responses: Response[]) {
+  const fn = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => responses.shift() ?? json(500, {}));
+  vi.stubGlobal("fetch", fn);
+  return fn;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const ID = "11111111-2222-4333-8444-555555555555";
+
+describe("reviewApi", () => {
+  it("목록은 owner 경로를 쿠키와 함께 GET 한다", async () => {
+    const fetch = mockFetch(json(200, { pending: [], unclassified: [] }));
+    expect(await listReview()).toEqual({ pending: [], unclassified: [] });
+    expect(fetch).toHaveBeenCalledWith("/api/admin/interview/review", { credentials: "include" });
+  });
+
+  it("뽑기는 세션 경로에 POST 한다", async () => {
+    const fetch = mockFetch(json(201, { candidates: [], truncated: false }));
+    await classifySession(ID);
+    expect(fetch).toHaveBeenCalledWith(`/api/admin/interview/review/sessions/${ID}/classify`, {
+      method: "POST",
+      credentials: "include",
+    });
+  });
+
+  it("결정은 후보 경로에 JSON 으로 보내고 바뀐 후보를 돌려준다", async () => {
+    const fetch = mockFetch(json(200, { candidate: { id: "c1", status: "discarded" } }));
+    const candidate = await decideCandidate(ID, "c1", { decision: "discard" });
+    expect(candidate.status).toBe("discarded");
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe(`/api/admin/interview/review/sessions/${ID}/candidates/c1`);
+    expect(init?.body).toBe('{"decision":"discard"}');
+  });
+
+  it("초대 링크의 쿠키로 받은 403 은 로그인 안내로 이어진다", async () => {
+    mockFetch(json(403, { error: "ACCESS_FORBIDDEN", message: "소유자 전용" }));
+    const error = await listReview().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(needsOwnerLogin(error)).toBe(true);
+  });
+});
+
+describe("approvalOf", () => {
+  it("고치지 않았으면 글을 싣지 않는다. 앞뒤 공백만 다른 것도 같다", () => {
+    expect(approvalOf("초안", "초안")).toEqual({ decision: "approve" });
+    expect(approvalOf("초안", " 초안\n")).toEqual({ decision: "approve" });
+  });
+
+  it("고쳤으면 고친 글을 싣는다", () => {
+    expect(approvalOf("초안", "고친 글")).toEqual({ decision: "approve", text: "고친 글" });
+  });
+});
+
+describe("statusLabel / approvalSummary", () => {
+  it("상태를 우리말로, 모르는 상태는 그대로 보여 준다", () => {
+    expect(["pending", "approved", "discarded", "later"].map(statusLabel)).toEqual(["대기 중", "승인됨", "버림", "later"]);
+  });
+
+  it("승인 비율은 전체 후보에 대한 승인이고, 후보가 없으면 줄이 없다", () => {
+    expect(approvalSummary({ total: 4, approved: 1, pending: 2, discarded: 1 })).toBe(
+      "표현 후보 4개 가운데 1개 승인 (25%), 대기 2개, 버림 1개",
+    );
+    expect(approvalSummary({ total: 0, approved: 0, pending: 0, discarded: 0 })).toBeNull();
+    expect(approvalSummary(null)).toBeNull();
+    expect(approvalSummary(undefined)).toBeNull();
+  });
+
+  it("화면의 글자 수 상한이 워커와 같다", () => {
+    expect(MAX_APPROVED_CHARS).toBe(MAX_CANDIDATE_CHARS);
+  });
+});

@@ -6,6 +6,7 @@ import type {
   Topic,
 } from "@interview-domain/interview/SessionRecord";
 import { throwFromResponse, type ChatMessage } from "./interviewApi";
+import type { CandidateView } from "./reviewApi";
 
 /**
  * 면접 기록 API 클라이언트 (ADR-045 결정 10). 서버 쪽 라우트는
@@ -28,12 +29,15 @@ export interface HistoryDetail {
   messages: ChatMessage[] | null;
   /** 만들지 못했거나 지웠으면 null */
   report: StoredReport | null;
-  /** 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 비어 있다 */
-  candidates: unknown[];
+  /**
+   * 표현 후보와 처리 결과(조각 7b). 아직 뽑지 않았으면 null, 뽑았는데 고를 문단이 없었으면 빈 배열이다.
+   * 예전 워커는 항상 빈 배열을 보냈다
+   */
+  candidates: CandidateView[] | null;
   /** 저장된 값이 손상돼 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
-  unreadable?: ("transcript" | "report")[];
+  unreadable?: ("transcript" | "report" | "candidates")[];
   /** 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 다시 시도하면 된다 */
-  unavailable?: ("transcript" | "report")[];
+  unavailable?: ("transcript" | "report" | "candidates")[];
 }
 
 export async function listHistory(): Promise<HistoryList> {
