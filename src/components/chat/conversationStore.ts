@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { focusAfterSourceClose } from "@/lib/citeCard";
 
 /**
  * 대화창의 상태를 채팅바와 출처 패널이 함께 쓴다(chatBarStore.ts 와 같은 방식).
@@ -40,6 +41,14 @@ let loaded = false;
 let counter = 0;
 // 번호 칩을 눌렀던 요소. 패널을 Esc 로 닫으면 포커스가 여기로 돌아온다
 let trigger: HTMLElement | null = null;
+// 그 칩을 키보드로 눌렀는가. 마우스로 열었으면 돌아온 칩에 호버 카드를 띄우지 않는다(C9K-440)
+let triggerByKeyboard = true;
+// 포커스를 조용히 돌려주는 동안만 true. 칩의 onFocus 가 카드를 띄울지 이걸로 가른다
+let quietFocus = false;
+/** 지금 들어오는 포커스가 패널을 닫고 돌아오는 것이고 카드를 띄우지 말아야 하는가 */
+export function isQuietFocus(): boolean {
+  return quietFocus;
+}
 const listeners = new Set<() => void>();
 
 function persist(): void {
@@ -113,9 +122,10 @@ export function setExpanded(expanded: boolean): void {
   emit({ ...state, expanded });
 }
 
-export function openSource(source: OpenSource, from: HTMLElement | null): void {
+export function openSource(source: OpenSource, from: HTMLElement | null, byKeyboard = true): void {
   getSnapshot();
   trigger = from;
+  triggerByKeyboard = byKeyboard;
   emit({ ...state, source });
 }
 
@@ -125,5 +135,13 @@ export function closeSource(restoreFocus = false): void {
   const back = trigger;
   trigger = null;
   emit({ ...state, source: null });
-  if (restoreFocus && back && back.isConnected) back.focus();
+  if (!restoreFocus || !back) return;
+  const target = focusAfterSourceClose(triggerByKeyboard, back.isConnected);
+  if (!target) return;
+  quietFocus = target === "chip-quiet";
+  try {
+    back.focus();
+  } finally {
+    quietFocus = false;
+  }
 }

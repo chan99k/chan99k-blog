@@ -14,6 +14,7 @@ import {
 } from "./icons";
 import OwnerMenu from "./OwnerMenu";
 import RailThemeToggle from "./RailThemeToggle";
+import { viaOfClick, type RailVia } from "./railFocus";
 import { useShellPathname } from "./useShellPathname";
 
 function RailLink({
@@ -52,7 +53,7 @@ type Props = {
   /** 이 화면에 채팅바가 있는가 */
   chatBar: boolean;
   /** 첫 화면처럼 레일 자체를 접을 수 있는 화면에서, 맨 위 버튼이 레일을 접는다 */
-  onCollapse?: () => void;
+  onCollapse?: (via: RailVia) => void;
   navRef?: React.RefObject<HTMLElement | null>;
   /** 첫 화면의 레일이 펴졌는지. globals.css 가 이 값으로 레일을 보이고 감춘다(LandingRail.tsx) */
   landingState?: "auto" | "open" | "closed";
@@ -76,7 +77,7 @@ export default function LeftRail({ panel, chatBar, onCollapse, navRef, landingSt
     <nav ref={navRef} aria-label="주 메뉴" className="shell-rail hidden md:flex" data-landing={landingState}>
       <div className="shell-rail-group">
         {onCollapse ? (
-          <button type="button" className="shell-rail-icon" aria-label="메뉴 접기" onClick={onCollapse}>
+          <button type="button" className="shell-rail-icon" aria-label="메뉴 접기" onClick={(e) => onCollapse(viaOfClick(e.detail))}>
             <ChevronLeftIcon />
             <span className="shell-tooltip" role="tooltip">
               메뉴 접기
