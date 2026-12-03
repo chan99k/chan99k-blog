@@ -335,6 +335,94 @@ describe("classifySession: 리뷰에서 나온 경우 (C9K-430 PR #23 리뷰)", 
     expect(w.accrued()).toBe(CLASSIFY_COST_TURNS);
   });
 
+  it("지우기가 후보를 지운 뒤, 기록을 고치기 전에 분류가 저장하고 확인을 끝내도 후보가 남지 않는다 (C9K-438 PR #28 리뷰)", async () => {
+    const w = await world();
+    // 지우기의 진행 세션 사본 지우기(후보 remove 다음, 기록 고침 앞)에 게이트를 건다
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let reached: () => void = () => undefined;
+    const atGate = new Promise<void>((resolve) => (reached = resolve));
+    const sessions: SessionStore = {
+      ...w.sessions,
+      remove: async (id) => {
+        reached();
+        await gate;
+        await w.sessions.remove(id);
+      },
+    };
+    // 분류는 저장 직전의 확인을 마친 뒤, 지우기를 시작해 게이트(후보를 지운 뒤)까지 보내고 저장한다
+    let deleting: Promise<unknown> = Promise.resolve();
+    const candidates: CandidateStore = {
+      ...w.candidates,
+      save: async (set) => {
+        deleting = deleteSessionHistory({ ...w, sessions }, { keyId: ME, sessionId: S1, now: NOW });
+        await atGate;
+        await w.candidates.save(set);
+      },
+    };
+    // 분류는 지우기가 기록을 고치기 전에 끝난다(사후 확인은 아직 살아 있는 기록을 본다)
+    await classifySession({ ...w, candidates }, { keyId: ME, sessionId: S1, now: NOW });
+    open();
+    await deleting;
+
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).session.deletedAt).not.toBeNull();
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("기록을 고친 뒤의 후보 지우기가 실패해도 지우기는 성공하고, 남은 것은 다시 보기가 알린다 (C9K-438 PR #28 리뷰)", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const saved = (await w.candidates.find({ keyId: ME, sessionId: S1 })) as { kind: "value"; value: unknown };
+    let removes = 0;
+    const racing: CandidateStore = {
+      ...w.candidates,
+      remove: async (of) => {
+        removes += 1;
+        if (removes > 1) throw new Error("KV 일시 오류");
+        await w.candidates.remove(of);
+        // 첫 지우기 바로 뒤에 겹친 분류가 저장했다
+        await w.candidates.save(saved.value as Parameters<CandidateStore["save"]>[0]);
+      },
+    };
+    const summary = await deleteSessionHistory({ ...w, candidates: racing }, { keyId: ME, sessionId: S1, now: NOW });
+    expect(summary?.deletedAt).not.toBeNull();
+    expect(removes).toBe(2);
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(true);
+  });
+
+  it("저장 뒤의 확인에서 기록이 손상됐거나 모르는 판이면 방금 쓴 후보를 지우지 않는다. 사라졌으면 지운다 (C9K-438 PR #28 리뷰)", async () => {
+    for (const [after, kept] of [
+      ["corrupt", true],
+      ["future", true],
+      ["missing", false],
+    ] as const) {
+      const w = await world();
+      let saved = false;
+      const candidates: CandidateStore = {
+        ...w.candidates,
+        save: async (set) => {
+          await w.candidates.save(set);
+          saved = true;
+        },
+      };
+      const records = {
+        ...w.records,
+        findRecord: async (keyId: string, sessionId: string) => {
+          if (!saved) return w.records.findRecord(keyId, sessionId);
+          if (after === "corrupt") return { kind: "corrupt" as const };
+          if (after === "future") return { kind: "value" as const, value: { ...record(ME, S1), schemaVersion: 99 } };
+          return { kind: "missing" as const };
+        },
+      };
+      const outcome = await classifySession({ ...w, records, candidates }, { keyId: ME, sessionId: S1, now: NOW }).then(
+        () => "ok",
+        (e: unknown) => (e instanceof AppError ? e.code : String(e)),
+      );
+      expect([after, outcome]).toEqual([after, kept ? "ok" : "TRANSCRIPT_GONE"]);
+      expect([after, w.candidates.keys().length]).toEqual([after, kept ? 1 : 0]);
+    }
+  });
+
   it("저장 뒤의 확인에서 저장소가 실패하면 방금 쓴 후보를 지우지 않고 결과를 돌려준다 (C9K-438)", async () => {
     const w = await world();
     let saved = false;
