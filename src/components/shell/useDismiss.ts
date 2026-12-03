@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { claimEscape } from "./escapeLayer";
 
 /** 키보드(Esc)로 닫았는가, 바깥을 눌러 닫았는가. 키보드로 닫을 때만 포커스를 돌려줄 일이 생긴다 */
 export type DismissReason = "escape" | "outside";
@@ -23,7 +24,10 @@ export function useDismiss(
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") latest.current.onDismiss("escape");
+      if (e.key !== "Escape") return;
+      // Esc 한 번은 한 겹만 닫는다(C9K-444). 닫았다고 표시해 두면 채팅 입력 칸의 blur 같은 뒤따르는 처리가 건너뛴다
+      claimEscape(e);
+      latest.current.onDismiss("escape");
     };
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node | null;

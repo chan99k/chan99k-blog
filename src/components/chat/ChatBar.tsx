@@ -26,6 +26,7 @@ import {
 } from "./conversationStore";
 import { useFaq } from "./useFaq";
 import { useSearchIndex } from "./useSearchIndex";
+import { isEscapeClaimed } from "@/components/shell/escapeLayer";
 
 const INPUT_ID = "chatbar-input";
 const LIST_ID = "chatbar-suggestions";
@@ -206,6 +207,8 @@ export default function ChatBar() {
         return;
       }
       if (e.key === "Escape") {
+        // 레일 같은 다른 겹이 이 Esc 로 이미 닫혔으면 한 겹만 닫는다(C9K-444). 입력 칸 포커스도 그대로 둔다
+        if (isEscapeClaimed(e)) return;
         const current = readConversation();
         if (current.source) {
           e.preventDefault();
