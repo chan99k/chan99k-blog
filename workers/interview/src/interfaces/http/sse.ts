@@ -110,3 +110,35 @@ export function withoutClosingTail(source: AsyncIterable<string>): {
   }
   return { stream: strip(), raw: () => full };
 }
+
+/**
+ * 채팅의 SSE(C9K-432). 글은 글자 단위로 흘리고(`text`), 끝에 검증한 답 전체를 한 덩어리로 보낸다(`answer`).
+ * 화면은 `answer` 를 받으면 흘린 글자를 그것으로 바꾼다. 인용 칩과 카드는 `answer` 에만 있다.
+ * 도중에 실패하면 `error` 를 보낸다(턴은 유스케이스가 이미 환불했다).
+ * 남은 질문 수는 헤더(x-turns-remaining)와 `answer` 둘 다에 싣는다. 헤더는 스트림을 읽기 전에 보인다.
+ */
+export function chatStreamResponse(
+  events: AsyncIterable<{ type: "text"; text: string } | { type: "answer"; [k: string]: unknown }>,
+  turnsRemaining: number | null,
+): Response {
+  const encoder = new TextEncoder();
+  const frame = (data: unknown) => encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        for await (const event of events) controller.enqueue(frame(event));
+      } catch {
+        controller.enqueue(frame({ type: "error", message: "답을 만들지 못했습니다. 질문 수는 차감되지 않았습니다" }));
+      } finally {
+        controller.close();
+      }
+    },
+  });
+  const headers: Record<string, string> = {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    "x-accel-buffering": "no",
+  };
+  if (turnsRemaining !== null) headers["x-turns-remaining"] = String(turnsRemaining);
+  return new Response(stream, { headers });
+}

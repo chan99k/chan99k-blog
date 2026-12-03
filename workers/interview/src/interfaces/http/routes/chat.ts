@@ -1,0 +1,75 @@
+import { Hono } from "hono";
+import { answerChat } from "../../../application/usecases/AnswerChat";
+import { readChatStatus, recordChatConsent } from "../../../application/usecases/ChatConsent";
+import type { ConsentItem } from "../../../domain/chat/Consent";
+import type { HistoryTurn } from "../../../domain/chat/ChatLimits";
+import { AppError } from "../../../errors";
+import type { AppEnv } from "../app";
+import { authMiddleware } from "../auth";
+import { parseJsonBody } from "../body";
+import { chatStreamResponse } from "../sse";
+
+/**
+ * 초대 채팅(ADR-045, 조각 5 C9K-432). 초대 링크로 받은 쿠키(또는 owner 쿠키)가 있어야 한다.
+ * 익명 요청은 authMiddleware 에서 401 로 끝나 모델에 닿지 않는다(ADR-036).
+ * 검색과 프리셋은 이 경로를 쓰지 않는다(정적 자료). 그래서 여기가 막혀도 둘은 동작한다.
+ *
+ * 형식 검사만 여기서 한다(문자열인가, 배열인가). 길이 상한 같은 업무 규칙은 유스케이스가 본다(backend.md).
+ */
+const chat = new Hono<AppEnv>();
+
+/** 지난 대화의 형식 상한. 업무 한도(6턴)는 유스케이스가 자르고, 여기서는 터무니없이 큰 본문만 막는다 */
+const MAX_HISTORY_ITEMS = 50;
+
+chat.use("/api/chat/*", authMiddleware, async (c, next) => {
+  if (!c.get("container").chat) return c.notFound();
+  await next();
+});
+
+chat.get("/api/chat/status", async (c) => c.json(await readChatStatus(c.get("container"), c.get("key"))));
+
+chat.post("/api/chat/consent", async (c) => {
+  const body = await parseJsonBody<{ transfer?: unknown; records?: unknown }>(c.req);
+  const items: ConsentItem[] = [];
+  if (body.transfer === true) items.push("transfer");
+  if (body.records === true) items.push("records");
+  return c.json(await recordChatConsent(c.get("container"), { key: c.get("key"), items, now: new Date() }));
+});
+
+chat.post("/api/chat/ask", async (c) => {
+  const body = await parseJsonBody<{ question?: unknown; history?: unknown }>(c.req);
+  if (typeof body.question !== "string") {
+    throw new AppError("VALIDATION_ERROR", 400, "question은 문자열이어야 합니다");
+  }
+  const history = parseHistory(body.history);
+
+  const container = c.get("container");
+  const ports = container.chat!;
+  const { turnsRemaining, events } = await answerChat(
+    { ...container, ...ports },
+    {
+      key: c.get("key"),
+      question: body.question,
+      history,
+      now: new Date(),
+      onSideEffectFailure: (what) => console.error(`[chat] side effect failed: ${what}`),
+    },
+  );
+  return chatStreamResponse(events, turnsRemaining);
+});
+
+function parseHistory(raw: unknown): HistoryTurn[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > MAX_HISTORY_ITEMS) {
+    throw new AppError("VALIDATION_ERROR", 400, "history 형식이 올바르지 않습니다");
+  }
+  return raw.map((item) => {
+    const t = item as { question?: unknown; answer?: unknown };
+    if (typeof t?.question !== "string" || typeof t?.answer !== "string") {
+      throw new AppError("VALIDATION_ERROR", 400, "history 형식이 올바르지 않습니다");
+    }
+    return { question: t.question, answer: t.answer };
+  });
+}
+
+export default chat;
