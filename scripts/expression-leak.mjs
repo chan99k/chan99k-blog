@@ -10,16 +10,31 @@
  * PIECE_CHARS 글자씩 자른다. 줄 전체도 조각에 넣는다. 12자 미만의 문장으로만 된 줄은 문장 조각이 하나도
  * 남지 않아 검사에서 통째로 빠졌다(C9K-439).
  * 발행된 표현이나 발행된 문서(글, 프로젝트, FAQ)에 이미 있는 조각은 누출로 세지 않는다.
- * 여전히 문장의 일부만 실리거나 다른 말로 바뀌어 실린 경우는 검사 밖이다.
+ *
+ * 공백은 정규화해 비교한다. 조각, 산출물, 발행된 문서 모두 연속된 공백(줄바꿈, 탭 포함)을 한 칸으로
+ * 바꾼다. 마크다운이 줄을 바꿔 그리거나 HTML 이 줄을 감싸도 잡는다.
+ *
+ * 남은 한계(미탐):
+ * - 문장의 일부만 실리거나 다른 말로 바뀌어 실린 경우. 12자 미만의 조각만 실린 경우
+ * - 공백이 아닌 것으로 바뀐 공백. HTML 의 &nbsp;, JSON 안의 이스케이프된 줄바꿈("\n" 두 글자),
+ *   태그 사이에 끼어 갈린 글자(<p>장애가 <b>나면</b>)는 정규화되지 않는다
+ * - 문장 끝 뒤에 공백 없이 이어진 문장(".다음")은 한 문장으로 본다
+ * 남은 한계(오탐):
+ * - 같은 글자가 우연히 다른 공개 문서에 있는데 docTexts 로 넘어오지 않은 경우(예: 코드 블록, 생성된 목록)
  */
 import { MIN_PIECE, needleVariants } from './faq-leak.mjs'
+
+/** 연속된 공백(줄바꿈, 탭 포함)을 한 칸으로 바꾸고 앞뒤를 자른다 */
+export function normalizeSpace(text) {
+  return text.replace(/\s+/g, ' ').trim()
+}
 
 /** 문장 끝이 없는 긴 글을 이 길이씩 자른다 */
 export const PIECE_CHARS = 40
 
 /** 본문을 문장으로, 긴 문장은 PIECE_CHARS 씩 나눈 조각 가운데 MIN_PIECE 이상인 것 */
 export function expressionPieces(expression) {
-  const lines = (expression.raw ?? '').split('\n').map((line) => line.trim())
+  const lines = (expression.raw ?? '').split('\n').map(normalizeSpace)
   const sentences = lines.flatMap((line) => line.split(/(?<=[.!?])\s+/)).map((piece) => piece.trim())
   const pieces = sentences.flatMap((sentence) => {
     const chars = [...sentence]
@@ -39,13 +54,16 @@ export function expressionPieces(expression) {
  */
 export function findExpressionLeaks(expressions, files, docTexts = []) {
   const published = new Set(expressions.filter((e) => e.status === 'published').flatMap(expressionPieces))
-  const knownPublic = (piece) => published.has(piece) || docTexts.some((t) => t.includes(piece))
+  const docs = docTexts.map(normalizeSpace)
+  const knownPublic = (piece) => published.has(piece) || docs.some((t) => t.includes(piece))
+  // 산출물도 공백을 정규화한 글자와 비교한다. 파일마다 한 번만 만든다
+  const bodies = files.map((f) => ({ path: f.path, body: normalizeSpace(f.body) }))
   const leaks = []
   for (const expression of expressions.filter((e) => e.status !== 'published')) {
     for (const piece of expressionPieces(expression)) {
       if (knownPublic(piece)) continue
       for (const needle of needleVariants(piece)) {
-        for (const file of files) {
+        for (const file of bodies) {
           if (file.body.includes(needle)) {
             const shown = piece.length > 40 ? `${piece.slice(0, 40)}…` : piece
             leaks.push(`[expression:${expression.slug}] draft 표현 글자 노출 조각 "${shown}": ${file.path}`)

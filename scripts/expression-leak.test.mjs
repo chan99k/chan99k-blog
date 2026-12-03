@@ -75,3 +75,24 @@ describe('expressionPieces: 짧은 문장으로만 된 줄 (C9K-439)', () => {
   })
 })
 
+describe('findExpressionLeaks: 공백의 차이 (C9K-439)', () => {
+  const piece = '장애가 나면 먼저 로그와 지표를 함께 보고 원인을 좁힙니다.'
+
+  it('산출물에서 공백이 줄바꿈이나 여러 칸으로 바뀌어도 잡는다', () => {
+    for (const body of [
+      '<p>장애가 나면 먼저\n로그와 지표를 함께 보고 원인을 좁힙니다.</p>',
+      '<p>장애가 나면  먼저 로그와\t지표를 함께 보고 원인을 좁힙니다.</p>',
+    ]) {
+      expect(findExpressionLeaks([draft], [file('out/x.html', body)])).toHaveLength(1)
+    }
+  })
+
+  it('원문의 공백이 여러 칸이어도 산출물의 한 칸과 같은 것으로 본다', () => {
+    const spaced = expr('w', 'draft', '장애가 나면   먼저 로그와 지표를 함께 보고 원인을 좁힙니다.')
+    expect(findExpressionLeaks([spaced], [file('out/x.html', `<p>${piece}</p>`)])).toHaveLength(1)
+  })
+
+  it('발행된 문서와 비교할 때도 공백을 정규화한다', () => {
+    expect(findExpressionLeaks([draft], [file('out/x', piece)], [`앞말 장애가 나면 먼저\n로그와 지표를 함께 보고 원인을 좁힙니다. 뒷말`])).toEqual([])
+  })
+})
