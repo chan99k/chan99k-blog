@@ -1,3 +1,5 @@
+import type { ChatConsent } from "../chat/Consent";
+
 /**
  * 면접 접근 주체. owner와 reviewer는 "얼마나 쓸 수 있는가"의 구조 자체가 다르다 —
  * owner는 한도 필드가 아예 없고, reviewer는 시간 윈도우가 아니라 총량·만료로 산다.
@@ -26,6 +28,8 @@ export interface ReviewerKeyRecord {
   lastSeenAt?: string;
   /** 유출 시 즉시 회수. 서명된 토큰은 회수할 수 없으므로 상태는 레코드가 소유한다 */
   revoked?: boolean;
+  /** 채팅의 두 동의(ADR-045 결정 5). 회수처럼 레코드를 읽어 그 위에 얹어 쓴다 */
+  consent?: ChatConsent;
 }
 
 export type KeyRecord = OwnerKeyRecord | ReviewerKeyRecord;
