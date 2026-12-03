@@ -502,6 +502,59 @@ describe("처리되지 않은 오류의 로그", () => {
       spy.mockRestore();
     }
   });
+
+  /** 한 요청을 보내고 남은 로그 줄을 돌려준다. 응답은 500 이어야 한다 */
+  async function unhandledLines(app: ReturnType<typeof createApp>, url: string, as: string | null = cookie) {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(url, as ? { headers: { cookie: as } } : {}, env);
+      expect(res.status).toBe(500);
+      return spy.mock.calls.map((c) => c.map(String).join(" "));
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("전역 미들웨어에서 난 오류는 그 미들웨어가 등록된 모양을 남긴다", async () => {
+    const app = createApp({
+      resolve: () => {
+        throw new Error(`KV failed ${ME}`);
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
+    expect(lines).toEqual(["[unhandled] kind=Error method=GET route=/*"]);
+    expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+  });
+
+  it("인증 미들웨어에서 난 오류는 그 미들웨어가 등록된 모양을 남긴다", async () => {
+    const app = createApp({
+      resolve: (e) => ({
+        ...containerFor(e),
+        keys: {
+          find: async () => {
+            throw new TypeError(`KV GET failed ${ME}`);
+          },
+          save: async () => undefined,
+        },
+      }),
+      fallback: (c) => c.notFound(),
+    });
+    const lines = await unhandledLines(app, `${BASE}/history/${UNKNOWN_ID}`);
+    expect(lines).toEqual(["[unhandled] kind=TypeError method=GET route=/api/admin/interview/*"]);
+    expect(lines.join("\n")).not.toContain(UNKNOWN_ID);
+  });
+
+  it("fallback 에서 난 오류는 fallback 이 등록된 모양을 남긴다. 요청의 실제 경로는 남지 않는다", async () => {
+    const app = createApp({
+      resolve: containerFor,
+      fallback: () => {
+        throw new RangeError("assets failed");
+      },
+    });
+    const lines = await unhandledLines(app, `https://example.com/posts/${UNKNOWN_ID}`, null);
+    expect(lines).toEqual(["[unhandled] kind=RangeError method=GET route=/*"]);
+  });
 });
 
 describe("손상된 기록의 지우기가 일부 실패할 때", () => {

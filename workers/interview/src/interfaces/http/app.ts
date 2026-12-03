@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { routePath } from "hono/route";
 import { AppError } from "../../errors";
 import type { Container } from "./container";
 import { logUnhandled } from "./error-log";
@@ -63,7 +64,10 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
     // 다만 오류를 통째로 찍지 않는다. KV 오류의 문구에 키가 들어 있으면 키의 주체
     // (owner:{이메일})가 로그에 남는다. 종류와 라우트의 모양만 남긴다(error-log.ts).
     // 클라이언트 응답에는 싣지 않는다(리뷰어에게 내부 사정 노출 금지).
-    logUnhandled(err, { method: c.req.method, route: c.req.routePath });
+    // routePath(c) 는 오류가 난 핸들러나 미들웨어가 등록된 경로의 모양이다(`/history/:sessionId`).
+    // 요청의 실제 경로가 아니라서 세션 id 가 들어 있지 않다. error-log.ts 의 정규식은 실제 경로도
+    // 통과시키므로 이것이 안전성의 근거다. c.req.routePath 는 hono 4.12 에서 deprecated 다
+    logUnhandled(err, { method: c.req.method, route: routePath(c) });
     return c.json({ error: "INTERNAL_ERROR", message: "서버 내부 오류" }, 500);
   });
 
