@@ -3,7 +3,15 @@
 import { useEffect, useRef, useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
-import { confirmsCleared, deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel } from "@/lib/historyApi";
+import {
+  confirmsCleared,
+  deleteThenRefresh,
+  hasLeftoverCandidates,
+  readHistory,
+  refreshAfterUnreadableDelete,
+  seoulDay,
+  topicLabel,
+} from "@/lib/historyApi";
 import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
@@ -30,6 +38,8 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   const [problem, setProblem] = useState<{ message: string; login: boolean } | null>(null);
   // 손상된 기록을 통째로 치웠다. 보여 줄 요약이 없다
   const [gone, setGone] = useState(false);
+  // 지우기는 성공했는데 상세를 다시 읽지 못했다(C9K-451). 지우기의 실패가 아니라서 지우기 단추 밑에 두지 않는다
+  const [reloadProblem, setReloadProblem] = useState<{ message: string; login: boolean } | null>(null);
   // 지운 면접에 남은 후보를 치웠다(C9K-438). 단추가 사라지므로 포커스를 구획 제목으로 옮기고
   // 늘 그려 두는 status 영역에 결과를 적어 화면 읽기 도구가 읽게 한다
   const [cleared, setCleared] = useState(false);
@@ -47,6 +57,21 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   }
   // 목록용 요약은 멀쩡한데 기록 본문이 깨졌다(C9K-441). 목록에는 보통 기록으로 나와 여기까지 온다.
   // 저장소의 일시적인 실패(INTERNAL_ERROR)와 달리 다시 열어도 같으니 지우기를 권한다
+  if (reloadProblem !== null) {
+    return (
+      <p role="alert" className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+        기록은 지웠지만 지운 뒤의 상세를 다시 읽지 못했습니다. {reloadProblem.message} 새로 고쳐 주세요.
+        {reloadProblem.login ? (
+          <>
+            {" "}
+            <a href={loginHref} className="underline underline-offset-4">
+              로그인하러 가기
+            </a>
+          </>
+        ) : null}
+      </p>
+    );
+  }
   if (state.phase === "failed" && state.code === "RECORD_UNREADABLE") {
     return (
       <div className="flex flex-col gap-4">
@@ -57,12 +82,11 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           sessionId={sessionId}
           loginHref={loginHref}
           onDeleted={async (session) => {
-            if (session === null) {
-              setGone(true);
-              return;
-            }
-            // 그 사이에 기록이 고쳐져 보통의 지우기가 됐다. 지운 뒤의 상세를 다시 읽는다
-            setDetail(await readHistory(sessionId));
+            // 그 사이에 기록이 고쳐졌으면 지운 뒤의 상세를 다시 읽는다. 읽기가 실패해도 던지지 않는다
+            const outcome = await refreshAfterUnreadableDelete(sessionId, session);
+            if (outcome.kind === "gone") setGone(true);
+            else if (outcome.kind === "detail") setDetail(outcome.detail);
+            else setReloadProblem({ message: outcome.message, login: outcome.login });
           }}
         />
       </div>

@@ -10,7 +10,7 @@ const BODY = { fontFamily: "var(--font-body)", wordBreak: "keep-all", overflowWr
 interface Props {
   sessionId: string;
   loginHref: string;
-  /** 지우기가 끝났다. 손상된 기록을 통째로 치웠으면 null 이다 */
+  /** 지우기가 끝났다. 손상된 기록을 통째로 치웠으면 null 이다. 뒤처리의 실패는 여기서 알리고 던지지 않는다 */
   onDeleted: (session: SessionSummary | null) => void | Promise<void>;
   /** 단추의 글자. 목록과 상세가 다르게 부른다 */
   label?: string;
@@ -31,12 +31,18 @@ export default function UnreadableDelete({ sessionId, loginHref, onDeleted, labe
   async function remove() {
     setDeleting(true);
     setProblem(null);
+    let session: SessionSummary | null;
     try {
-      const session = await deleteHistory(sessionId);
-      setConfirming(false);
-      await onDeleted(session);
+      session = await deleteHistory(sessionId);
     } catch (e) {
       setProblem({ message: messageFor(e), login: needsOwnerLogin(e) });
+      setDeleting(false);
+      return;
+    }
+    // 지우기는 끝났다. 뒤처리(onDeleted)가 던져도 지우기 오류 문구로 보이지 않게 try 밖에서 부른다(C9K-451)
+    setConfirming(false);
+    try {
+      await onDeleted(session);
     } finally {
       setDeleting(false);
     }

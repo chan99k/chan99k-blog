@@ -5,7 +5,7 @@ import type {
   StoredReport,
   Topic,
 } from "@interview-domain/interview/SessionRecord";
-import { throwFromResponse, type ChatMessage } from "./interviewApi";
+import { messageFor, needsOwnerLogin, throwFromResponse, type ChatMessage } from "./interviewApi";
 import type { CandidateView } from "./reviewApi";
 
 /**
@@ -152,6 +152,32 @@ export async function deleteThenRefresh(sessionId: string, current: HistoryDetai
     }),
   );
   return { ok: true, session, detail };
+}
+
+export type UnreadableDeleteOutcome =
+  /** 손상된 기록을 통째로 치웠다. 보여 줄 요약이 없다 */
+  | { kind: "gone" }
+  /** 그 사이에 기록이 고쳐져 보통의 지우기가 됐다. 지운 뒤의 상세다 */
+  | { kind: "detail"; detail: HistoryDetail }
+  /** 지우기는 성공했는데 상세를 다시 읽지 못했다. 지우기의 실패가 아니다 */
+  | { kind: "reloadFailed"; message: string; login: boolean };
+
+/**
+ * 손상된 기록(RECORD_UNREADABLE)의 지우기가 성공한 뒤의 화면 상태(C9K-451). `deleteHistory` 가 돌려준
+ * 요약이 null 이면 통째로 치운 것이고, 아니면 그 사이 기록이 고쳐져 상세를 다시 읽는다. 다시 읽기가
+ * 실패하면 던지지 않고 알린다. 던지면 지우기 단추가 그 실패를 지우기 오류 문구로 보여 주는데, 지우기는
+ * 이미 성공했다.
+ */
+export async function refreshAfterUnreadableDelete(
+  sessionId: string,
+  session: SessionSummary | null,
+): Promise<UnreadableDeleteOutcome> {
+  if (session === null) return { kind: "gone" };
+  try {
+    return { kind: "detail", detail: await readHistory(sessionId) };
+  } catch (e) {
+    return { kind: "reloadFailed", message: messageFor(e), login: needsOwnerLogin(e) };
+  }
 }
 
 const TOPIC_LABELS: Record<Topic, string> = {
