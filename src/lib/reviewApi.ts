@@ -20,6 +20,9 @@ export interface ReviewGroup {
   /** 목록이 아직 기록을 못 봤으면 null */
   session: SessionSummary | null;
   candidates: CandidateView[];
+  /** 예전 워커의 응답에는 없다 */
+  truncated?: boolean;
+  consideredTurns?: number | null;
 }
 
 export interface ReviewList {
@@ -39,6 +42,8 @@ export interface ClassifyResult {
   truncated: boolean;
   /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 예전 워커의 응답에는 없다 */
   dropped?: number;
+  /** 분류기에 넣은 답의 수. truncated 일 때 원문의 답보다 적다. 예전 워커의 응답에는 없다 */
+  consideredTurns?: number;
 }
 
 export async function classifySession(sessionId: string): Promise<ClassifyResult> {
@@ -104,4 +109,12 @@ export function emptyReason(dropped: number | undefined): string {
   return dropped && dropped > 0
     ? `고를 문단이 없었습니다. 모델이 낸 ${dropped}개는 근거가 답변에 그대로 있지 않거나 형식이 틀려 버렸습니다.`
     : "고를 문단이 없었습니다.";
+}
+
+/** 입력 상한 때문에 뒤의 답을 빼고 뽑았을 때의 안내. 잘리지 않았으면 null 이다 */
+export function truncatedNote(truncated: boolean | undefined, consideredTurns: number | null | undefined): string | null {
+  if (!truncated) return null;
+  return typeof consideredTurns === "number"
+    ? `답변이 길어 앞의 ${consideredTurns}턴만 보고 뽑았습니다. 뒤의 답은 보지 않았습니다.`
+    : "답변이 길어 앞의 몇 턴만 보고 뽑았습니다. 뒤의 답은 보지 않았습니다.";
 }

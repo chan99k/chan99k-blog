@@ -36,6 +36,10 @@ export interface HistoryDetail {
   candidates: CandidateView[] | null;
   /** 후보를 뽑을 때 버린 항목의 수. 예전 워커의 응답에는 없다 */
   droppedCandidates?: number;
+  /** 답변이 길어 뒤의 턴을 빼고 뽑았는가. 예전 워커의 응답에는 없다 */
+  candidatesTruncated?: boolean;
+  /** 뽑을 때 분류기에 넣은 답의 수. 모르면 null 이거나 없다 */
+  consideredTurns?: number | null;
   /** 저장된 값이 손상돼 읽지 못한 구획. 그 구획은 null 로 온다. 예전 워커의 응답에는 없을 수 있다 */
   unreadable?: ("transcript" | "report" | "candidates")[];
   /** 저장소가 실패해 지금 내주지 못한 구획. 값은 멀쩡할 수 있다. 다시 시도하면 된다 */

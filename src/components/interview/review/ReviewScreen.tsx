@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { seoulDay, topicLabel, type SessionSummary } from "@/lib/historyApi";
@@ -13,9 +13,11 @@ import {
   decideCandidate,
   emptyReason,
   EXPORT_HINT,
+  truncatedNote,
   listReview,
   MAX_APPROVED_CHARS,
   type CandidateView,
+  type ClassifyResult,
   type ReviewGroup,
   type ReviewList,
 } from "@/lib/reviewApi";
@@ -81,12 +83,21 @@ function ReviewBody({
   loginHref: string;
 }) {
   // 뽑았는데 고를 문단이 없던 면접. 목록에서 빠지므로 한 줄로 알린다
-  const [empty, setEmpty] = useState<{ sessionId: string; dropped: number | undefined }[]>([]);
+  const [empty, setEmpty] = useState<{ sessionId: string; reason: string }[]>([]);
+  // 방금 뽑은 면접 가운데 답변이 길어 앞의 턴만 본 것. 한 번만 뽑을 수 있어 그 사실을 보여 준다
+  const [notes, setNotes] = useState<Record<string, string>>({});
   // 이번에 승인한 수. 승인한 후보는 목록에서 빠지므로, 파일로 옮기는 일이 남았다는 것을 따로 알린다
   const [approved, setApproved] = useState(0);
+  const sectionRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   function decided(sessionId: string, candidate: CandidateView) {
     if (candidate.status === "approved") setApproved((n) => n + 1);
+    // 정한 카드가 사라지면 포커스가 본문으로 떨어진다. 다음 카드의 문단 칸으로, 없으면 구획 제목으로 옮긴다
+    requestAnimationFrame(() => {
+      const next = sectionRef.current?.querySelector("textarea") ?? headingRef.current;
+      next?.focus();
+    });
     const pending = list.pending
       .map((g) =>
         g.sessionId === sessionId ? { ...g, candidates: g.candidates.filter((c) => c.id !== candidate.id) } : g,
@@ -95,19 +106,35 @@ function ReviewBody({
     onChange({ ...list, pending });
   }
 
-  function classified(session: SessionSummary, candidates: CandidateView[], dropped: number | undefined) {
+  function classified(session: SessionSummary, result: ClassifyResult) {
+    const { candidates } = result;
+    const note = truncatedNote(result.truncated, result.consideredTurns);
     const unclassified = list.unclassified.filter((s) => s.sessionId !== session.sessionId);
-    const pending = candidates.length > 0
-      ? [{ sessionId: session.sessionId, session, candidates }, ...list.pending]
-      : list.pending;
-    if (candidates.length === 0) setEmpty((items) => [...items, { sessionId: session.sessionId, dropped }]);
+    const pending =
+      candidates.length > 0
+        ? [
+            {
+              sessionId: session.sessionId,
+              session,
+              candidates,
+              truncated: result.truncated,
+              consideredTurns: result.consideredTurns,
+            },
+            ...list.pending,
+          ]
+        : list.pending;
+    if (note) setNotes((all) => ({ ...all, [session.sessionId]: note }));
+    if (candidates.length === 0) {
+      const reason = [emptyReason(result.dropped), note].filter(Boolean).join(" ");
+      setEmpty((items) => [...items, { sessionId: session.sessionId, reason }]);
+    }
     onChange({ pending, unclassified });
   }
 
   return (
     <div className="flex flex-col gap-12">
-      <section aria-labelledby="review-expressions">
-        <h2 id="review-expressions" className="code-label mb-4">
+      <section aria-labelledby="review-expressions" ref={sectionRef}>
+        <h2 id="review-expressions" ref={headingRef} tabIndex={-1} className="code-label mb-4">
           {"// 면접 표현 후보"}
         </h2>
         {list.pending.length === 0 ? (
@@ -117,7 +144,13 @@ function ReviewBody({
         ) : (
           <ul className="flex flex-col gap-10">
             {list.pending.map((group) => (
-              <Group key={group.sessionId} group={group} onDecided={decided} loginHref={loginHref} />
+              <Group
+                key={group.sessionId}
+                group={group}
+                note={notes[group.sessionId] ?? truncatedNote(group.truncated, group.consideredTurns)}
+                onDecided={decided}
+                loginHref={loginHref}
+              />
             ))}
           </ul>
         )}
@@ -128,7 +161,7 @@ function ReviewBody({
         ) : null}
         {empty.map((item) => (
           <p key={item.sessionId} role="status" className="mt-4 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
-            방금 뽑은 면접: {emptyReason(item.dropped)}
+            방금 뽑은 면접: {item.reason}
           </p>
         ))}
       </section>
@@ -179,16 +212,24 @@ function SessionLine({ session, sessionId }: { session: SessionSummary | null; s
 
 function Group({
   group,
+  note,
   onDecided,
   loginHref,
 }: {
   group: ReviewGroup;
+  /** 답변이 길어 앞의 턴만 보고 뽑았다는 안내. 이번에 뽑은 면접에만 있다 */
+  note: string | null;
   onDecided: (sessionId: string, candidate: CandidateView) => void;
   loginHref: string;
 }) {
   return (
     <li className="border-t border-[var(--border-subtle)] pt-4">
       <SessionLine session={group.session} sessionId={group.sessionId} />
+      {note ? (
+        <p className="mt-2 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+          {note}
+        </p>
+      ) : null}
       <ul className="mt-6 flex flex-col gap-8">
         {group.candidates.map((candidate) => (
           <CandidateCard
@@ -306,7 +347,7 @@ function Unclassified({
   loginHref,
 }: {
   session: SessionSummary;
-  onDone: (session: SessionSummary, candidates: CandidateView[], dropped: number | undefined) => void;
+  onDone: (session: SessionSummary, result: ClassifyResult) => void;
   loginHref: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -316,8 +357,7 @@ function Unclassified({
     setBusy(true);
     setProblem(null);
     try {
-      const { candidates, dropped } = await classifySession(session.sessionId);
-      onDone(session, candidates, dropped);
+      onDone(session, await classifySession(session.sessionId));
     } catch (e) {
       setProblem(problemOf(e));
       setBusy(false);

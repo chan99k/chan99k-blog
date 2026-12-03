@@ -3,6 +3,7 @@ import { MAX_CANDIDATE_CHARS } from "@interview-domain/interview/Candidate";
 import {
   approvalOf,
   emptyReason,
+  truncatedNote,
   approvalSummary,
   classifySession,
   decideCandidate,
@@ -95,5 +96,14 @@ describe("emptyReason", () => {
     expect(emptyReason(2)).toContain("2개는 근거가 답변에 그대로 있지 않거나");
     expect(emptyReason(0)).toBe("고를 문단이 없었습니다.");
     expect(emptyReason(undefined)).toBe("고를 문단이 없었습니다.");
+  });
+});
+
+describe("truncatedNote", () => {
+  it("잘렸을 때만 몇 턴을 봤는지 말한다", () => {
+    expect(truncatedNote(true, 2)).toBe("답변이 길어 앞의 2턴만 보고 뽑았습니다. 뒤의 답은 보지 않았습니다.");
+    expect(truncatedNote(true, null)).toContain("앞의 몇 턴만");
+    expect(truncatedNote(false, 2)).toBeNull();
+    expect(truncatedNote(undefined, undefined)).toBeNull();
   });
 });

@@ -4,7 +4,7 @@ import { useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
 import { deleteHistory, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
-import { emptyReason, EXPORT_HINT, statusLabel, type CandidateView } from "@/lib/reviewApi";
+import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
 import { useLoad } from "./useLoad";
@@ -124,6 +124,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         <Candidates
           candidates={detail.candidates}
           dropped={detail.droppedCandidates}
+          truncated={truncatedNote(detail.candidatesTruncated, detail.consideredTurns)}
           deleted={deleted}
           hasTranscript={session.hasTranscript}
           unreadable={unreadable.includes("candidates")}
@@ -198,6 +199,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
 function Candidates({
   candidates,
   dropped,
+  truncated,
   deleted,
   hasTranscript,
   unreadable,
@@ -205,6 +207,7 @@ function Candidates({
 }: {
   candidates: CandidateView[] | null;
   dropped: number | undefined;
+  truncated: string | null;
   deleted: boolean;
   hasTranscript: boolean;
   unreadable: boolean;
@@ -241,16 +244,25 @@ function Candidates({
       </p>
     );
   }
+  const truncatedLine = truncated ? (
+    <p className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+      {truncated}
+    </p>
+  ) : null;
   if (candidates.length === 0) {
     return (
-      <p className="text-body text-[var(--text-secondary)]" style={BODY}>
-        {emptyReason(dropped)}
-      </p>
+      <div className="flex flex-col gap-2">
+        <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+          {emptyReason(dropped)}
+        </p>
+        {truncatedLine}
+      </div>
     );
   }
   const anyApproved = candidates.some((c) => c.status === "approved");
   return (
     <div className="flex flex-col gap-6">
+      {truncatedLine}
       {anyApproved ? (
         <p className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
           {EXPORT_HINT}
