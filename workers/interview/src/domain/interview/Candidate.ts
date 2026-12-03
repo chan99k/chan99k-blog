@@ -33,7 +33,10 @@ export const MAX_CLASSIFIER_INPUT_CHARS = 12_000;
 
 export type CandidateStatus = "pending" | "approved" | "discarded";
 
-/** 후보가 기대는 답변의 조각. 그 턴의 소유자 답변에 실제로 있는 글자다(공백만 하나로 줄였다) */
+/**
+ * 후보가 기대는 답변의 조각. 모델이 낸 글자가 아니라 그 턴의 소유자 답변에서 떼어 낸 글자다.
+ * 대조할 때만 공백과 줄바꿈의 차이를 무시하고, 저장하는 것은 원문의 그 구간이다
+ */
 export interface Evidence {
   /** 몇 번째 답인가. 1부터. 원문의 user 메시지 순서다 */
   turn: number;
@@ -63,6 +66,11 @@ export interface CandidateSet {
   /** 입력 상한 때문에 뒤의 턴을 빼고 분류했는가 */
   truncated: boolean;
   candidates: Candidate[];
+  /**
+   * 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 후보가 0개일 때 화면이 이유를 말하는 데 쓴다.
+   * 선택 필드다(판을 올리지 않는다). 없으면 0 으로 읽는다
+   */
+  dropped?: number;
 }
 
 const STATUSES: Record<CandidateStatus, true> = { pending: true, approved: true, discarded: true };
@@ -104,6 +112,7 @@ export function isKnownCandidateSet(value: unknown): value is CandidateSet {
     typeof v.keyId === "string" &&
     isIsoTime(v.classifiedAt) &&
     typeof v.truncated === "boolean" &&
+    (v.dropped === undefined || (typeof v.dropped === "number" && Number.isInteger(v.dropped) && v.dropped >= 0)) &&
     Array.isArray(v.candidates) &&
     v.candidates.every(isCandidate)
   );
@@ -248,6 +257,22 @@ export function squash(text: string): string {
   return text.replaceAll(/\s+/g, " ").trim();
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * 모델이 낸 구절을 답변 원문에서 찾아 원문의 그 구간을 돌려준다. 없으면 null 이다.
+ * 공백과 줄바꿈의 차이만 무시한다(공백이 하나 이상인 자리를 같은 것으로 본다). 문장부호, 조사, 대소문자는
+ * 그대로 비교한다. 모델이 글자를 바꿨으면 근거가 아니다.
+ */
+export function locateQuote(answer: string, quote: string): string | null {
+  const words = squash(quote).split(" ").filter((w) => w !== "");
+  if (words.length === 0) return null;
+  const match = new RegExp(words.map(escapeRegExp).join("\\s+")).exec(answer);
+  return match ? match[0] : null;
+}
+
 export interface ParsedCandidates {
   candidates: Candidate[];
   /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 로그에 남긴다 */
@@ -291,15 +316,14 @@ export function parseClassifierOutput(raw: string, answers: readonly AnswerTurn[
     const v = (typeof item === "object" && item !== null ? item : {}) as Record<string, unknown>;
     const answer = answers.find((a) => a.turn === v.turn);
     const text = typeof v.text === "string" ? v.text.trim() : "";
-    const quote = typeof v.quote === "string" ? squash(v.quote) : "";
+    const quote = answer && typeof v.quote === "string" ? locateQuote(answer.answer, v.quote) : null;
     const ok =
       answer !== undefined &&
       text !== "" &&
       chars(text) <= MAX_CANDIDATE_CHARS &&
-      quote !== "" &&
-      chars(quote) <= MAX_QUOTE_CHARS &&
-      squash(answer.answer).includes(quote);
-    if (!ok) {
+      quote !== null &&
+      chars(quote) <= MAX_QUOTE_CHARS;
+    if (!ok || quote === null || answer === undefined) {
       dropped += 1;
       continue;
     }
@@ -321,6 +345,7 @@ export function candidateSetOf(input: {
   classifiedAt: string;
   truncated: boolean;
   candidates: Candidate[];
+  dropped?: number;
 }): CandidateSet {
   return { schemaVersion: 1, ...input };
 }

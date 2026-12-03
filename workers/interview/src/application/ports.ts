@@ -132,6 +132,14 @@ export interface CandidateStore {
   list(keyId: string): Promise<CandidateListing>;
   /** 그 세션의 후보 문서를 지운다. 이미 없어도 조용히 성공한다 */
   remove(of: ArchiveRef): Promise<void>;
+  /**
+   * 그 세션을 "분류 중"으로 표시한다. 이미 표시가 있으면 false 다. 연달아 누른 요청이 모델을 두 번
+   * 부르지 않게 하려는 짧은 표시이고 잠금이 아니다(KV 에 조건부 쓰기가 없어 읽기와 쓰기 사이에 틈이
+   * 남는다). 표시는 어댑터가 정한 시간이 지나면 저절로 사라진다. 분류가 도중에 죽어도 영영 막히지 않는다
+   */
+  claim(of: ArchiveRef): Promise<boolean>;
+  /** "분류 중" 표시를 지운다. 이미 없어도 조용히 성공한다 */
+  release(of: ArchiveRef): Promise<void>;
 }
 
 /**

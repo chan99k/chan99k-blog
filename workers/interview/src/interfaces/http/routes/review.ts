@@ -53,7 +53,7 @@ export function registerReviewRoutes(interview: Hono<AppEnv>): void {
       now: new Date(),
     });
     logClassified(sessionId, result);
-    return c.json({ candidates: result.candidates, truncated: result.truncated }, 201);
+    return c.json({ candidates: result.candidates, truncated: result.truncated, dropped: result.dropped }, 201);
   });
 
   interview.post("/api/admin/interview/review/sessions/:sessionId/candidates/:candidateId", async (c) => {

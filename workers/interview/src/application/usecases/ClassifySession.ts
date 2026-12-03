@@ -36,7 +36,7 @@ export interface ClassifySessionDeps {
 export interface ClassifySessionResult {
   candidates: CandidateView[];
   truncated: boolean;
-  /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 화면에는 보내지 않고 라우트가 로그로 남긴다 */
+  /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 후보가 0개일 때 화면이 이유로 보여 주고 로그에도 남긴다 */
   dropped: number;
   /** 모델을 불렀는가. 답이 하나도 없는 세션은 부르지 않는다 */
   calledModel: boolean;
@@ -59,12 +59,21 @@ export interface ClassifySessionResult {
  * 누적한다.
  *
  * 이미 후보 문서가 있는 세션은 다시 돌리지 않는다(409). 비용이 두 번 나가고, 소유자가 이미 내린
- * 결정을 덮어쓰게 된다. 실패하면 아무것도 저장하지 않으므로 다시 누를 수 있다.
- * NOTE 확인과 쓰기 사이에 잠금이 없다. 두 번 눌러 동시에 들어오면 둘 다 모델을 부르고 나중 것이
- * 남는다. 화면이 누른 동안 단추를 막는 것으로 줄인다. KV 에 조건부 쓰기가 없다.
+ * 결정을 덮어쓰게 된다.
  *
- * 후보가 하나도 나오지 않아도(모델이 고를 것이 없다고 했거나 형식이 틀렸다) 빈 문서를 저장한다.
- * "분류했다"는 사실이 남아야 같은 세션을 다시 돌려 비용을 또 쓰지 않는다.
+ * 연달아 누른 요청: 모델을 부르기 전에 짧은 "분류 중" 표시(CandidateStore.claim)를 쓰고, 표시가 이미
+ * 있으면 409 다. 끝나면(성공이든 실패든) 표시를 지운다. 화면도 요청 중에는 단추를 막는다.
+ * NOTE 표시를 읽고 쓰는 사이에도 틈이 남는다(KV 에 조건부 쓰기가 없다). 두 요청이 같은 순간에 들어오면
+ * 둘 다 모델을 부르고 예산을 두 번 쓰며 나중 저장이 남는다. 표시를 쓴 워커가 죽으면 만료(120초)까지
+ * 다시 누를 수 없다.
+ *
+ * 실패와 예산:
+ * - 모델 호출이 스트림 전에 실패: 누적하지 않고 저장하지 않는다. 다시 누를 수 있다
+ * - 모델이 답했는데 후보가 0개(고를 것이 없다고 했거나, 형식이 틀렸거나, 근거가 모두 답에 없다): 누적하고
+ *   빈 문서를 저장한다(버린 수와 함께). "분류했다"는 사실이 남아야 같은 세션에 돈을 반복해 쓰지 않는다.
+ *   다시 돌릴 길은 없다
+ * - 모델이 답했는데 결과 저장이 실패: 누적은 이미 됐고 아무것도 저장되지 않는다. 다시 누를 수 있고,
+ *   다시 누르면 모델을 또 부르고 예산을 또 쓴다. 저장소가 실패한 드문 경우라 받아들인다
  */
 export async function classifySession(
   deps: ClassifySessionDeps,
@@ -94,6 +103,22 @@ export async function classifySession(
     throw new AppError("CANDIDATES_EXIST", 409, "이 면접은 이미 후보를 뽑았습니다");
   }
 
+  if (!(await deps.candidates.claim(of))) {
+    throw new AppError("CLASSIFY_IN_PROGRESS", 409, "이 면접의 후보를 뽑는 중입니다");
+  }
+  try {
+    return await classify(deps, of, input.now);
+  } finally {
+    // 표시를 지우다 실패해도 처음의 결과(또는 실패)를 바꾸지 않는다. 표시는 만료로 사라진다
+    await deps.candidates.release(of).catch(() => undefined);
+  }
+}
+
+async function classify(
+  deps: ClassifySessionDeps,
+  of: { keyId: string; sessionId: string },
+  now: Date,
+): Promise<ClassifySessionResult> {
   const stored = await deps.records.readTranscript(of);
   if (stored.kind !== "value" || !isKnownTranscript(stored.value)) {
     throw new AppError("TRANSCRIPT_GONE", 409, "대화 원문을 읽지 못해 후보를 뽑을 수 없습니다");
@@ -105,9 +130,9 @@ export async function classifySession(
   let calledModel = false;
 
   if (classifierInput.answers.length === 0) {
-    set = candidateSetOf({ ...of, classifiedAt: input.now.toISOString(), truncated: false, candidates: [] });
+    set = candidateSetOf({ ...of, classifiedAt: now.toISOString(), truncated: false, candidates: [], dropped: 0 });
   } else {
-    if (isBudgetExhausted(await deps.budget.spent(input.now))) {
+    if (isBudgetExhausted(await deps.budget.spent(now))) {
       throw new AppError("BUDGET_EXCEEDED", 503, "월 전역 예산 상한에 도달했습니다");
     }
     // 여기서 던지면(상류 거부 등) 아무것도 누적하지 않고 저장하지 않는다
@@ -120,15 +145,16 @@ export async function classifySession(
     try {
       for await (const chunk of stream) raw += chunk;
     } finally {
-      for (let i = 0; i < CLASSIFY_COST_TURNS; i++) await deps.budget.accrue(input.now);
+      for (let i = 0; i < CLASSIFY_COST_TURNS; i++) await deps.budget.accrue(now);
     }
     const parsed = parseClassifierOutput(raw, classifierInput.answers);
     dropped = parsed.dropped;
     set = candidateSetOf({
       ...of,
-      classifiedAt: input.now.toISOString(),
+      classifiedAt: now.toISOString(),
       truncated: classifierInput.truncated,
       candidates: parsed.candidates,
+      dropped,
     });
   }
 

@@ -64,6 +64,17 @@ describe.each(ADAPTERS)("CandidateStore (%s)", (name, make) => {
     expect(await store.find({ keyId: ME, sessionId: "s-3" })).toEqual({ kind: "missing" });
   });
 
+  it("분류 중 표시는 두 번째 claim 에서 false 이고, release 뒤에는 다시 잡힌다. 후보 목록에는 섞이지 않는다", async () => {
+    const store = make();
+    const of = { keyId: `${ME}:claim`, sessionId: "c-1" };
+    expect(await store.claim(of)).toBe(true);
+    expect(await store.claim(of)).toBe(false);
+    expect(await store.claim({ ...of, sessionId: "c-2" })).toBe(true);
+    expect((await store.list(of.keyId)).summaries).toEqual([]);
+    await store.release(of);
+    expect(await store.claim(of)).toBe(true);
+  });
+
   it("JSON 이 아닌 값은 corrupt 로 돌려주고 던지지 않는다", async () => {
     const store = make();
     const key = candidateKey({ keyId: ME, sessionId: "s-4" });

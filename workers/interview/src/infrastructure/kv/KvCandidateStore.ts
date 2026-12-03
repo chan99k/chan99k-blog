@@ -26,6 +26,12 @@ import { FALLBACK_BATCH, sessionIdFromKey, storedFromText } from "./KvSessionRec
  */
 export const candidatePrefix = (keyId: string) => `candidate:${keyId}:`;
 export const candidateKey = (of: ArchiveRef) => `${candidatePrefix(of.keyId)}${of.sessionId}`;
+/**
+ * "분류 중" 표시. 접두사가 candidate: 가 아니라서 후보 목록(list)에 섞이지 않는다.
+ * 만료는 KV 의 최소값(60초)보다 넉넉하고, 분류 한 번(모델 호출 30초 안팎)보다 길게 잡는다
+ */
+export const classifyingKey = (of: ArchiveRef) => `classifying:${of.keyId}:${of.sessionId}`;
+export const CLASSIFYING_TTL_SEC = 120;
 
 /**
  * 목록용 요약. 문서를 put 할 때 KV metadata 로 함께 쓴다. 승인 화면의 목록과 통계의 승인 비율은
@@ -159,5 +165,11 @@ export function kvCandidateStore(kv: KVNamespace): CandidateStore {
       return listing;
     },
     remove: (of) => kv.delete(candidateKey(of)),
+    claim: async (of) => {
+      if ((await kv.get(classifyingKey(of))) !== null) return false;
+      await kv.put(classifyingKey(of), "1", { expirationTtl: CLASSIFYING_TTL_SEC });
+      return true;
+    },
+    release: (of) => kv.delete(classifyingKey(of)),
   };
 }

@@ -6,6 +6,7 @@ import {
   countCandidates,
   decide,
   isKnownCandidateSet,
+  locateQuote,
   MAX_CANDIDATE_CHARS,
   MAX_CANDIDATES,
   MAX_CLASSIFIER_INPUT_CHARS,
@@ -63,7 +64,7 @@ describe("answerTurnsOf / buildClassifierInput", () => {
 });
 
 describe("parseClassifierOutput (모델 출력은 믿지 않는다)", () => {
-  it("근거 구절이 그 턴의 답에 있으면 대기 중인 후보가 된다. 공백 차이는 무시한다", () => {
+  it("근거 구절이 그 턴의 답에 있으면 대기 중인 후보가 된다. 공백 차이만 무시하고 원문의 글자를 저장한다", () => {
     const { candidates, dropped } = parseClassifierOutput(
       `앞말 [{"turn":1,"quote":"멈춤이 2초까지 늘어서 힙 덤프를","text":"원인을 덤프로 찾았습니다."}] 뒷말`,
       answers,
@@ -73,12 +74,25 @@ describe("parseClassifierOutput (모델 출력은 믿지 않는다)", () => {
       {
         id: "c1",
         text: "원인을 덤프로 찾았습니다.",
-        evidence: { turn: 1, quote: "멈춤이 2초까지 늘어서 힙 덤프를" },
+        // 모델은 줄바꿈 자리에 공백을 냈지만 저장하는 것은 원문 그대로다
+        evidence: { turn: 1, quote: "멈춤이 2초까지 늘어서\n힙 덤프를" },
         status: "pending",
         approvedText: null,
         decidedAt: null,
       },
     ]);
+  });
+
+  it("문장부호나 조사가 바뀐 구절은 근거가 아니다(공백 말고는 정규화하지 않는다)", () => {
+    const out = JSON.stringify([
+      { turn: 1, quote: "힙 덤프를 떠 보고 캐시 크기를 줄였습니다!", text: "a" },
+      { turn: 1, quote: "힙 덤프를 떠보고", text: "a" },
+      { turn: 1, quote: "힙 덤프가 떠 보고", text: "a" },
+    ]);
+    // 띄어쓰기를 없앤 것도 글자를 바꾼 것으로 본다. 공백이 있던 자리의 공백 개수와 종류만 무시한다
+    expect(parseClassifierOutput(out, answers).dropped).toBe(3);
+    expect(locateQuote("a.b", ".")).toBe(".");
+    expect(locateQuote("ab", ".")).toBeNull();
   });
 
   it("답에 없는 구절(지어낸 근거)은 버린다", () => {
@@ -129,6 +143,11 @@ describe("isKnownCandidateSet", () => {
     const broken = set();
     broken.candidates[0] = { ...broken.candidates[0], status: "approved" };
     expect(isKnownCandidateSet(broken)).toBe(false);
+  });
+
+  it("버린 수(dropped)는 선택 필드다. 있으면 0 이상의 정수여야 한다", () => {
+    expect(isKnownCandidateSet({ ...set(), dropped: 2 })).toBe(true);
+    expect(isKnownCandidateSet({ ...set(), dropped: -1 })).toBe(false);
   });
 
   it("더 있는 필드는 막지 않는다(선택 필드를 더하는 길)", () => {

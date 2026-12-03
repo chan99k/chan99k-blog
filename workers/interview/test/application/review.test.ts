@@ -185,6 +185,56 @@ describe("classifySession", () => {
     expect(w.calls).toHaveLength(1);
   });
 
+  it("근거가 모두 답에 없으면 빈 문서를 버린 수와 함께 저장하고, 모델을 불렀으므로 예산을 쓴다", async () => {
+    const w = await world({ output: JSON.stringify([{ turn: 1, quote: "지어낸 구절", text: "a" }, { turn: 1, quote: "또 지어낸 구절", text: "b" }]) });
+    const result = await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(result).toMatchObject({ candidates: [], dropped: 2, calledModel: true });
+    expect(w.accrued()).toBe(CLASSIFY_COST_TURNS);
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: S1 });
+    expect(detail.candidates).toEqual([]);
+    expect(detail.droppedCandidates).toBe(2);
+  });
+
+  it("결과 저장이 실패하면 예산은 이미 썼고 아무것도 남지 않는다. 다시 누르면 모델을 또 부르고 또 쓴다", async () => {
+    const w = await world();
+    let fail = true;
+    const candidates: CandidateStore = {
+      ...w.candidates,
+      save: async (set) => {
+        if (fail) throw new Error("KV down");
+        await w.candidates.save(set);
+      },
+    };
+    await expect(classifySession({ ...w, candidates }, { keyId: ME, sessionId: S1, now: NOW })).rejects.toThrow("KV down");
+    expect(w.accrued()).toBe(CLASSIFY_COST_TURNS);
+    expect(w.candidates.keys()).toEqual([]);
+    fail = false;
+    await classifySession({ ...w, candidates }, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.calls).toHaveLength(2);
+    expect(w.accrued()).toBe(CLASSIFY_COST_TURNS * 2);
+  });
+
+  it("분류 중 표시가 있으면 모델을 부르지 않고 409 이고, 끝나면 표시를 지운다(성공과 실패 모두)", async () => {
+    const w = await world();
+    const of = { keyId: ME, sessionId: S1 };
+    await w.candidates.claim(of);
+    const e = await rejection(classifySession(w, { ...of, now: NOW }));
+    expect([e.code, e.status]).toEqual(["CLASSIFY_IN_PROGRESS", 409]);
+    expect(w.calls).toHaveLength(0);
+    await w.candidates.release(of);
+
+    const failing = await world({
+      output: () => {
+        throw new AppError("CLAUDE_API_ERROR", 502, "x");
+      },
+    });
+    await rejection(classifySession(failing, { ...of, now: NOW }));
+    expect(await failing.candidates.claim(of)).toBe(true);
+
+    await classifySession(w, { ...of, now: NOW });
+    expect(await w.candidates.claim(of)).toBe(true);
+  });
+
   it("owner 가 아닌 키는 분류하지 않는다(KEYS 의 레코드로 판정)", async () => {
     const w = await world();
     for (const keyId of [REVIEWER, "owner:ghost@example.com"]) {

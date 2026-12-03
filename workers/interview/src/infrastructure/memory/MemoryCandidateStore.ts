@@ -1,6 +1,7 @@
 import type { CandidateListing, CandidateStore } from "../../application/ports";
 import {
   candidateKey,
+  classifyingKey,
   candidateMetaOf,
   candidatePrefix,
   readCandidateMeta,
@@ -24,6 +25,8 @@ export function memoryCandidateStore(): CandidateStore & {
   putRaw(key: string, value: string, metadata?: unknown): void;
 } {
   const entries = new Map<string, Entry>();
+  // 만료는 흉내 내지 않는다. 표시를 지우는 길(release)이 지켜지는지를 테스트가 본다
+  const claims = new Set<string>();
   return {
     keys: () => [...entries.keys()].sort(),
     putRaw: (key, value, metadata) => void entries.set(key, { value, metadata }),
@@ -52,5 +55,11 @@ export function memoryCandidateStore(): CandidateStore & {
       return listing;
     },
     remove: async (of) => void entries.delete(candidateKey(of)),
+    claim: async (of) => {
+      if (claims.has(classifyingKey(of))) return false;
+      claims.add(classifyingKey(of));
+      return true;
+    },
+    release: async (of) => void claims.delete(classifyingKey(of)),
   };
 }
