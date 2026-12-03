@@ -1,7 +1,7 @@
 import { openDrill } from "./application/usecases/OpenDrill";
 import { createApp } from "./interfaces/http/app";
 import { containerFor } from "./interfaces/http/container";
-import { logOpen } from "./interfaces/http/routes/drill";
+import { logCronFailed, logOpen } from "./interfaces/http/routes/drill";
 import type { Env } from "./types";
 
 // Durable Object 클래스는 엔트리에서 내보내야 런타임이 찾는다.
@@ -23,13 +23,14 @@ export default {
   /**
    * 매일 아침 오늘의 질문을 연다. 같은 날 owner가 먼저 열었어도 OpenDrill이 읽기만 하고 끝난다.
    * 실패는 로그로만 남긴다. 재시도하지 않는다. owner가 /interview 에서 직접 열 수 있다.
+   * 로그에는 오류의 종류만 남긴다. 문구에 KV 키(주체의 주소가 들어 있다)가 섞일 수 있다.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     const keyId = "owner:" + env.OWNER_EMAIL.toLowerCase();
     ctx.waitUntil(
       openDrill(containerFor(env), { keyId, now: new Date(controller.scheduledTime) }).then(
         (result) => logOpen("cron", result),
-        (err) => console.error("[drill] cron failed", err instanceof Error ? err.message : err),
+        logCronFailed,
       ),
     );
   },
