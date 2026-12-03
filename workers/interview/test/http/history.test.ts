@@ -441,3 +441,35 @@ describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
     expect(await env.DRILLS.get(`report:${owner}:${partial}`)).toBeNull();
   });
 });
+
+describe("처리되지 않은 오류의 로그에 주체가 남지 않는다", () => {
+  it("저장소 오류의 문구에 키가 있어도 onError 는 종류와 경로의 틀만 남긴다", async () => {
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          records: {
+            ...container.records,
+            findRecord: async () => {
+              throw new Error(`KV GET failed for session:${ME}:x`);
+            },
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(`${BASE}/history/${UNKNOWN_ID}`, { headers: { cookie } }, env);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "INTERNAL_ERROR", message: "서버 내부 오류" });
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual([
+        "[unhandled] kind=Error class=unexpected method=GET route=/api/admin/interview/history/:sessionId",
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
