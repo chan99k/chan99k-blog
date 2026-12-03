@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { unhandledLine } from "../../src/interfaces/http/error-log";
+import { AppError } from "../../src/errors";
+import { failureFields, unhandledLine } from "../../src/interfaces/http/error-log";
+import { cronFailedLine } from "../../src/interfaces/http/routes/drill";
 
 const EMAIL = "me@example.com";
 
@@ -32,5 +34,37 @@ describe("처리되지 않은 오류의 로그 줄", () => {
   it("경로와 메서드도 정해진 모양이 아니면 other 로 적는다", () => {
     const line = unhandledLine(new Error("x"), { method: "GET\nX", route: `/history/owner:${EMAIL}\n` });
     expect(line).toBe("[unhandled] kind=Error method=other route=other");
+  });
+});
+
+describe("AppError 의 code", () => {
+  it("AppError 는 종류 뒤에 code 를 싣는다. code 는 소스에 박힌 상수다", () => {
+    const err = new AppError("CORPUS_READ_ERROR", 500, `발행된 글이 없습니다 ${EMAIL}`);
+    expect(failureFields(err)).toBe("kind=AppError code=CORPUS_READ_ERROR");
+    expect(cronFailedLine(err)).toBe("[drill] cron failed kind=AppError code=CORPUS_READ_ERROR");
+    expect(unhandledLine(err, { method: "GET", route: "/x" })).toBe(
+      "[unhandled] kind=AppError code=CORPUS_READ_ERROR method=GET route=/x",
+    );
+  });
+
+  it("Error 에는 code 를 싣지 않는다. 실제 workerd 의 KV 오류는 name 이 Error 라 종류만 남는다", () => {
+    expect(failureFields(new Error(`KV GET failed: 503 drill:owner:${EMAIL}`))).toBe("kind=Error");
+    expect(cronFailedLine(new TypeError("x"))).toBe("[drill] cron failed kind=TypeError");
+  });
+
+  it("code 가 대문자와 밑줄의 모양이 아니면 other 로 적는다", () => {
+    expect(failureFields(new AppError(`owner:${EMAIL}`, 500, "x"))).toBe("kind=AppError code=other");
+    expect(failureFields(new AppError("BAD\nLINE", 500, "x"))).toBe("kind=AppError code=other");
+    expect(failureFields(new AppError("lower_case", 500, "x"))).toBe("kind=AppError code=other");
+  });
+
+  it("AppError 의 하위 종류도 code 를 싣는다", () => {
+    class Sub extends AppError {
+      constructor() {
+        super("DELETE_INCOMPLETE", 500, "x");
+        this.name = "Sub";
+      }
+    }
+    expect(failureFields(new Sub())).toBe("kind=Sub code=DELETE_INCOMPLETE");
   });
 });

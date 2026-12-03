@@ -1,3 +1,5 @@
+import { AppError } from "../../errors";
+
 /**
  * 오류를 로그에 남길 때 쓰는 안전한 낱말. 오류의 문구는 싣지 않는다.
  *
@@ -23,6 +25,23 @@ export function failureKind(cause: unknown): string {
 }
 
 /**
+ * AppError 의 code 모양. 소스에 박힌 상수(CORPUS_READ_ERROR 등)라 안전하지만, 생성자가 문자열을
+ * 받으므로 모양을 한 번 더 본다. safeWord 는 밑줄을 받지 않아 따로 둔다
+ */
+const CODE = /^[A-Z][A-Z0-9_]{0,39}$/;
+
+/**
+ * 로그에 실을 오류의 낱말들. 종류(kind)와, AppError 이면 그 code 다. 종류만으로는 정보가 없는
+ * 경우가 있다: drill cron 의 실패가 kind=AppError 로만 찍혀 발행글 0편(CORPUS_READ_ERROR)과
+ * 다른 실패가 갈리지 않았다. 실제 workerd 의 KV 오류는 name 이 "Error" 다
+ */
+export function failureFields(cause: unknown): string {
+  const kind = `kind=${failureKind(cause)}`;
+  if (!(cause instanceof AppError)) return kind;
+  return `${kind} code=${typeof cause.code === "string" && CODE.test(cause.code) ? cause.code : "other"}`;
+}
+
+/**
  * 라우트의 모양. Hono 가 등록할 때의 경로(`/api/admin/interview/history/:sessionId`)라서
  * 요청의 실제 값(세션 id 등)이 들어 있지 않다. 그래도 정해진 글자만 받는다
  */
@@ -34,7 +53,7 @@ function safeRoute(value: unknown): string {
 
 /** 처리되지 않은 오류의 로그 한 줄. 종류, 메서드, 라우트의 모양만 싣는다 */
 export function unhandledLine(err: unknown, at: { method: string; route: string }): string {
-  return `[unhandled] kind=${failureKind(err)} method=${safeWord(at.method)} route=${safeRoute(at.route)}`;
+  return `[unhandled] ${failureFields(err)} method=${safeWord(at.method)} route=${safeRoute(at.route)}`;
 }
 
 export function logUnhandled(err: unknown, at: { method: string; route: string }): void {

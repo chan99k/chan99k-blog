@@ -81,4 +81,17 @@ describe("scheduled() 가 실패할 때", () => {
       error.mockRestore();
     }
   });
+
+  it("발행된 글이 없어 열지 못하면 AppError 의 code 를 남긴다. 저장소의 실패와 가를 수 있다", async () => {
+    const { keys } = await env.CORPUS.list({ prefix: "posts:" });
+    await Promise.all(keys.map((k) => env.CORPUS.delete(k.name)));
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await runCron();
+      const lines = error.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[drill] cron failed kind=AppError code=CORPUS_READ_ERROR"]);
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
