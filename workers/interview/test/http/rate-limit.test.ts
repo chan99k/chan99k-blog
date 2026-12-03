@@ -253,3 +253,39 @@ describe("turnsRemaining 전달", () => {
     expect(res.headers.get("x-turns-remaining")).toBeNull();
   });
 });
+
+describe("환불 경로의 단계 (C9K-441 PR #33 리뷰)", () => {
+  it("핸들러 오류 뒤 환불에서 난 처리되지 않은 오류는 stage=limit 로 남는다", async () => {
+    const key = "invite:refund-stage";
+    await seedReviewer(key);
+    const stages: string[] = [];
+    const app = new Hono<AppEnv>();
+    app.use("/turn", async (c, next) => {
+      const container = containerFor(c.env);
+      c.set("container", {
+        ...container,
+        usage: {
+          ...container.usage,
+          // 동기로 던지면 rate-limit 의 .catch 에 닿지 않고 미들웨어 밖으로 나간다
+          release: () => {
+            throw new TypeError("refund failed");
+          },
+        },
+      });
+      c.set("key", key);
+      await next();
+    });
+    app.use("/turn", rateLimitMiddleware);
+    app.get("/turn", () => {
+      throw new AppError("CLAUDE_API_ERROR", 502, "상류 오류");
+    });
+    app.onError((e, c) => {
+      stages.push(`${e.name}:${c.get("stage")}`);
+      return c.json({ error: "X" }, 500);
+    });
+
+    await app.request("/turn", {}, env);
+    // 첫 줄은 핸들러의 오류, 둘째 줄이 환불(next() 뒤)에서 난 오류다
+    expect(stages).toEqual(["AppError:handler", "TypeError:limit"]);
+  });
+});
