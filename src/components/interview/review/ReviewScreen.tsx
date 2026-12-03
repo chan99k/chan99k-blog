@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { seoulDay, topicLabel, type SessionSummary } from "@/lib/historyApi";
@@ -93,7 +93,8 @@ function ReviewBody({
   const sectionRef = useRef<HTMLElement>(null);
   // 다시 그리기 전에 바뀐 목록까지 담은 가장 최근의 목록. 커밋마다 props 로 맞추고, 정하거나 뽑을 때 먼저 갱신한다
   const latest = useRef(list);
-  useEffect(() => {
+  // 커밋과 passive effect 사이에 다른 응답이 끼면 ref 가 낡은 목록으로 돌아갈 수 있어 layout effect 로 맞춘다
+  useLayoutEffect(() => {
     latest.current = list;
   }, [list]);
   const headingRef = useRef<HTMLHeadingElement>(null);
