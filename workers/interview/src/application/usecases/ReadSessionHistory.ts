@@ -1,3 +1,9 @@
+import {
+  candidateSetBelongsTo,
+  isKnownCandidateSet,
+  viewOf,
+  type CandidateView,
+} from "../../domain/interview/Candidate";
 import type { Message } from "../../domain/interview/Session";
 import {
   belongsTo,
@@ -9,10 +15,10 @@ import {
   type StoredReport,
 } from "../../domain/interview/SessionRecord";
 import { AppError, CorruptRecordError } from "../../errors";
-import type { SessionRecordStore } from "../ports";
+import type { CandidateStore, SessionRecordStore } from "../ports";
 
 /** 상세의 구획 가운데 기록은 있다고 하는데 내주지 못한 것 */
-export type HistorySection = "transcript" | "report";
+export type HistorySection = "transcript" | "report" | "candidates";
 
 export interface ReadSessionHistoryResult {
   session: SessionSummary;
@@ -21,10 +27,10 @@ export interface ReadSessionHistoryResult {
   /** 종료 리포트. 만들지 못했거나 지웠거나 내주지 못했으면 null */
   report: StoredReport | null;
   /**
-   * 이 세션에서 나온 표현 후보와 처리 결과. 조각 7b 가 채운다. 지금은 항상 빈 배열이다.
-   * 자리를 먼저 두는 이유는 화면이 세 구획(대화, 리포트, 후보)으로 고정돼 있어서다
+   * 이 세션에서 나온 표현 후보와 처리 결과(대기, 승인, 버림). 아직 뽑지 않았으면 null 이다.
+   * 뽑았는데 고를 것이 없었으면 빈 배열이다. 둘을 가르는 이유: 화면이 "뽑기"를 권할지 정한다
    */
-  candidates: never[];
+  candidates: CandidateView[] | null;
   /**
    * 저장된 값이 손상된 구획. 값이 없거나, JSON 이 아니거나, 읽을 줄 모르는 판이거나, 모양이
    * 틀리다. 다시 읽어도 같다. 화면은 "읽지 못했습니다"와 함께 지우기를 권한다.
@@ -43,7 +49,7 @@ export interface ReadSessionHistoryResult {
  * 기록은 (주체, 세션 id)로 찾는다. 남의 세션 id 를 알아도 자기 기록이 아니면 없는 것이다.
  */
 export async function readSessionHistory(
-  deps: { records: SessionRecordStore },
+  deps: { records: SessionRecordStore; candidates: CandidateStore },
   input: { keyId: string; sessionId: string },
 ): Promise<ReadSessionHistoryResult> {
   const found = await deps.records.findRecord(input.keyId, input.sessionId);
@@ -76,7 +82,17 @@ export async function readSessionHistory(
     else unreadable.push("report");
   }
 
-  return { session: summarize(record), messages, report, candidates: [], unreadable, unavailable };
+  // 후보 문서는 기록의 필드가 아니라 자리로 찾는다. 지운 세션은 후보도 함께 지웠으므로 읽지 않는다
+  let candidates: CandidateView[] | null = null;
+  if (record.deletedAt === null) {
+    const stored = await deps.candidates.find(of).catch(() => null);
+    if (stored === null) unavailable.push("candidates");
+    else if (stored.kind === "value" && isKnownCandidateSet(stored.value) && candidateSetBelongsTo(stored.value, of)) {
+      candidates = stored.value.candidates.map(viewOf);
+    } else if (stored.kind !== "missing") unreadable.push("candidates");
+  }
+
+  return { session: summarize(record), messages, report, candidates, unreadable, unavailable };
 }
 
 /** 아는 필드만 골라 내보낸다. 저장된 값에 더 있는 필드를 화면으로 흘리지 않는다 */

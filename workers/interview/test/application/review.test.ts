@@ -1,0 +1,354 @@
+import { describe, it, expect } from "vitest";
+import { classifySession } from "../../src/application/usecases/ClassifySession";
+import { decideCandidate } from "../../src/application/usecases/DecideCandidate";
+import { deleteSessionHistory } from "../../src/application/usecases/DeleteSessionHistory";
+import { listHistory } from "../../src/application/usecases/ListHistory";
+import { listReview } from "../../src/application/usecases/ListReview";
+import { readSessionHistory } from "../../src/application/usecases/ReadSessionHistory";
+import type {
+  BudgetLedger,
+  CandidateStore,
+  InterviewerModel,
+  KeyStore,
+  ModelRequest,
+  SessionStore,
+} from "../../src/application/ports";
+import type { KeyRecord } from "../../src/domain/access/KeyRecord";
+import { CLASSIFY_COST_TURNS, MONTHLY_BUDGET_KRW } from "../../src/domain/budget/BudgetPolicy";
+import type { Message, Session } from "../../src/domain/interview/Session";
+import type { SessionRecord } from "../../src/domain/interview/SessionRecord";
+import { AppError, CorruptRecordError } from "../../src/errors";
+import { candidateKey } from "../../src/infrastructure/kv/KvCandidateStore";
+import { memoryCandidateStore } from "../../src/infrastructure/memory/MemoryCandidateStore";
+import { memorySessionRecordStore } from "../../src/infrastructure/memory/MemorySessionRecordStore";
+
+const ME = "owner:me@example.com";
+const OTHER = "owner:other@example.com";
+const REVIEWER = "invite:acme";
+const NOW = new Date("2026-12-03T03:00:00.000Z");
+const S1 = "11111111-1111-4111-8111-111111111111";
+const S2 = "22222222-2222-4222-8222-222222222222";
+
+const KEY_RECORDS: KeyRecord[] = [
+  { role: "owner", key: ME, tier: "sonnet" },
+  { role: "owner", key: OTHER, tier: "sonnet" },
+  {
+    role: "reviewer",
+    key: REVIEWER,
+    tier: "sonnet",
+    company: "acme",
+    totalLimit: 15,
+    expiresAt: "2999-01-01T00:00:00.000Z",
+    issuedAt: "2026-12-01T00:00:00.000Z",
+  },
+];
+const keys: KeyStore = {
+  find: async (key) => KEY_RECORDS.find((r) => r.key === key) ?? null,
+  save: async () => undefined,
+};
+
+const ANSWER = "운영에서 GC 멈춤이 2초까지 늘어서 힙 덤프를 떠 보고 캐시 크기를 줄였습니다.";
+const MESSAGES: Message[] = [
+  { role: "assistant", content: "GC 멈춤을 어떻게 줄였나요?" },
+  { role: "user", content: ANSWER },
+  { role: "assistant", content: "수고하셨습니다" },
+];
+const GOOD_OUTPUT = JSON.stringify([
+  { turn: 1, quote: "힙 덤프를 떠 보고 캐시 크기를 줄였습니다.", text: "덤프로 원인을 찾고 캐시 크기를 줄였습니다." },
+  { turn: 1, quote: "트래픽을 열 배로 늘렸습니다", text: "지어낸 사실입니다." },
+]);
+
+const record = (keyId: string, sessionId: string, over: Partial<SessionRecord> = {}): SessionRecord => ({
+  schemaVersion: 1,
+  sessionId,
+  keyId,
+  questionId: "java-gc-pause",
+  question: "GC 질문",
+  topic: "java",
+  startedAt: "2026-12-02T01:00:00.000Z",
+  endedAt: "2026-12-02T01:20:00.000Z",
+  turnCount: 1,
+  hasTranscript: true,
+  hasReport: false,
+  deletedAt: null,
+  ...over,
+});
+
+function fakeModel(output: string | (() => never)) {
+  const calls: ModelRequest[] = [];
+  const model: InterviewerModel = {
+    stream: async (req) => {
+      calls.push(req);
+      if (typeof output === "function") output();
+      return (async function* () {
+        yield output as string;
+      })();
+    },
+  };
+  return { model, calls };
+}
+
+function ledger(spent = 0) {
+  let accrued = 0;
+  const budget: BudgetLedger = {
+    spent: async () => spent,
+    accrue: async () => void (accrued += 1),
+  };
+  return { budget, accrued: () => accrued };
+}
+
+function memorySessions(): SessionStore {
+  const store = new Map<string, Session>();
+  return {
+    find: async (id) => store.get(id) ?? null,
+    save: async (s) => void store.set(s.sessionId, s),
+    remove: async (id) => void store.delete(id),
+  };
+}
+
+async function world(opts: { output?: string | (() => never); spent?: number } = {}) {
+  const records = memorySessionRecordStore();
+  const candidates = memoryCandidateStore();
+  const { model, calls } = fakeModel(opts.output ?? GOOD_OUTPUT);
+  const { budget, accrued } = ledger(opts.spent);
+  for (const [keyId, sessionId] of [
+    [ME, S1],
+    [ME, S2],
+    [OTHER, S1],
+  ]) {
+    await records.saveRecord(record(keyId, sessionId));
+    await records.saveTranscript(keyId, { schemaVersion: 1, sessionId, messages: MESSAGES });
+  }
+  return { keys, records, candidates, model, budget, sessions: memorySessions(), calls, accrued };
+}
+
+async function rejection(p: Promise<unknown>): Promise<AppError> {
+  const e = await p.then(
+    () => null,
+    (err: unknown) => err,
+  );
+  if (!(e instanceof AppError)) throw new Error(`AppError 가 아니다: ${String(e)}`);
+  return e;
+}
+
+describe("classifySession", () => {
+  it("소유자의 답에서 근거가 확인된 후보만 저장하고, 지어낸 근거의 후보는 버린다", async () => {
+    const w = await world();
+    const result = await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(result.candidates.map((c) => c.text)).toEqual(["덤프로 원인을 찾고 캐시 크기를 줄였습니다."]);
+    expect(result.dropped).toBe(1);
+    expect(w.candidates.keys()).toEqual([candidateKey({ keyId: ME, sessionId: S1 })]);
+  });
+
+  it("모델에 보내는 것은 분류 지시와 소유자의 답이다. 답은 <answer> 안에 있다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0].system).toContain("3인칭");
+    expect(w.calls[0].messages).toHaveLength(1);
+    expect(w.calls[0].messages[0]).toMatchObject({ role: "user" });
+    expect(w.calls[0].messages[0].content).toContain(`<answer>${ANSWER}</answer>`);
+  });
+
+  it(`모델이 응답한 뒤에 예산을 ${CLASSIFY_COST_TURNS}턴만큼 누적한다`, async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.accrued()).toBe(CLASSIFY_COST_TURNS);
+  });
+
+  it("예산이 다 찼으면 모델을 부르지 않고 503 이며 아무것도 저장하지 않는다", async () => {
+    const w = await world({ spent: MONTHLY_BUDGET_KRW });
+    const e = await rejection(classifySession(w, { keyId: ME, sessionId: S1, now: NOW }));
+    expect([e.code, e.status]).toEqual(["BUDGET_EXCEEDED", 503]);
+    expect(w.calls).toHaveLength(0);
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("모델 호출이 실패하면 누적하지 않고 저장하지 않아 다시 누를 수 있다", async () => {
+    const w = await world({
+      output: () => {
+        throw new AppError("CLAUDE_API_ERROR", 502, "Claude API 오류 (403)");
+      },
+    });
+    const e = await rejection(classifySession(w, { keyId: ME, sessionId: S1, now: NOW }));
+    expect(e.code).toBe("CLAUDE_API_ERROR");
+    expect(w.accrued()).toBe(0);
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("고를 것이 없어도 빈 문서를 저장해 같은 세션을 다시 돌리지 않는다", async () => {
+    const w = await world({ output: "[]" });
+    const result = await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(result.candidates).toEqual([]);
+    const e = await rejection(classifySession(w, { keyId: ME, sessionId: S1, now: NOW }));
+    expect([e.code, e.status]).toEqual(["CANDIDATES_EXIST", 409]);
+    expect(w.calls).toHaveLength(1);
+  });
+
+  it("owner 가 아닌 키는 분류하지 않는다(KEYS 의 레코드로 판정)", async () => {
+    const w = await world();
+    for (const keyId of [REVIEWER, "owner:ghost@example.com"]) {
+      const e = await rejection(classifySession(w, { keyId, sessionId: S1, now: NOW }));
+      expect(e.status).toBe(403);
+    }
+    expect(w.calls).toHaveLength(0);
+  });
+
+  it("남의 세션, 없는 세션, 지운 세션은 분류하지 않는다", async () => {
+    const w = await world();
+    await w.records.saveRecord(record(ME, S2, { deletedAt: NOW.toISOString(), hasTranscript: false }));
+    expect((await rejection(classifySession(w, { keyId: ME, sessionId: "nope", now: NOW }))).status).toBe(404);
+    expect((await rejection(classifySession(w, { keyId: ME, sessionId: S2, now: NOW }))).code).toBe("TRANSCRIPT_GONE");
+    // OTHER 의 S1 을 ME 로는 볼 수 없다. ME 의 S1 만 분류된다
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.candidates.keys()).toEqual([candidateKey({ keyId: ME, sessionId: S1 })]);
+  });
+
+  it("후보 자리에 손상된 값이 있으면 덮어쓰지 않는다", async () => {
+    const w = await world();
+    w.candidates.putRaw(candidateKey({ keyId: ME, sessionId: S1 }), "{깨짐");
+    await expect(classifySession(w, { keyId: ME, sessionId: S1, now: NOW })).rejects.toBeInstanceOf(CorruptRecordError);
+    expect(w.calls).toHaveLength(0);
+  });
+});
+
+describe("decideCandidate", () => {
+  it("고쳐서 승인하고, 다시 정하려 하면 409 다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const approved = await decideCandidate(w, {
+      keyId: ME,
+      sessionId: S1,
+      candidateId: "c1",
+      decision: { kind: "approve", text: "고친 문단입니다." },
+      now: NOW,
+    });
+    expect(approved).toMatchObject({ status: "approved", approvedText: "고친 문단입니다." });
+    const e = await rejection(
+      decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "discard" }, now: NOW }),
+    );
+    expect([e.code, e.status]).toEqual(["CANDIDATE_DECIDED", 409]);
+  });
+
+  it("남의 주체로는 같은 세션 id 의 후보에 닿지 못한다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const e = await rejection(
+      decideCandidate(w, { keyId: OTHER, sessionId: S1, candidateId: "c1", decision: { kind: "discard" }, now: NOW }),
+    );
+    expect([e.code, e.status]).toEqual(["CANDIDATE_NOT_FOUND", 404]);
+  });
+
+  it("빈 글로 승인하면 400 이다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const e = await rejection(
+      decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "approve", text: " " }, now: NOW }),
+    );
+    expect(e.status).toBe(400);
+  });
+});
+
+describe("listReview", () => {
+  it("대기 중인 후보가 있는 세션과 아직 뽑지 않은 세션을 가른다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const review = await listReview(w, { keyId: ME });
+    expect(review.pending.map((g) => [g.sessionId, g.candidates.map((c) => c.id)])).toEqual([[S1, ["c1"]]]);
+    expect(review.pending[0].session?.question).toBe("GC 질문");
+    expect(review.unclassified.map((s) => s.sessionId)).toEqual([S2]);
+    expect(JSON.stringify(review)).not.toContain(ME);
+  });
+
+  it("다 정한 세션은 대기 목록에도, 뽑지 않은 목록에도 없다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    await decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "discard" }, now: NOW });
+    const review = await listReview(w, { keyId: ME });
+    expect(review.pending).toEqual([]);
+    expect(review.unclassified.map((s) => s.sessionId)).toEqual([S2]);
+  });
+
+  it("읽지 못한 후보 문서의 세션은 뽑지 않은 세션으로 보이지 않는다", async () => {
+    const w = await world();
+    w.candidates.putRaw(candidateKey({ keyId: ME, sessionId: S2 }), "{깨짐");
+    const review = await listReview(w, { keyId: ME });
+    expect(review.unclassified.map((s) => s.sessionId)).toEqual([S1]);
+    expect(review.skipped).toEqual([{ sessionId: S2, reason: "unreadable" }]);
+  });
+});
+
+describe("다시 보기, 지우기, 통계에 후보가 붙는다", () => {
+  it("다시 보기는 뽑기 전이면 null, 뽑은 뒤에는 처리 결과까지 준다", async () => {
+    const w = await world();
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).candidates).toBeNull();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    await decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "approve" }, now: NOW });
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: S1 });
+    expect(detail.candidates).toEqual([
+      expect.objectContaining({ id: "c1", status: "approved", evidence: { turn: 1, quote: "힙 덤프를 떠 보고 캐시 크기를 줄였습니다." } }),
+    ]);
+  });
+
+  it("후보 문서가 손상됐으면 그 구획만 읽지 못했다고 하고, 저장소가 실패하면 내주지 못했다고 한다", async () => {
+    const w = await world();
+    w.candidates.putRaw(candidateKey({ keyId: ME, sessionId: S1 }), "{깨짐");
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).unreadable).toEqual(["candidates"]);
+    const failing: CandidateStore = {
+      ...w.candidates,
+      find: async () => {
+        throw new Error("KV down");
+      },
+    };
+    const detail = await readSessionHistory({ ...w, candidates: failing }, { keyId: ME, sessionId: S1 });
+    expect(detail.unavailable).toEqual(["candidates"]);
+    expect(detail.messages).not.toBeNull();
+  });
+
+  it("세션을 지우면 그 세션의 후보도 지우고, 남의 후보는 남는다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    await classifySession(w, { keyId: OTHER, sessionId: S1, now: NOW });
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.candidates.keys()).toEqual([candidateKey({ keyId: OTHER, sessionId: S1 })]);
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).candidates).toBeNull();
+  });
+
+  it("기록을 읽다 저장소가 실패하면 후보도 지우지 않는다(7a 의 지우기 계약)", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const records = {
+      ...w.records,
+      findRecord: async () => {
+        throw new Error("KV down");
+      },
+    };
+    await expect(deleteSessionHistory({ ...w, records }, { keyId: ME, sessionId: S1, now: NOW })).rejects.toThrow("KV down");
+    expect(w.candidates.keys()).toEqual([candidateKey({ keyId: ME, sessionId: S1 })]);
+  });
+
+  it("기록이 손상됐으면 후보까지 치우고 실패를 던진다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    w.records.putRaw(`session:${ME}:${S1}`, "{깨짐");
+    await expect(deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW })).rejects.toBeInstanceOf(CorruptRecordError);
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("통계에 상태별 후보 건수가 붙고, 후보 목록을 못 읽으면 그것만 null 이다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    await decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "approve" }, now: NOW });
+    const { stats } = await listHistory(w, { keyId: ME, now: NOW });
+    expect(stats.candidates).toEqual({ total: 1, pending: 0, approved: 1, discarded: 0 });
+    const failing: CandidateStore = {
+      ...w.candidates,
+      list: async () => {
+        throw new Error("KV down");
+      },
+    };
+    const degraded = await listHistory({ ...w, candidates: failing }, { keyId: ME, now: NOW });
+    expect(degraded.stats.candidates).toBeNull();
+    expect(degraded.stats.total).toBe(2);
+  });
+});

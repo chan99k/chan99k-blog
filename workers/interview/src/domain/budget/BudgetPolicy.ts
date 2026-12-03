@@ -18,3 +18,10 @@ export function isBudgetExhausted(spentKrw: number): boolean {
 export function costOfTurns(turns: number): number {
   return turns * COST_PER_TURN_KRW;
 }
+
+/**
+ * 표현 후보 분류 한 번을 턴 몇 개로 치는가 (조각 7b). 분류는 세션 하나의 질문과 답을 한꺼번에
+ * 보내고(최대 12,000자) 후보 세 개까지를 받아 면접 한 턴보다 입력과 출력이 크다. 어림으로 3턴(75원)이다.
+ * ADR-045 결정 6 의 실제 토큰 과금이 생기면 이 어림을 걷는다.
+ */
+export const CLASSIFY_COST_TURNS = 3;

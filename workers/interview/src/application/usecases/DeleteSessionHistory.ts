@@ -8,7 +8,7 @@ import {
 } from "../../domain/interview/SessionRecord";
 import { isOwnedBy } from "../../domain/interview/Session";
 import { AppError, CorruptRecordError } from "../../errors";
-import type { SessionRecordStore, SessionStore } from "../ports";
+import type { CandidateStore, SessionRecordStore, SessionStore } from "../ports";
 
 export interface DeleteSessionHistoryInput {
   keyId: string;
@@ -25,7 +25,9 @@ export interface DeleteSessionHistoryInput {
  * 지운다(환불과 같은 함정).
  *
  * 세션 기록은 남기고 지운 시각만 적는다. 승인되어 git 에 들어간 표현도 남는다.
- * 순서: 원문, 리포트, 진행 세션 사본을 지운 뒤에 기록을 고친다. 중간에 실패하면 기록이
+ * 그 세션의 표현 후보 문서(후보 문단과 근거가 된 답변 조각)도 지운다(조각 7b). 승인했지만 아직
+ * 파일로 옮기지 않은 후보도 함께 사라진다. 화면이 확인 단계에서 이를 알린다.
+ * 순서: 원문, 리포트, 후보, 진행 세션 사본을 지운 뒤에 기록을 고친다. 중간에 실패하면 기록이
  * 지워지지 않은 채로 남아 다시 누르면 처음부터 다시 지운다. 이미 지운 세션을 다시 지워도 성공한다.
  *
  * 기록 본문이 손상된 경우(JSON 이 아니다)에는 원문과 리포트를 지우고 나서 실패를 던진다.
@@ -42,7 +44,7 @@ export interface DeleteSessionHistoryInput {
  * 있는지 모르는 채로 지우지 않는다.
  */
 export async function deleteSessionHistory(
-  deps: { records: SessionRecordStore; sessions: SessionStore },
+  deps: { records: SessionRecordStore; sessions: SessionStore; candidates: CandidateStore },
   input: DeleteSessionHistoryInput,
 ): Promise<SessionSummary> {
   const of = { keyId: input.keyId, sessionId: input.sessionId };
@@ -53,6 +55,7 @@ export async function deleteSessionHistory(
     await Promise.allSettled([
       deps.records.removeTranscript(of),
       deps.records.removeReport(of),
+      deps.candidates.remove(of),
       removeOwnLiveSession(deps.sessions, input),
     ]);
     throw new CorruptRecordError("record");
@@ -68,6 +71,7 @@ export async function deleteSessionHistory(
   // 기록과 어긋나게 남은 원문이 있어도 함께 사라진다
   await deps.records.removeTranscript(of);
   await deps.records.removeReport(of);
+  await deps.candidates.remove(of);
   // 기록의 주인을 위에서 확인했으므로 이 세션 id 는 이 주체의 것이다
   await deps.sessions.remove(input.sessionId);
 

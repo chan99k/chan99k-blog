@@ -1,0 +1,73 @@
+import type { Hono } from "hono";
+import { classifySession } from "../../../application/usecases/ClassifySession";
+import { decideCandidate } from "../../../application/usecases/DecideCandidate";
+import { listReview } from "../../../application/usecases/ListReview";
+import type { Decision } from "../../../domain/interview/Candidate";
+import { AppError } from "../../../errors";
+import type { AppEnv } from "../app";
+import { parseJsonBody } from "../body";
+import { rateLimitMiddleware } from "../rate-limit";
+import { logClassified, logReviewSkipped } from "../record-log";
+
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// 후보 id 는 서버가 c1, c2, c3 으로 만든다. 그 모양이 아니면 저장소를 읽지 않는다
+const CANDIDATE_ID = /^c[1-9][0-9]?$/;
+
+function validSessionId(raw: string): string {
+  if (!SESSION_ID.test(raw)) throw new AppError("VALIDATION_ERROR", 400, "세션 id가 올바르지 않습니다");
+  return raw;
+}
+
+/** 형식만 본다. 고친 글의 길이와 공백 금지는 domain(decide)이 본다 */
+function decisionOf(body: { decision?: unknown; text?: unknown }): Decision {
+  if (body.decision === "discard") return { kind: "discard" };
+  if (body.decision === "approve") {
+    if (body.text === undefined) return { kind: "approve" };
+    if (typeof body.text === "string") return { kind: "approve", text: body.text };
+  }
+  throw new AppError("VALIDATION_ERROR", 400, "decision은 approve 또는 discard 이고 text는 문자열이어야 합니다");
+}
+
+/**
+ * 승인 화면 (owner 전용, `/interview/review`, 조각 7b). 표현 후보의 목록, 뽑기, 승인과 버림.
+ *
+ * registerHistoryRoutes 와 같은 이유로 미들웨어를 직접 걸지 않는다. routes/interview.ts 가
+ * `/api/admin/interview/*` 에 authMiddleware 와 ownerOnly 를 건 같은 인스턴스를 받아 경로만 더한다.
+ * 그래서 여기 경로는 반드시 `/api/admin/interview/` 로 시작한다. 초대 링크의 쿠키는 ownerOnly 에서 403 이다.
+ *
+ * 뽑기만 모델을 부른다. 그 경로에만 rateLimitMiddleware 를 건다. owner 는 계량하지 않지만, 모델 호출
+ * 앞에 한도 판정이 있다는 구조(ADR-024)를 면접 턴과 같게 둔다. 예산은 유스케이스가 본다.
+ */
+export function registerReviewRoutes(interview: Hono<AppEnv>): void {
+  interview.get("/api/admin/interview/review", async (c) => {
+    const { pending, unclassified, skipped } = await listReview(c.get("container"), { keyId: c.get("key") });
+    logReviewSkipped(skipped);
+    return c.json({ pending, unclassified });
+  });
+
+  interview.post("/api/admin/interview/review/sessions/:sessionId/classify", rateLimitMiddleware, async (c) => {
+    const sessionId = validSessionId(c.req.param("sessionId"));
+    const result = await classifySession(c.get("container"), {
+      keyId: c.get("key"),
+      sessionId,
+      now: new Date(),
+    });
+    logClassified(sessionId, result);
+    return c.json({ candidates: result.candidates, truncated: result.truncated }, 201);
+  });
+
+  interview.post("/api/admin/interview/review/sessions/:sessionId/candidates/:candidateId", async (c) => {
+    const sessionId = validSessionId(c.req.param("sessionId"));
+    const candidateId = c.req.param("candidateId");
+    if (!CANDIDATE_ID.test(candidateId)) throw new AppError("VALIDATION_ERROR", 400, "후보 id가 올바르지 않습니다");
+    const decision = decisionOf(await parseJsonBody<{ decision?: unknown; text?: unknown }>(c.req));
+    const candidate = await decideCandidate(c.get("container"), {
+      keyId: c.get("key"),
+      sessionId,
+      candidateId,
+      decision,
+      now: new Date(),
+    });
+    return c.json({ candidate });
+  });
+}

@@ -10,6 +10,7 @@ import type {
   SessionTranscript,
   StoredReport,
 } from "../domain/interview/SessionRecord";
+import type { CandidateCounts, CandidateSet } from "../domain/interview/Candidate";
 import type { PostEvent } from "../domain/post/PostLifecycle";
 
 /**
@@ -102,6 +103,35 @@ export interface SessionRecordStore {
   removeTranscript(of: ArchiveRef): Promise<void>;
   /** 그 세션의 리포트를 지운다. 이미 없어도 조용히 성공한다 */
   removeReport(of: ArchiveRef): Promise<void>;
+}
+
+/** 후보 목록의 한 줄. 세션 id 와 상태별 건수만 든다. 문단과 근거는 싣지 않는다 */
+export interface CandidateSummary {
+  sessionId: string;
+  classifiedAt: string;
+  counts: CandidateCounts;
+}
+
+export interface CandidateListing {
+  summaries: CandidateSummary[];
+  /** 읽을 줄 모르는 판이거나 읽을 수 없어 뺀 문서. 이유는 세션 기록 목록과 같다 */
+  skipped: SkippedRecord[];
+}
+
+/**
+ * 표현 후보의 보관소 (조각 7b). 세션 하나의 후보를 문서 하나로 담는다. 만료를 걸지 않는다.
+ * 자리는 ArchiveRef(인증된 주체와 검증된 세션 id)로 어댑터가 계산한다. 호출부가 키를 들고
+ * 다니지 않으니 남의 주체의 후보에 닿을 길이 없다.
+ */
+export interface CandidateStore {
+  /** 저장된 값을 Stored 로 돌려준다. 판과 주인의 확인은 호출부가 도메인 함수로 한다 */
+  find(of: ArchiveRef): Promise<Stored>;
+  /** 문서를 쓰고 목록용 요약(상태별 건수)도 함께 맞춘다 */
+  save(set: CandidateSet): Promise<void>;
+  /** 그 주체의 후보 문서 전부의 요약. 순서는 보장하지 않는다 */
+  list(keyId: string): Promise<CandidateListing>;
+  /** 그 세션의 후보 문서를 지운다. 이미 없어도 조용히 성공한다 */
+  remove(of: ArchiveRef): Promise<void>;
 }
 
 /**
