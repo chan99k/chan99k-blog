@@ -65,7 +65,12 @@ export async function deleteSessionHistory(
   if (!isKnownRecord(record) || !belongsTo(record, input)) {
     throw new AppError("RECORD_NOT_FOUND", 404, "면접 기록을 찾을 수 없습니다");
   }
-  if (isDeleted(record)) return summarize(record);
+  if (isDeleted(record)) {
+    // 이미 지운 세션도 후보 문서는 다시 지운다. 분류가 지우기와 겹쳐 지운 뒤에 저장한 문서가 있을 수 있고,
+    // 그 문서는 화면에서 치울 다른 길이 없다. 없는 것을 지우는 일은 조용히 성공한다
+    await deps.candidates.remove(of);
+    return summarize(record);
+  }
 
   // 기록이 "있다"고 적은 것만이 아니라 둘 다 지운다. 없는 것을 지우는 일은 조용히 성공하고,
   // 기록과 어긋나게 남은 원문이 있어도 함께 사라진다

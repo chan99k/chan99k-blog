@@ -15,6 +15,7 @@ import type {
 } from "../../src/application/ports";
 import type { KeyRecord } from "../../src/domain/access/KeyRecord";
 import { CLASSIFY_COST_TURNS, MONTHLY_BUDGET_KRW } from "../../src/domain/budget/BudgetPolicy";
+import { CLASSIFIER_MAX_TOKENS } from "../../src/domain/interview/Candidate";
 import type { Message, Session } from "../../src/domain/interview/Session";
 import type { SessionRecord } from "../../src/domain/interview/SessionRecord";
 import { AppError, CorruptRecordError } from "../../src/errors";
@@ -262,6 +263,109 @@ describe("classifySession", () => {
   });
 });
 
+describe("classifySession: 리뷰에서 나온 경우 (C9K-430 PR #23 리뷰)", () => {
+  it("끊긴 JSON 은 저장하지 않고 502 이며, 예산은 썼고 다시 누를 수 있다", async () => {
+    const cut = GOOD_OUTPUT.slice(0, GOOD_OUTPUT.length - 15);
+    const w = await world({ output: cut });
+    const e = await rejection(classifySession(w, { keyId: ME, sessionId: S1, now: NOW }));
+    expect([e.code, e.status]).toEqual(["CLASSIFIER_UNREADABLE", 502]);
+    expect(w.accrued()).toBe(CLASSIFY_COST_TURNS);
+    expect(w.candidates.keys()).toEqual([]);
+    // 다시 누르면 409 가 아니라 다시 분류한다
+    const again = await world();
+    await classifySession({ ...again, records: w.records, candidates: w.candidates }, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.candidates.keys()).toEqual([candidateKey({ keyId: ME, sessionId: S1 })]);
+  });
+
+  it("거절이나 설명문처럼 배열이 아닌 답도 같다", async () => {
+    const w = await world({ output: "죄송하지만 이 요청은 도와드릴 수 없습니다." });
+    expect((await rejection(classifySession(w, { keyId: ME, sessionId: S1, now: NOW }))).code).toBe("CLASSIFIER_UNREADABLE");
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("출력 상한을 분류기용으로 크게 잡아 보낸다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.calls[0].maxTokens).toBe(CLASSIFIER_MAX_TOKENS);
+  });
+
+  it("모델을 기다리는 사이에 면접을 지우면 후보를 저장하지 않는다", async () => {
+    const w = await world();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let called: () => void = () => undefined;
+    const modelCalled = new Promise<void>((resolve) => (called = resolve));
+    const slow: InterviewerModel = {
+      stream: async () => {
+        called();
+        return (async function* () {
+          await gate;
+          yield GOOD_OUTPUT;
+        })();
+      },
+    };
+    const pending = classifySession({ ...w, model: slow }, { keyId: ME, sessionId: S1, now: NOW });
+    const outcome = pending.then(
+      () => null,
+      (err: unknown) => err,
+    );
+    // 원문을 읽고 모델을 부른 뒤에 지운다. 그 전에 지우면 원문이 없어 다른 길로 실패한다
+    await modelCalled;
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    release();
+    const e = await outcome;
+    expect(e).toBeInstanceOf(AppError);
+    expect((e as AppError).code).toBe("TRANSCRIPT_GONE");
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("지운 세션에 남은 후보 문서는 지우기를 다시 누르면 치워진다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const doc = (await w.candidates.find({ keyId: ME, sessionId: S1 })) as { kind: "value"; value: unknown };
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    // 겹친 분류가 지운 뒤에 저장한 상황을 만든다
+    await w.candidates.save(doc.value as Parameters<CandidateStore["save"]>[0]);
+    expect(w.candidates.keys()).toHaveLength(1);
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("지운 세션에 남은 후보는 승인 목록에 나오지 않고 승인할 수 없다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const doc = (await w.candidates.find({ keyId: ME, sessionId: S1 })) as { kind: "value"; value: unknown };
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    await w.candidates.save(doc.value as Parameters<CandidateStore["save"]>[0]);
+
+    const review = await listReview(w, { keyId: ME });
+    expect(review.pending).toEqual([]);
+    const e = await rejection(
+      decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "approve" }, now: NOW }),
+    );
+    expect(e.status).toBe(404);
+  });
+
+  it("truncated 일 때 몇 턴을 봤는지 돌려주고 다시 보기에서도 읽힌다", async () => {
+    const w = await world();
+    const long = "가".repeat(7_000);
+    await w.records.saveTranscript(ME, {
+      schemaVersion: 1,
+      sessionId: S2,
+      messages: [
+        { role: "assistant", content: "q1" },
+        { role: "user", content: `${ANSWER} ${long}` },
+        { role: "assistant", content: "q2" },
+        { role: "user", content: long },
+      ],
+    });
+    const result = await classifySession(w, { keyId: ME, sessionId: S2, now: NOW });
+    expect(result).toMatchObject({ truncated: true, consideredTurns: 1 });
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: S2 });
+    expect(detail).toMatchObject({ candidatesTruncated: true, consideredTurns: 1 });
+  });
+});
+
 describe("decideCandidate", () => {
   it("고쳐서 승인하고, 다시 정하려 하면 409 다", async () => {
     const w = await world();
@@ -287,6 +391,29 @@ describe("decideCandidate", () => {
       decideCandidate(w, { keyId: OTHER, sessionId: S1, candidateId: "c1", decision: { kind: "discard" }, now: NOW }),
     );
     expect([e.code, e.status]).toEqual(["CANDIDATE_NOT_FOUND", 404]);
+  });
+
+  it("문서 본문의 주인이 요청과 다르면 없는 것으로 본다", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: OTHER, sessionId: S1, now: NOW });
+    const others = (await w.candidates.find({ keyId: OTHER, sessionId: S1 })) as { kind: "value"; value: object };
+    // 내 자리에 남의 본문이 들어 있는 경우(어댑터를 거치지 않고 고친 값)
+    w.candidates.putRaw(candidateKey({ keyId: ME, sessionId: S1 }), JSON.stringify(others.value));
+    const e = await rejection(
+      decideCandidate(w, { keyId: ME, sessionId: S1, candidateId: "c1", decision: { kind: "discard" }, now: NOW }),
+    );
+    expect([e.code, e.status]).toEqual(["CANDIDATE_NOT_FOUND", 404]);
+  });
+
+  it("owner 가 아닌 키는 승인 목록도 결정도 할 수 없다(KEYS 의 레코드로 판정)", async () => {
+    const w = await world();
+    for (const keyId of [REVIEWER, "owner:ghost@example.com"]) {
+      expect((await rejection(listReview(w, { keyId }))).status).toBe(403);
+      const e = await rejection(
+        decideCandidate(w, { keyId, sessionId: S1, candidateId: "c1", decision: { kind: "discard" }, now: NOW }),
+      );
+      expect(e.status).toBe(403);
+    }
   });
 
   it("빈 글로 승인하면 400 이다", async () => {

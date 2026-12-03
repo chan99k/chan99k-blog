@@ -209,6 +209,8 @@ export interface Notifier {
 export interface ModelRequest {
   system: string;
   messages: Message[];
+  /** 출력 토큰 상한. 없으면 어댑터의 기본값(면접 턴의 값)이다. 분류기가 더 크게 잡는다 */
+  maxTokens?: number;
 }
 
 export interface InterviewerModel {

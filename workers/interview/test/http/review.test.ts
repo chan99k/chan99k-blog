@@ -191,6 +191,17 @@ describe("뽑기, 승인, 다시 보기, 지우기", () => {
     expect((await classify(sessionId)).status).toBe(201);
   });
 
+  it("모델의 답이 끊긴 JSON 이면 502 이고 저장하지 않아 다시 누를 수 있다", async () => {
+    const sessionId = await finishInterview();
+    mockClaude('[{"turn":1,"quote":"힙 덤프를 떠 보고 캐시 크기를 줄였습니다","text":"끊긴');
+    const res = await classify(sessionId);
+    expect(res.status).toBe(502);
+    expect(((await res.json()) as { error: string }).error).toBe("CLASSIFIER_UNREADABLE");
+    expect(await env.DRILLS.get(candidateKey({ keyId: ME, sessionId }))).toBeNull();
+    mockClaude("[]");
+    expect((await classify(sessionId)).status).toBe(201);
+  });
+
   it("형식이 틀린 세션 id, 후보 id, 결정은 400 이다", async () => {
     expect((await classify("not-a-uuid")).status).toBe(400);
     expect((await decide(UNKNOWN_ID, "x1", { decision: "discard" })).status).toBe(400);

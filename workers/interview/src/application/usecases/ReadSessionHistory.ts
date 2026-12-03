@@ -33,6 +33,10 @@ export interface ReadSessionHistoryResult {
   candidates: CandidateView[] | null;
   /** 후보를 뽑을 때 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 뽑지 않았으면 0 이다 */
   droppedCandidates: number;
+  /** 답변이 길어 뒤의 턴을 빼고 뽑았는가 */
+  candidatesTruncated: boolean;
+  /** 뽑을 때 분류기에 넣은 답의 수. 뽑지 않았거나 예전 문서라 모르면 null 이다 */
+  consideredTurns: number | null;
   /**
    * 저장된 값이 손상된 구획. 값이 없거나, JSON 이 아니거나, 읽을 줄 모르는 판이거나, 모양이
    * 틀리다. 다시 읽어도 같다. 화면은 "읽지 못했습니다"와 함께 지우기를 권한다.
@@ -87,16 +91,30 @@ export async function readSessionHistory(
   // 후보 문서는 기록의 필드가 아니라 자리로 찾는다. 지운 세션은 후보도 함께 지웠으므로 읽지 않는다
   let candidates: CandidateView[] | null = null;
   let droppedCandidates = 0;
+  let candidatesTruncated = false;
+  let consideredTurns: number | null = null;
   if (record.deletedAt === null) {
     const stored = await deps.candidates.find(of).catch(() => null);
     if (stored === null) unavailable.push("candidates");
     else if (stored.kind === "value" && isKnownCandidateSet(stored.value) && candidateSetBelongsTo(stored.value, of)) {
       candidates = stored.value.candidates.map(viewOf);
       droppedCandidates = stored.value.dropped ?? 0;
+      candidatesTruncated = stored.value.truncated;
+      consideredTurns = stored.value.consideredTurns ?? null;
     } else if (stored.kind !== "missing") unreadable.push("candidates");
   }
 
-  return { session: summarize(record), messages, report, candidates, droppedCandidates, unreadable, unavailable };
+  return {
+    session: summarize(record),
+    messages,
+    report,
+    candidates,
+    droppedCandidates,
+    candidatesTruncated,
+    consideredTurns,
+    unreadable,
+    unavailable,
+  };
 }
 
 /** 아는 필드만 골라 내보낸다. 저장된 값에 더 있는 필드를 화면으로 흘리지 않는다 */

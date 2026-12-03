@@ -4,6 +4,7 @@ import {
   answerTurnsOf,
   buildClassifierInput,
   candidateSetOf,
+  CLASSIFIER_MAX_TOKENS,
   CLASSIFIER_SYSTEM,
   parseClassifierOutput,
   viewOf,
@@ -40,6 +41,8 @@ export interface ClassifySessionResult {
   dropped: number;
   /** 모델을 불렀는가. 답이 하나도 없는 세션은 부르지 않는다 */
   calledModel: boolean;
+  /** 분류기에 넣은 답의 수. truncated 이면 원문의 답보다 적다 */
+  consideredTurns: number;
 }
 
 /**
@@ -69,9 +72,12 @@ export interface ClassifySessionResult {
  *
  * 실패와 예산:
  * - 모델 호출이 스트림 전에 실패: 누적하지 않고 저장하지 않는다. 다시 누를 수 있다
- * - 모델이 답했는데 후보가 0개(고를 것이 없다고 했거나, 형식이 틀렸거나, 근거가 모두 답에 없다): 누적하고
- *   빈 문서를 저장한다(버린 수와 함께). "분류했다"는 사실이 남아야 같은 세션에 돈을 반복해 쓰지 않는다.
- *   다시 돌릴 길은 없다
+ * - 모델이 답했는데 JSON 배열을 읽지 못함(잘림, 거절, 형식 실패): 누적하고 저장하지 않는다. 502
+ *   CLASSIFIER_UNREADABLE 이고 다시 누를 수 있다. 다시 누르면 또 쓴다
+ * - 모델이 배열을 냈는데 후보가 0개(빈 배열이거나 항목이 모두 근거 대조에서 떨어졌다): 누적하고 빈 문서를
+ *   버린 수와 함께 저장한다. "분류했다"는 사실이 남아야 같은 세션에 돈을 반복해 쓰지 않는다. 다시 돌릴
+ *   길은 없다
+ * - 모델을 기다리는 사이에 면접이 지워짐: 누적은 됐고 저장하지 않는다(409 TRANSCRIPT_GONE)
  * - 모델이 답했는데 결과 저장이 실패: 누적은 이미 됐고 아무것도 저장되지 않는다. 다시 누를 수 있고,
  *   다시 누르면 모델을 또 부르고 예산을 또 쓴다. 저장소가 실패한 드문 경우라 받아들인다
  */
@@ -125,12 +131,20 @@ async function classify(
   }
 
   const classifierInput = buildClassifierInput(answerTurnsOf(stored.value.messages));
+  const consideredTurns = classifierInput.answers.length;
   let set: CandidateSet;
   let dropped = 0;
   let calledModel = false;
 
-  if (classifierInput.answers.length === 0) {
-    set = candidateSetOf({ ...of, classifiedAt: now.toISOString(), truncated: false, candidates: [], dropped: 0 });
+  if (consideredTurns === 0) {
+    set = candidateSetOf({
+      ...of,
+      classifiedAt: now.toISOString(),
+      truncated: false,
+      candidates: [],
+      dropped: 0,
+      consideredTurns,
+    });
   } else {
     if (isBudgetExhausted(await deps.budget.spent(now))) {
       throw new AppError("BUDGET_EXCEEDED", 503, "월 전역 예산 상한에 도달했습니다");
@@ -139,6 +153,7 @@ async function classify(
     const stream = await deps.model.stream({
       system: CLASSIFIER_SYSTEM,
       messages: [{ role: "user", content: classifierInput.text }],
+      maxTokens: CLASSIFIER_MAX_TOKENS,
     });
     calledModel = true;
     let raw = "";
@@ -148,6 +163,11 @@ async function classify(
       for (let i = 0; i < CLASSIFY_COST_TURNS; i++) await deps.budget.accrue(now);
     }
     const parsed = parseClassifierOutput(raw, classifierInput.answers);
+    // 잘렸거나 거절했거나 형식이 틀린 출력은 "고를 것이 없다"와 다르다. 저장하지 않아 다시 누를 수 있다.
+    // 모델은 이미 불렀으므로 예산은 위에서 누적했다
+    if (parsed.kind === "unreadable") {
+      throw new AppError("CLASSIFIER_UNREADABLE", 502, "모델의 답을 읽지 못했습니다. 다시 시도할 수 있습니다");
+    }
     dropped = parsed.dropped;
     set = candidateSetOf({
       ...of,
@@ -155,9 +175,20 @@ async function classify(
       truncated: classifierInput.truncated,
       candidates: parsed.candidates,
       dropped,
+      consideredTurns,
     });
   }
 
+  // 모델을 기다리는 사이에 소유자가 이 면접을 지웠을 수 있다. 지운 세션에 후보(답변 조각을 담는다)를
+  // 남기지 않도록 저장 직전에 기록을 다시 읽는다. 이 확인과 저장 사이에도 틈은 남는다(KV 에 조건부
+  // 쓰기가 없다). 그 틈에 지워지면 남은 문서는 지우기를 다시 누르면 치워지고(지운 세션도 후보를 다시
+  // 지운다), 그동안 승인 목록과 승인 API 는 지운 세션의 후보를 내주지 않는다
+  const again = await deps.records.findRecord(of.keyId, of.sessionId);
+  const live = again.kind === "value" && isKnownRecord(again.value) && belongsTo(again.value, of) && !isDeleted(again.value);
+  if (!live) {
+    throw new AppError("TRANSCRIPT_GONE", 409, "후보를 뽑는 사이에 면접이 지워져 저장하지 않았습니다");
+  }
+
   await deps.candidates.save(set);
-  return { candidates: set.candidates.map(viewOf), truncated: set.truncated, dropped, calledModel };
+  return { candidates: set.candidates.map(viewOf), truncated: set.truncated, dropped, calledModel, consideredTurns };
 }

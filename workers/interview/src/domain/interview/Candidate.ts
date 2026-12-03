@@ -26,8 +26,26 @@ export function isReadableCandidateVersion(version: unknown): boolean {
 export const MAX_CANDIDATES = 3;
 /** 후보 문단과 고쳐서 승인한 문단의 최대 글자 수(코드 포인트). 넘는 후보는 자르지 않고 버린다 */
 export const MAX_CANDIDATE_CHARS = 600;
-/** 근거 조각의 최대 글자 수. 답변 한 턴의 일부만 가리키게 한다 */
-export const MAX_QUOTE_CHARS = 600;
+/** 근거 조각의 최대 글자 수. 답변 한 턴의 일부만 가리키게 한다. 프롬프트도 같은 값을 말한다 */
+export const MAX_QUOTE_CHARS = 300;
+/**
+ * 근거 조각의 최소 길이(공백을 뺀 글자 수). "저는"이나 "." 같은 짧은 인용은 어느 답에나 있어서
+ * 근거가 되지 못한다. 15자는 한국어로 짧은 구 하나(예: "캐시 크기를 줄였습니다" 가 공백 빼고 11자)보다
+ * 조금 긴 길이로, 문장의 핵심 동작과 대상이 함께 들어가는 정도로 잡았다
+ */
+export const MIN_QUOTE_CHARS = 15;
+/** 분류기 호출의 출력 토큰 상한. 후보 3개 x (문단 600자 + 근거 300자)와 JSON 따옴표를 담는다 */
+export const CLASSIFIER_MAX_TOKENS = 4096;
+
+/**
+ * 제어 문자(NUL, ESC 등). 줄바꿈(\n)과 탭(\t)과 \r 은 문단에 있을 수 있어 뺀다.
+ * 승인한 문단은 파일이 되고 화면에 그려지므로 이런 글자를 받지 않는다
+ */
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+export function hasControlChars(text: string): boolean {
+  return CONTROL_CHARS.test(text);
+}
 /** 분류기에 보내는 질문과 답의 글자 수 상한. 넘으면 뒤의 턴을 뺀다 */
 export const MAX_CLASSIFIER_INPUT_CHARS = 12_000;
 
@@ -71,9 +89,15 @@ export interface CandidateSet {
    * 선택 필드다(판을 올리지 않는다). 없으면 0 으로 읽는다
    */
   dropped?: number;
+  /** 분류기에 넣은 답의 수. truncated 일 때 화면이 "앞의 N턴만 봤습니다"라고 말한다. 선택 필드다 */
+  consideredTurns?: number;
 }
 
 const STATUSES: Record<CandidateStatus, true> = { pending: true, approved: true, discarded: true };
+
+function isNonNegativeInt(value: unknown): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
 
 function chars(text: string): number {
   return [...text].length;
@@ -112,7 +136,8 @@ export function isKnownCandidateSet(value: unknown): value is CandidateSet {
     typeof v.keyId === "string" &&
     isIsoTime(v.classifiedAt) &&
     typeof v.truncated === "boolean" &&
-    (v.dropped === undefined || (typeof v.dropped === "number" && Number.isInteger(v.dropped) && v.dropped >= 0)) &&
+    (v.dropped === undefined || isNonNegativeInt(v.dropped)) &&
+    (v.consideredTurns === undefined || isNonNegativeInt(v.consideredTurns)) &&
     Array.isArray(v.candidates) &&
     v.candidates.every(isCandidate)
   );
@@ -241,7 +266,7 @@ export const CLASSIFIER_SYSTEM = `너는 면접 답변에서 공개 자료로 �
 1. 본인의 경험이나 판단이 담긴 답만 고른다. 교과서 지식을 외워 말한 답, 틀린 답, 모른다는 답은 고르지 않는다.
 2. 고른 답마다 그 사람의 일하는 방식을 3인칭으로 정리한 문단을 하나 쓴다. 주어는 생략하고, 필요하면 "글쓴이"라고 쓴다. 이름은 쓰지 않는다.
 3. 문단에는 답에 있는 사실만 쓴다. 답에 없는 숫자, 회사 이름, 기술 이름, 결과를 더하지 않는다. 칭찬하는 형용사("뛰어난", "탁월한", "열정적인")를 쓰지 않는다. 합니다체로 쓴다.
-4. 문단마다 근거가 된 답의 구절을 그대로 옮겨 적는다. 글자를 바꾸거나 줄이지 않는다. 300자를 넘지 않는 연속된 구절이다.
+4. 문단마다 근거가 된 답의 구절을 그대로 옮겨 적는다. 글자를 바꾸거나 줄이지 않는다. 공백을 빼고 ${MIN_QUOTE_CHARS}자 이상, ${MAX_QUOTE_CHARS}자 이하의 연속된 구절이다.
 
 최대 ${MAX_CANDIDATES}개까지 고른다. 고를 것이 없으면 빈 배열을 낸다. 문단은 ${MAX_CANDIDATE_CHARS}자를 넘지 않는다.
 
@@ -273,11 +298,20 @@ export function locateQuote(answer: string, quote: string): string | null {
   return match ? match[0] : null;
 }
 
-export interface ParsedCandidates {
-  candidates: Candidate[];
-  /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 로그에 남긴다 */
-  dropped: number;
-}
+/**
+ * 분류기의 출력을 읽은 결과.
+ * - parsed: JSON 배열을 읽었다. 빈 배열(모델이 고를 것이 없다고 했다)도 여기다
+ * - unreadable: JSON 배열을 읽지 못했다. 출력이 잘렸거나(max_tokens, 스트림 도중의 오류), 모델이
+ *   거절했거나, 형식이 틀렸다. "고를 것이 없다"와 다르다. 호출부는 저장하지 않고 다시 시도하게 한다
+ */
+export type ParsedCandidates =
+  | {
+      kind: "parsed";
+      candidates: Candidate[];
+      /** 형식이 틀렸거나 근거가 답에 없어 버린 항목의 수. 로그에 남긴다 */
+      dropped: number;
+    }
+  | { kind: "unreadable" };
 
 /** 출력에서 JSON 배열을 꺼낸다. 앞뒤에 다른 글자가 붙어 와도 첫 [ 와 마지막 ] 사이만 본다 */
 function arrayIn(raw: string): unknown[] | null {
@@ -295,16 +329,19 @@ function arrayIn(raw: string): unknown[] | null {
 /**
  * 분류기의 출력을 후보로 바꾼다. 출력은 믿지 않는다.
  *
- * - JSON 배열이 아니면 후보는 없다(dropped 0, 형식 실패는 호출부가 빈 결과로 저장한다)
+ * - JSON 배열을 읽지 못하면 unreadable 이다. 잘린 출력은 마지막 ] 가 없거나 그 앞이 깨진 JSON 이라
+ *   여기서 걸린다. 스트림 파서가 stop_reason 을 알려 주지 않아서 이 판정에 기댄다
  * - 항목마다 턴 번호가 입력에 넣은 턴이어야 하고, 근거 구절이 그 턴의 답에 실제로 있어야 한다
- *   (공백만 하나로 줄여 비교한다). 모델이 지어낸 구절을 근거로 내면 그 후보는 버린다
+ *   (공백 차이만 무시하고 비교한다). 모델이 지어낸 구절을 근거로 내면 그 후보는 버린다
+ * - 근거 구절은 공백을 빼고 MIN_QUOTE_CHARS 자 이상이어야 한다
+ * - 문단에 제어 문자가 있으면 버린다
  * - 문단과 구절은 비어 있지 않고 상한 이하여야 한다. 넘으면 자르지 않고 버린다. 잘린 문단이
  *   승인 한 번으로 공개되는 길을 만들지 않으려는 것이다
  * - 앞에서부터 MAX_CANDIDATES 개만 받는다
  */
 export function parseClassifierOutput(raw: string, answers: readonly AnswerTurn[]): ParsedCandidates {
   const items = arrayIn(raw);
-  if (items === null) return { candidates: [], dropped: 0 };
+  if (items === null) return { kind: "unreadable" };
 
   const candidates: Candidate[] = [];
   let dropped = 0;
@@ -321,8 +358,10 @@ export function parseClassifierOutput(raw: string, answers: readonly AnswerTurn[
       answer !== undefined &&
       text !== "" &&
       chars(text) <= MAX_CANDIDATE_CHARS &&
+      !hasControlChars(text) &&
       quote !== null &&
-      chars(quote) <= MAX_QUOTE_CHARS;
+      chars(quote) <= MAX_QUOTE_CHARS &&
+      chars(quote.replaceAll(/\s/g, "")) >= MIN_QUOTE_CHARS;
     if (!ok || quote === null || answer === undefined) {
       dropped += 1;
       continue;
@@ -336,7 +375,7 @@ export function parseClassifierOutput(raw: string, answers: readonly AnswerTurn[
       decidedAt: null,
     });
   }
-  return { candidates, dropped };
+  return { kind: "parsed", candidates, dropped };
 }
 
 export function candidateSetOf(input: {
@@ -346,6 +385,7 @@ export function candidateSetOf(input: {
   truncated: boolean;
   candidates: Candidate[];
   dropped?: number;
+  consideredTurns?: number;
 }): CandidateSet {
   return { schemaVersion: 1, ...input };
 }
@@ -363,6 +403,8 @@ export type DecideResult =
 /**
  * 후보 하나를 승인하거나 버린다. 대기 중인 후보만 바꿀 수 있다. 승인한 뒤에는 이 화면에서 되돌리지
  * 않는다. 철회는 파일의 status 를 draft 로 내리는 것이다(C9K-400 결정 5).
+ * NOTE "승인 취소"는 다음 조각으로 넘겼다. 만들 때는 상태를 바꾸지 않고 선택 필드(예: revokedAt)를
+ * 더하는 쪽이 판을 올리지 않는다. 스크립트(expressions-plan.mjs)도 그 필드를 보고 건너뛰어야 한다.
  *
  * 고쳐서 승인하면 그 글이 approvedText 가 되고, 모델의 초안(text)은 그대로 남는다. 어디를 고쳤는지
  * 다시 볼 수 있게 하려는 것이다. 고친 글도 비어 있지 않고 상한 이하여야 한다.
@@ -378,7 +420,9 @@ export function decide(set: CandidateSet, candidateId: string, decision: Decisio
     next = { ...current, status: "discarded", approvedText: null, decidedAt: at };
   } else {
     const text = (decision.text ?? current.text).trim();
-    if (text === "" || chars(text) > MAX_CANDIDATE_CHARS) return { ok: false, reason: "invalid-text" };
+    if (text === "" || chars(text) > MAX_CANDIDATE_CHARS || hasControlChars(text)) {
+      return { ok: false, reason: "invalid-text" };
+    }
     next = { ...current, status: "approved", approvedText: text, decidedAt: at };
   }
   const candidates = set.candidates.map((c, i) => (i === index ? next : c));
