@@ -11,7 +11,7 @@
  *   node scripts/deploy.mjs --check   가드만 돌린다 (빌드, 배포 없음)
  *
  * 가드는 빌드 입력(BUILD_INPUT_PREFIXES) 아래의 변경만 본다. 규칙 문서나 지도 같은
- * 배포물이 아닌 파일의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
+ * 배포물이 아닌 파일, 배포와 무관한 스크립트와 *.test.mjs 의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
  *
  * 배포 뒤에는 CORPUS KV 업로드를 이어서 실행한다(ADR-045 결정 2). 페이지와 면접관, 채팅의
  * 근거 자료가 따로 갱신되면 draft 로 내린 글이 자료에 남는다(2026-12-01 에 실제로 2편).
@@ -25,6 +25,24 @@ export const BUILD_INPUT_PREFIXES = [
   'content/',
   'public/',
   'workers/',
+  // scripts/ 는 통째로 넣지 않는다. 가져오기 도구처럼 배포와 무관한 스크립트를 고치는 중에도
+  // 배포가 막히기 때문이다. package.json 의 build, postbuild, deploy 가 부르는 파일과 그 파일이
+  // import 하는 파일만 적는다. 새 스크립트가 빌드에 끼어들면 deploy.test.mjs 가 목록 누락을 잡는다.
+  // 한계: predeploy 훅은 npm 이 이 파일보다 먼저 실행하므로 가드가 보호할 수 없다. 테스트가 predeploy 의
+  // 존재 자체를 실패로 잡는다.
+  'scripts/deploy.mjs',
+  'scripts/prune-placeholder.mjs',
+  'scripts/check-draft-leak.mjs',
+  'scripts/route-leak.mjs',
+  'scripts/faq-leak.mjs',
+  'scripts/expression-leak.mjs',
+  // 루트의 빌드 설정과 배포 입력. 렌더링(mdx-components), 모듈 해석(tsconfig paths), Tailwind
+  // 빌드(postcss)를 바꾸고, SOUL.md 는 upload-corpus.mjs 가 CORPUS KV 의 persona:default 로 올린다.
+  // eslint, vitest 설정은 산출물과 배포물을 바꾸지 않아 넣지 않는다.
+  'mdx-components.tsx',
+  'tsconfig.json',
+  'postcss.config.mjs',
+  'SOUL.md',
   'velite.config.ts',
   'next.config.ts',
   'package.json',

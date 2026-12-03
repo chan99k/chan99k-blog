@@ -27,8 +27,19 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
 - `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 `npm run deploy`를 명시적으로 친다
 - 반대로 배포는 커밋 없이도 된다 — 워킹트리 상태가 그대로 나가므로, 커밋하지 않은 실험이
   라이브에 올라가는 사고가 이 구조의 새 실패 모드다. `npm run deploy`가 빌드 입력(`src/`,
-  `content/`, `public/`, `workers/`, 설정 파일)의 미커밋 변경을 거부한다. 거부되면 커밋하거나
-  되돌린다. 가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
+  `content/`, `public/`, `workers/`, 루트의 `velite.config.ts`, `next.config.ts`, `tsconfig.json`,
+  `postcss.config.mjs`, `mdx-components.tsx`, `package.json`, `package-lock.json`, 면접관 페르소나로
+  올라가는 `SOUL.md`, 그리고 `scripts/` 중 빌드와 배포가 부르는 `deploy.mjs`,
+  `prune-placeholder.mjs`, `check-draft-leak.mjs`와 이들이 import 하는 `route-leak.mjs`,
+  `faq-leak.mjs`, `expression-leak.mjs`)의 미커밋 변경을 거부한다. 가져오기 도구 같은 나머지
+  `scripts/`, `*.test.mjs`, eslint·vitest 설정은 산출물을 바꾸지 않아 막지 않는다.
+  허용 목록이라 새 파일은 목록에 넣어야 막힌다. `deploy.test.mjs`는 `build`, `deploy`,
+  `deploy:check`에서 출발해 `pre`/`post` 훅, `npm run` 간접 호출, 명령에 적힌 스크립트 파일
+  (.mjs, .js, .ts 등), 그 파일의 상대 import(from, 부수효과, 동적 import, require)를 따라가
+  가드 목록에 없는 파일이 있으면 실패한다. 이 추적이 못 보는 것: 상대 경로가 아닌 import,
+  문자열 조립으로 만든 경로, 셸 스크립트 안의 호출, 파일을 읽기만 하는 데이터(SOUL.md 같은
+  것은 목록에 직접 넣어야 한다). `predeploy` 훅은 npm 이 가드보다 먼저 실행해 가드가 보호할
+  수 없으므로 테스트가 존재 자체를 실패로 잡는다. 거부되면 커밋하거나 되돌린다. 가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
 - `npm run deploy`는 배포 뒤에 CORPUS KV 업로드까지 이어서 실행한다(ADR-045 결정 2).
   발행된 글만 올리고 나머지 `posts:` 키는 지운다. 예전에는 업로드를 따로 실행해야 해서
   draft로 내린 글이 면접관 자료에 남는 일이 있었다(C9K-264, 2026-12-01에 2편 확인)
