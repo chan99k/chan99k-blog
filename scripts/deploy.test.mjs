@@ -1,32 +1,56 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage } from './deploy.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
+const ENTRY_SCRIPTS = ['build', 'deploy', 'deploy:check']
+const FILE_EXT = '(?:mjs|cjs|js|mts|ts|tsx)'
+
 /**
- * package.json 의 build, postbuild, deploy 가 부르는 scripts/*.mjs 와, 그 파일이 상대 경로로
- * import 하는 파일을 따라간 전체 집합. 빌드 결과와 배포 여부에 영향을 주는 스크립트다.
+ * 진입 스크립트(build, deploy, deploy:check)가 실행하는 모든 파일을 따라간 집합.
+ * - npm 라이프사이클 훅: 따라가는 모든 스크립트의 pre/post 짝(prebuild, postbuild, postdeploy ...)
+ * - `npm run X` 간접 호출
+ * - 명령에 적힌 스크립트 파일(.mjs/.js/.ts 등)과, 그 파일의 상대 경로 import:
+ *   `from '...'`, 부수효과 `import '...'`, 동적 `import('...')`, `require('...')`, 큰따옴표 포함
+ * pkg 와 파일 읽기를 주입받아 실제 레포 없이도 각 경로를 검사할 수 있다.
+ * @returns {string[]} 레포 루트 기준 파일 경로
  */
-function scriptsReachedFromPackageJson() {
-  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'))
-  const entry = ['build', 'prebuild', 'postbuild', 'deploy', 'deploy:check']
-  const seen = new Set()
-  const visit = (file) => {
-    if (seen.has(file)) return
-    seen.add(file)
-    const src = readFileSync(join(ROOT, file), 'utf-8')
-    for (const m of src.matchAll(/from\s+'(\.{1,2}\/[^']+\.mjs)'/g)) {
-      visit(normalize(join(dirname(file), m[1])))
+export function traceBuildFiles(pkg, read, exists) {
+  const files = new Set()
+  const scripts = new Set()
+  const visitScript = (name) => {
+    if (scripts.has(name) || pkg.scripts?.[name] === undefined) return
+    scripts.add(name)
+    const cmd = pkg.scripts[name]
+    visitScript(`pre${name}`)
+    visitScript(`post${name}`)
+    for (const m of cmd.matchAll(/npm\s+run(?:-script)?\s+([\w:.-]+)/g)) visitScript(m[1])
+    for (const m of cmd.matchAll(/npm\s+(test|start)\b/g)) visitScript(m[1])
+    for (const m of cmd.matchAll(new RegExp(`(?:^|[\\s"'=])((?:\\./)?[\\w./-]+\\.${FILE_EXT})(?=$|[\\s"'])`, 'g'))) {
+      const f = m[1].replace(/^\.\//, '')
+      if (exists(f)) visitFile(f)
     }
   }
-  for (const name of entry) {
-    for (const m of (pkg.scripts[name] ?? '').matchAll(/scripts\/[\w.-]+\.mjs/g)) visit(m[0])
+  const visitFile = (file) => {
+    if (files.has(file)) return
+    files.add(file)
+    const src = read(file)
+    for (const m of src.matchAll(/(?:from|import|require)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+      const base = normalize(join(dirname(file), m[1]))
+      const hit = ['', '.mjs', '.js', '.ts', '.tsx', '.mts'].map((e) => base + e).find(exists)
+      if (hit) visitFile(hit)
+    }
   }
-  return [...seen]
+  for (const name of ENTRY_SCRIPTS) visitScript(name)
+  return [...files]
 }
+
+const repoPkg = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'))
+const repoRead = (f) => readFileSync(join(ROOT, f), 'utf-8')
+const repoExists = (f) => existsSync(join(ROOT, f)) && statSync(join(ROOT, f)).isFile()
 
 describe('findDirtyPaths', () => {
   it('깨끗한 트리는 비어 있다', () => {
@@ -89,6 +113,16 @@ describe('scripts/ 의 빌드 경로 스크립트', () => {
     }
   })
 
+  it('루트의 빌드 설정과 배포 입력 파일의 변경을 잡는다', () => {
+    for (const f of ['mdx-components.tsx', 'tsconfig.json', 'postcss.config.mjs', 'SOUL.md']) {
+      expect(findDirtyPaths(` M ${f}\n`), f).toHaveLength(1)
+    }
+  })
+
+  it('산출물을 바꾸지 않는 루트 설정은 막지 않는다', () => {
+    expect(findDirtyPaths(' M eslint.config.mjs\n M vitest.config.ts\n M .gitignore\n M README.md\n')).toEqual([])
+  })
+
   it('가드 자신의 변경을 잡는다', () => {
     expect(findDirtyPaths(' M scripts/deploy.mjs\n')).toHaveLength(1)
   })
@@ -110,21 +144,83 @@ describe('scripts/ 의 빌드 경로 스크립트', () => {
     expect(findDirtyPaths(porcelain)).toEqual([])
   })
 
-  it('package.json 이 build, postbuild, deploy 로 부르는 스크립트는 전부 가드 목록에 있다', () => {
-    const reached = scriptsReachedFromPackageJson()
+  it('package.json 이 build, deploy 로 실행하는 파일은 전부 가드 목록에 있다', () => {
+    const reached = traceBuildFiles(repoPkg(), repoRead, repoExists)
     // 추적이 비어 있으면 아래 검사가 아무것도 보지 않으므로 먼저 막는다
     expect(reached).toContain('scripts/prune-placeholder.mjs')
     expect(reached).toContain('scripts/check-draft-leak.mjs')
+    expect(reached).toContain('scripts/route-leak.mjs')
     expect(reached).toContain('scripts/deploy.mjs')
     for (const file of reached) {
       expect(findDirtyPaths(` M ${file}\n`), `${file} 이 BUILD_INPUT_PREFIXES 에 없다`).toHaveLength(1)
     }
   })
 
+  it('predeploy 훅이 없다: npm 이 deploy.mjs 보다 먼저 실행해 가드가 보호할 수 없다', () => {
+    const names = Object.keys(repoPkg().scripts)
+    expect(names).not.toContain('predeploy')
+    expect(names).not.toContain('predeploy:check')
+  })
+
   it('목록의 scripts/ 항목은 실제로 있는 파일이다', () => {
     for (const p of BUILD_INPUT_PREFIXES.filter((p) => p.startsWith('scripts/'))) {
       expect(() => readFileSync(join(ROOT, p)), p).not.toThrow()
     }
+  })
+})
+
+describe('traceBuildFiles: 누락 방지 추적의 범위', () => {
+  const trace = (scripts, files) =>
+    traceBuildFiles(
+      { scripts },
+      (f) => files[f] ?? '',
+      (f) => f in files,
+    ).sort()
+
+  it('build 가 npm run 으로 부르는 스크립트의 파일을 따라간다', () => {
+    expect(trace({ build: 'npm run gen && next build', gen: 'node scripts/gen.mjs' }, { 'scripts/gen.mjs': '' })).toEqual(['scripts/gen.mjs'])
+  })
+
+  it('pre, post 훅을 따라간다 (prebuild, postdeploy)', () => {
+    const files = { 'scripts/a.mjs': '', 'scripts/b.mjs': '' }
+    expect(trace({ build: 'next build', prebuild: 'node scripts/a.mjs' }, files)).toEqual(['scripts/a.mjs'])
+    expect(trace({ deploy: 'node scripts/a.mjs', postdeploy: 'node scripts/b.mjs' }, files)).toEqual(['scripts/a.mjs', 'scripts/b.mjs'])
+  })
+
+  it('훅이 부르는 npm run 도 따라가고, 순환은 멈춘다', () => {
+    const files = { 'scripts/x.mjs': '' }
+    expect(trace({ build: 'npm run build', postbuild: 'npm run x', x: 'node scripts/x.mjs' }, files)).toEqual(['scripts/x.mjs'])
+  })
+
+  it('import 의 모든 형태를 따라간다: from, 부수효과, 큰따옴표, 동적, require', () => {
+    const files = {
+      'scripts/main.mjs': [
+        "import { a } from './a.mjs'",
+        "import './side.mjs'",
+        'import { b } from "./dq.mjs"',
+        "const m = await import('./dyn.mjs')",
+        "const c = require('./cjs.cjs')",
+        "export * from '../lib/re.mjs'",
+      ].join('\n'),
+      'scripts/a.mjs': '',
+      'scripts/side.mjs': '',
+      'scripts/dq.mjs': '',
+      'scripts/dyn.mjs': '',
+      'scripts/cjs.cjs': '',
+      'lib/re.mjs': '',
+    }
+    expect(trace({ build: 'node scripts/main.mjs' }, files)).toEqual(
+      ['lib/re.mjs', 'scripts/a.mjs', 'scripts/cjs.cjs', 'scripts/dq.mjs', 'scripts/dyn.mjs', 'scripts/main.mjs', 'scripts/side.mjs'],
+    )
+  })
+
+  it('.mjs 가 아닌 스크립트와 확장자 없는 import 도 따라간다', () => {
+    const files = { 'scripts/t.ts': "import './u'", 'scripts/u.ts': '', 'tools/v.js': '' }
+    expect(trace({ build: 'tsx scripts/t.ts', deploy: 'node ./tools/v.js' }, files)).toEqual(['scripts/t.ts', 'scripts/u.ts', 'tools/v.js'])
+  })
+
+  it('존재하지 않는 경로는 무시한다', () => {
+    expect(trace({ build: 'node scripts/ghost.mjs' }, {})).toEqual([])
   })
 })
 
