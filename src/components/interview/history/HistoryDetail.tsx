@@ -55,8 +55,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       </p>
     );
   }
-  // 목록용 요약은 멀쩡한데 기록 본문이 깨졌다(C9K-441). 목록에는 보통 기록으로 나와 여기까지 온다.
-  // 저장소의 일시적인 실패(INTERNAL_ERROR)와 달리 다시 열어도 같으니 지우기를 권한다
+  // 지우기는 성공했는데 상세를 다시 읽지 못했다(C9K-451)
   if (reloadProblem !== null) {
     return (
       <p role="alert" className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
@@ -72,6 +71,8 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       </p>
     );
   }
+  // 목록용 요약은 멀쩡한데 기록 본문이 깨졌다(C9K-441). 목록에는 보통 기록으로 나와 여기까지 온다.
+  // 저장소의 일시적인 실패(INTERNAL_ERROR)와 달리 다시 열어도 같으니 지우기를 권한다
   if (state.phase === "failed" && state.code === "RECORD_UNREADABLE") {
     return (
       <div className="flex flex-col gap-4">
