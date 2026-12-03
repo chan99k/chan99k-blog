@@ -24,15 +24,19 @@ export const SCENES_SOURCE = 'src/components/landing/scenes/index.ts'
 
 /**
  * SCENES 소스에서 구성이 있는 slug 를 뽑는다. `giftify,` 같은 줄임 표기와 `"some-slug": x,` 같은 키 표기만 읽는다.
+ * 값은 식별자여야 한다(구성은 scenes/<slug>.tsx 에 두고 이름으로 건다). 객체 리터럴, 펼침, 계산된 키는 던진다.
+ * 빈 목록은 허용한다. 모든 문구를 숨긴 것으로 보므로 검사가 가장 엄격해지는 쪽이다
  * @param {string} source scenes/index.ts 의 내용
  * @returns {string[]}
  */
 export function composedSceneSlugs(source) {
-  const body = source.match(/export const SCENES\b[^=]*=\s*\{([^}]*)\}/)?.[1]
+  // 주석을 먼저 지운다. 주석 안의 중괄호에서 목록이 끊기면 조용히 키를 잃는다
+  const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+  const body = code.match(/export const SCENES\b[^=]*=\s*\{([^}]*)\}/)?.[1]
   if (body === undefined) throw new Error(`[scene-leak] ${SCENES_SOURCE} 에서 SCENES 를 찾지 못했다`)
+  // 값에 객체 리터럴이 있으면 첫 } 에서 끊겨 안쪽 키를 slug 로 읽는다. 읽지 않고 던진다
+  if (body.includes('{')) throw new Error(`[scene-leak] ${SCENES_SOURCE} 의 SCENES 항목을 읽지 못했다: 값에 객체 리터럴이 있다`)
   const entries = body
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*$/gm, '')
     .split(',')
     .map((e) => e.trim())
     .filter(Boolean)

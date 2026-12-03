@@ -69,6 +69,10 @@ describe("resolveScenes", () => {
     expect(result[1].spec.slug).toBe("기본-nope");
     expect(result[0].spec.slug).toBe("a");
   });
+  it("상속 속성 이름(constructor)을 구성으로 오인하지 않는다. withComposedScene 과 같은 판정이다", () => {
+    const result = resolveScenes([proj("constructor")], registry, (p) => spec(`기본-${p.slug}`));
+    expect(result[0].spec.slug).toBe("기본-constructor");
+  });
   it("그림 부품 하나만 바꿔도 나머지는 그대로다", () => {
     const Other: SceneArt = ({ progress }) => (progress > 2 ? null : null);
     const swapped: SceneRegistry = { ...registry, b: { ...registry.b, Art: Other } };

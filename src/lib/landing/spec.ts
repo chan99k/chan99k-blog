@@ -125,7 +125,8 @@ export function resolveScenes<P extends { slug: string; title: string; summary: 
   fallback: (project: P) => SceneSpec,
 ): Array<{ project: P; spec: SceneSpec }> {
   return projects.map((project) => {
-    const composition = registry[project.slug];
+    // withComposedScene 과 같은 판정이다. 상속 속성(constructor 등)을 구성으로 보지 않는다
+    const composition = Object.hasOwn(registry, project.slug) ? registry[project.slug] : undefined;
     return { project, spec: composition ? composeScene(project, composition) : fallback(project) };
   });
 }

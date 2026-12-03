@@ -103,6 +103,19 @@ export const SCENES: SceneRegistry = {
   it('SCENES 가 없으면 던진다', () => {
     expect(() => composedSceneSlugs('export const OTHER = {}')).toThrow(/SCENES/)
   })
+  it('주석 안의 중괄호에서 끊기지 않는다', () => {
+    expect(composedSceneSlugs('export const SCENES = {\n // 예: { washfit }\n giftify,\n washfit,\n}')).toEqual([
+      'giftify',
+      'washfit',
+    ])
+    expect(composedSceneSlugs('export const SCENES = {\n /* { later } */ giftify,\n}')).toEqual(['giftify'])
+  })
+  it('값에 객체 리터럴을 쓰면 던진다. 안쪽 키를 slug 로 읽지 않는다', () => {
+    expect(() => composedSceneSlugs('export const SCENES = { giftify, washfit: { colors: c, Art }, later }')).toThrow(
+      /읽지 못했다/,
+    )
+    expect(() => composedSceneSlugs('export const SCENES = { washfit: { Art, colors }, giftify }')).toThrow(/읽지 못했다/)
+  })
   it('읽을 수 없는 항목(펼침, 계산된 키)이면 던진다. 조용히 빼지 않는다', () => {
     expect(() => composedSceneSlugs('export const SCENES = { ...more, giftify }')).toThrow(/읽지 못했다/)
     expect(() => composedSceneSlugs('export const SCENES = { [key]: x }')).toThrow(/읽지 못했다/)
