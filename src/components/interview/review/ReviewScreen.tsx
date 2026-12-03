@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { seoulDay, topicLabel, type SessionSummary } from "@/lib/historyApi";
@@ -9,7 +9,9 @@ import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import { loginHref } from "@/lib/interviewTarget";
 import {
   approvalOf,
+  candidateKey,
   classifySession,
+  decideInList,
   decideCandidate,
   emptyReason,
   EXPORT_HINT,
@@ -89,6 +91,12 @@ function ReviewBody({
   // 이번에 승인한 수. 승인한 후보는 목록에서 빠지므로, 파일로 옮기는 일이 남았다는 것을 따로 알린다
   const [approved, setApproved] = useState(0);
   const sectionRef = useRef<HTMLElement>(null);
+  // 다시 그리기 전에 바뀐 목록까지 담은 가장 최근의 목록. 커밋마다 props 로 맞추고, 정하거나 뽑을 때 먼저 갱신한다
+  const latest = useRef(list);
+  // 커밋과 passive effect 사이에 다른 응답이 끼면 ref 가 낡은 목록으로 돌아갈 수 있어 layout effect 로 맞춘다
+  useLayoutEffect(() => {
+    latest.current = list;
+  }, [list]);
   const headingRef = useRef<HTMLHeadingElement>(null);
   // 정한 카드 다음에 포커스를 둘 카드. null 이면 구획 제목이다. n 은 같은 대상을 다시 고를 때도
   // 효과가 돌게 하는 차례 번호다
@@ -109,23 +117,18 @@ function ReviewBody({
   function decided(sessionId: string, candidate: CandidateView) {
     if (candidate.status === "approved") setApproved((n) => n + 1);
     // 정한 카드가 사라지면 포커스가 본문으로 떨어진다. 화면 순서에서 다음 카드의 문단 칸으로, 마지막
-    // 카드였으면 앞 카드로, 남은 카드가 없으면 구획 제목으로 옮긴다
-    const order = list.pending.flatMap((g) => g.candidates.map((c) => candidateKey(g.sessionId, c.id)));
-    const at = order.indexOf(candidateKey(sessionId, candidate.id));
-    const next = at === -1 ? null : (order[at + 1] ?? order[at - 1] ?? null);
-    setFocusTarget((prev) => ({ key: next, n: (prev?.n ?? 0) + 1 }));
-    const pending = list.pending
-      .map((g) =>
-        g.sessionId === sessionId ? { ...g, candidates: g.candidates.filter((c) => c.id !== candidate.id) } : g,
-      )
-      .filter((g) => g.candidates.length > 0);
-    onChange({ ...list, pending });
+    // 카드였으면 앞 카드로, 남은 카드가 없으면 구획 제목으로 옮긴다.
+    // 다시 그리기 전에 두 번 연달아 정할 수 있어서 렌더 시점의 list 가 아니라 가장 최근의 목록으로 고른다(C9K-451)
+    const next = decideInList(latest.current, sessionId, candidate.id);
+    latest.current = next.list;
+    setFocusTarget((prev) => ({ key: next.focusKey, n: (prev?.n ?? 0) + 1 }));
+    onChange(next.list);
   }
 
   function classified(session: SessionSummary, result: ClassifyResult) {
     const { candidates } = result;
     const note = truncatedNote(result.truncated, result.consideredTurns);
-    const unclassified = list.unclassified.filter((s) => s.sessionId !== session.sessionId);
+    const unclassified = latest.current.unclassified.filter((s) => s.sessionId !== session.sessionId);
     const pending =
       candidates.length > 0
         ? [
@@ -136,15 +139,16 @@ function ReviewBody({
               truncated: result.truncated,
               consideredTurns: result.consideredTurns,
             },
-            ...list.pending,
+            ...latest.current.pending,
           ]
-        : list.pending;
+        : latest.current.pending;
     if (note) setNotes((all) => ({ ...all, [session.sessionId]: note }));
     if (candidates.length === 0) {
       const reason = [emptyReason(result.dropped), note].filter(Boolean).join(" ");
       setEmpty((items) => [...items, { sessionId: session.sessionId, reason }]);
     }
-    onChange({ pending, unclassified });
+    latest.current = { pending, unclassified };
+    onChange(latest.current);
   }
 
   return (
@@ -203,11 +207,6 @@ function ReviewBody({
       </section>
     </div>
   );
-}
-
-/** 화면 안에서 후보 카드를 가리키는 값. 후보 id 는 세션 안에서만 유일해 세션 id 를 붙인다 */
-function candidateKey(sessionId: string, candidateId: string): string {
-  return `${sessionId}/${candidateId}`;
 }
 
 function SessionLine({ session, sessionId }: { session: SessionSummary | null; sessionId: string }) {

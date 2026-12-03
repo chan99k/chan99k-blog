@@ -4,13 +4,13 @@ import { failureFields, failureKind, safeWord } from "./error-log";
  * 세션 기록을 남기지 못했을 때의 로그 한 줄. 화면에는 `recorded: false` 만 가므로
  * 이 줄이 운영에서 원인을 볼 유일한 자리다.
  *
- * 오류의 문구는 싣지 않고 어느 단계에서 실패했는지와 오류의 종류만 남긴다. 이유는
+ * 오류의 문구는 싣지 않고 어느 단계에서 실패했는지와 오류의 종류(AppError 이면 code 도)만 남긴다. 이유는
  * error-log.ts 의 safeWord 에 적었다.
  */
 export { failureKind };
 
 export function recordFailureLine(failure: { stage: string; cause: unknown }): string {
-  return `[history] record failed stage=${safeWord(failure.stage)} kind=${failureKind(failure.cause)}`;
+  return `[history] record failed stage=${safeWord(failure.stage)} ${failureFields(failure.cause)}`;
 }
 
 export function logRecordFailure(failure: { stage: string; cause: unknown }): void {

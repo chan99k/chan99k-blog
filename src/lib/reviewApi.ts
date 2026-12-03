@@ -118,3 +118,29 @@ export function truncatedNote(truncated: boolean | undefined, consideredTurns: n
     ? `답변이 길어 앞의 ${consideredTurns}턴만 보고 뽑았습니다. 뒤의 답은 보지 않았습니다.`
     : "답변이 길어 앞의 몇 턴만 보고 뽑았습니다. 뒤의 답은 보지 않았습니다.";
 }
+
+/** 화면 안에서 후보 카드를 가리키는 값. 후보 id 는 세션 안에서만 유일해 세션 id 를 붙인다 */
+export function candidateKey(sessionId: string, candidateId: string): string {
+  return `${sessionId}/${candidateId}`;
+}
+
+/**
+ * 후보 하나를 정했을 때의 다음 목록과, 그 뒤 포커스를 둘 카드(C9K-451). 정한 카드는 목록에서 빠지고,
+ * 화면 순서에서 다음 카드, 마지막이었으면 앞 카드, 남은 카드가 없으면 null(구획 제목)이다.
+ *
+ * 반드시 **가장 최근의 목록**을 받아야 한다. 다시 그리기 전에 두 번 연달아 정하면 두 번째가
+ * 렌더 시점의 낡은 목록을 받아, 첫 번째로 사라진 카드를 다음 대상으로 고르고 첫 번째의 제거도 되돌린다.
+ */
+export function decideInList(
+  list: ReviewList,
+  sessionId: string,
+  candidateId: string,
+): { list: ReviewList; focusKey: string | null } {
+  const order = list.pending.flatMap((g) => g.candidates.map((c) => candidateKey(g.sessionId, c.id)));
+  const at = order.indexOf(candidateKey(sessionId, candidateId));
+  const focusKey = at === -1 ? null : (order[at + 1] ?? order[at - 1] ?? null);
+  const pending = list.pending
+    .map((g) => (g.sessionId === sessionId ? { ...g, candidates: g.candidates.filter((c) => c.id !== candidateId) } : g))
+    .filter((g) => g.candidates.length > 0);
+  return { list: { ...list, pending }, focusKey };
+}

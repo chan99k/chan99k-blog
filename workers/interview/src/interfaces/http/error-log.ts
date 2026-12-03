@@ -47,8 +47,11 @@ export function failureFields(cause: unknown): string {
  */
 const ROUTE = /^\/[A-Za-z0-9/:*_.-]{0,200}$/;
 
+/** 등록 경로에는 세션 id 가 들어갈 수 없다(C9K-450). 실수로 실제 값이 들어와도 UUID 모양이면 싣지 않는다 */
+const UUID_SHAPE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
 function safeRoute(value: unknown): string {
-  return typeof value === "string" && ROUTE.test(value) ? value : "other";
+  return typeof value === "string" && ROUTE.test(value) && !UUID_SHAPE.test(value) ? value : "other";
 }
 
 /**

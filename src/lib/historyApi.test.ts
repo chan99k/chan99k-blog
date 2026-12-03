@@ -3,9 +3,11 @@ import {
   barPercents,
   deleteHistory,
   deleteThenRefresh,
+  refreshAfterUnreadableDelete,
   confirmsCleared,
   hasLeftoverCandidates,
   type HistoryDetail,
+  type SessionSummary,
   listHistory,
   listDrillDays,
   readHistory,
@@ -285,5 +287,39 @@ describe("표시용 계산", () => {
     expect(barPercents([0, 1, 4, 2])).toEqual([0, 25, 100, 50]);
     expect(barPercents([0, 0])).toEqual([0, 0]);
     expect(barPercents([])).toEqual([]);
+  });
+});
+
+describe("refreshAfterUnreadableDelete (C9K-451)", () => {
+  const SID = "11111111-1111-4111-8111-111111111111";
+  const summary = { sessionId: SID, deletedAt: "2026-12-03T00:00:00.000Z" } as unknown as SessionSummary;
+  const detail: HistoryDetail = {
+    session: summary,
+    messages: null,
+    report: null,
+    candidates: null,
+    unreadable: [],
+    unavailable: [],
+  };
+
+  it("손상된 기록을 통째로 치웠으면 다시 읽지 않고 gone 이다", async () => {
+    const fetch = mockFetch();
+    expect(await refreshAfterUnreadableDelete(SID, null)).toEqual({ kind: "gone" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("그 사이 고쳐진 기록은 지운 뒤의 상세를 돌려준다", async () => {
+    mockFetch(json(200, detail));
+    expect(await refreshAfterUnreadableDelete(SID, summary)).toEqual({ kind: "detail", detail });
+  });
+
+  it("지우기는 성공했는데 다시 읽기가 실패해도 던지지 않는다. 지우기 오류로 보이면 안 된다", async () => {
+    mockFetch(json(500, { error: "INTERNAL_ERROR", message: "저장소 실패" }));
+    expect(await refreshAfterUnreadableDelete(SID, summary)).toEqual({ kind: "reloadFailed", message: expect.any(String), login: false });
+  });
+
+  it("다시 읽기가 로그인 만료(401)로 실패하면 login 으로 알린다", async () => {
+    mockFetch(json(401, { error: "ACCESS_REQUIRED", message: "로그인" }));
+    expect(await refreshAfterUnreadableDelete(SID, summary)).toEqual({ kind: "reloadFailed", message: expect.any(String), login: true });
   });
 });

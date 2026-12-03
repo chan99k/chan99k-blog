@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { MAX_CANDIDATE_CHARS } from "@interview-domain/interview/Candidate";
 import {
+  candidateKey,
+  decideInList,
   approvalOf,
   emptyReason,
   truncatedNote,
@@ -10,6 +12,8 @@ import {
   listReview,
   MAX_APPROVED_CHARS,
   statusLabel,
+  type ReviewGroup,
+  type ReviewList,
 } from "./reviewApi";
 import { ApiError, needsOwnerLogin } from "./interviewApi";
 
@@ -105,5 +109,49 @@ describe("truncatedNote", () => {
     expect(truncatedNote(true, null)).toContain("앞의 몇 턴만");
     expect(truncatedNote(false, 2)).toBeNull();
     expect(truncatedNote(undefined, undefined)).toBeNull();
+  });
+});
+
+describe("decideInList (C9K-451)", () => {
+  const cand = (id: string) => ({ id }) as unknown as ReviewGroup["candidates"][number];
+  const list = (): ReviewList => ({
+    pending: [
+      { sessionId: "s1", session: null, candidates: [cand("a"), cand("b")] },
+      { sessionId: "s2", session: null, candidates: [cand("c")] },
+    ],
+    unclassified: [],
+  });
+
+  it("정한 카드를 빼고 화면 순서의 다음 카드로 포커스를 준다", () => {
+    const r = decideInList(list(), "s1", "a");
+    expect(r.focusKey).toBe(candidateKey("s1", "b"));
+    expect(r.list.pending[0].candidates.map((c) => c.id)).toEqual(["b"]);
+  });
+
+  it("마지막 카드였으면 앞 카드로, 남은 카드가 없으면 null 이다", () => {
+    expect(decideInList(list(), "s2", "c").focusKey).toBe(candidateKey("s1", "b"));
+    const one: ReviewList = { pending: [{ sessionId: "s", session: null, candidates: [cand("x")] }], unclassified: [] };
+    const r = decideInList(one, "s", "x");
+    expect(r.focusKey).toBeNull();
+    expect(r.list.pending).toEqual([]);
+  });
+
+  it("연달아 정할 때 앞의 결과 위에 쌓으면 대상이 사라지지 않는다", () => {
+    const first = decideInList(list(), "s1", "a");
+    const second = decideInList(first.list, "s1", "b");
+    expect(second.focusKey).toBe(candidateKey("s2", "c"));
+    expect(second.list.pending.map((g) => g.sessionId)).toEqual(["s2"]);
+  });
+
+  it("낡은 목록으로 두 번째를 고르면 이미 정한 카드를 다음 대상으로 삼는다(그래서 화면은 최신 목록을 쓴다)", () => {
+    const stale = list();
+    decideInList(stale, "s1", "b");
+    expect(decideInList(stale, "s1", "a").focusKey).toBe(candidateKey("s1", "b"));
+  });
+
+  it("목록에 없는 카드면 목록을 그대로 두고 null 이다", () => {
+    const r = decideInList(list(), "s1", "zzz");
+    expect(r.focusKey).toBeNull();
+    expect(r.list.pending).toHaveLength(2);
   });
 });

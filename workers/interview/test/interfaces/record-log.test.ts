@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { AppError } from "../../src/errors";
 import {
   failureKind,
   incompleteDeleteLine,
@@ -18,6 +19,15 @@ describe("기록 실패 로그", () => {
   it("단계와 오류의 종류만 남긴다", () => {
     expect(recordFailureLine({ stage: "report", cause: new TypeError("무엇이든") })).toBe(
       "[history] record failed stage=report kind=TypeError",
+    );
+  });
+
+  it("AppError 이면 code 도 남긴다(failureFields 와 같다)", () => {
+    expect(recordFailureLine({ stage: "report", cause: new AppError("RECORD_UNREADABLE", 500, `owner:${EMAIL}`) })).toBe(
+      "[history] record failed stage=report kind=AppError code=RECORD_UNREADABLE",
+    );
+    expect(recordFailureLine({ stage: "report", cause: new AppError(`owner:${EMAIL}`, 500, "x") })).toBe(
+      "[history] record failed stage=report kind=AppError code=other",
     );
   });
 
