@@ -87,6 +87,47 @@ const posts = defineCollection({
 // 컬렉션: projects
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * 첫 화면 프로젝트 장면의 문구(C9K-435). 카드 제목, 본문, 숫자는 코드가 아니라 프로젝트 파일이 갖는다.
+ * 코드(src/components/landing/scenes)에는 어떤 그림을 어느 자리에 두는지만 남는다.
+ * 이 필드는 첫 화면에만 쓴다. draft 이거나 showOnLanding 이 false 인 프로젝트의 문구는
+ * 서버가 장면에 넘기지 않으므로 산출물에 나가지 않는다(check-draft-leak.mjs 가 막는다).
+ */
+const sceneEvidence = s.union([
+  s.object({
+    kind: s.literal('bars'),
+    /** value 는 막대 길이(0 에서 100), display 는 오른쪽에 적는 값이다 */
+    rows: s.array(s.object({ label: s.string(), value: s.number().min(0).max(100), display: s.string() })),
+  }),
+  s.object({ kind: s.literal('flow'), nodes: s.array(s.string()) }),
+  s.object({
+    kind: s.literal('recording'),
+    /** 파일이 없으면 카드를 내보내지 않는다 */
+    src: s.string().optional(),
+    poster: s.string().optional(),
+    caption: s.string(),
+  }),
+])
+
+const sceneBrag = s.object({
+  id: s.string(),
+  tag: s.string(),
+  title: s.string(),
+  body: s.string(),
+  /** 연결된 글의 slug. 발행된 글이면 카드 전체가 그 글로 가는 링크가 된다 */
+  postSlug: s.string().optional(),
+  evidence: sceneEvidence.optional(),
+})
+
+const scene = s.object({
+  /** 교육 기관이나 기업 이름 */
+  host: s.string().optional(),
+  /** 공식 과정 기간. 없으면 startDate 와 endDate 에서 계산한다 */
+  period: s.string().optional(),
+  paragraphs: s.array(s.string()).default([]),
+  brags: s.array(sceneBrag).default([]),
+})
+
 const projects = defineCollection({
   name: 'Project',
   pattern: 'projects/*.mdx',
@@ -111,6 +152,8 @@ const projects = defineCollection({
       teamSize: s.number().optional(),
       highlights: s.array(s.string()).default([]),
       coverImage: s.string().optional(),
+      /** 첫 화면 장면의 문구. 장면의 그림은 코드가 정하고 글자는 여기서 온다 */
+      scene: scene.optional(),
 
       slug: computedSlug,
       toc: s.toc(),
