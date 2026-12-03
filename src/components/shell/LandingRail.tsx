@@ -28,7 +28,23 @@ export default function LandingRail() {
   const state = choice === null ? "auto" : choice ? "open" : "closed";
 
   const navRef = useRef<HTMLElement>(null);
-  useDismiss(choice === true && !owner, () => setChoice(false), [navRef]);
+  const handleRef = useRef<HTMLButtonElement>(null);
+  // 키보드로 펴고 접을 때 포커스가 갈 곳. 펴면 레일의 첫 버튼, 접으면 손잡이다. 누르던 요소가 display:none 이
+  // 되면 포커스가 body 로 떨어져, 다음 Tab 이 본문 첫 링크로 간다. 바뀐 화면이 그려진 뒤에야 줄 수 있어 효과로 준다
+  const focusAfter = useRef<"handle" | "rail" | null>(null);
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (target === "handle") handleRef.current?.focus();
+    else if (target === "rail") navRef.current?.querySelector<HTMLElement>("button, a")?.focus();
+  }, [choice]);
+
+  const collapse = (restoreFocus: boolean) => {
+    if (restoreFocus) focusAfter.current = "handle";
+    setChoice(false);
+  };
+  // 바깥을 눌러 접을 때는 포커스를 옮기지 않는다. 누른 곳이 포커스를 가져간다
+  useDismiss(choice === true && !owner, (reason) => collapse(reason === "escape"), [navRef]);
 
   // 속성은 로드할 때 한 번 심긴다. 그 뒤 쿠키가 생기거나 사라졌으면 지금의 쿠키로 맞춘다.
   // useOwnerHint 의 값으로 맞추지 않는다. 하이드레이션 렌더의 값은 서버 스냅숏(false)이라
@@ -42,16 +58,20 @@ export default function LandingRail() {
   return (
     <>
       <button
+        ref={handleRef}
         type="button"
         className="shell-handle hidden md:flex"
         data-landing={state}
         aria-label="메뉴 열기"
         aria-expanded={open}
-        onClick={() => setChoice(true)}
+        onClick={() => {
+          focusAfter.current = "rail";
+          setChoice(true);
+        }}
       >
         <MenuIcon />
       </button>
-      <LeftRail navRef={navRef} panel={null} chatBar landingState={state} onCollapse={() => setChoice(false)} />
+      <LeftRail navRef={navRef} panel={null} chatBar landingState={state} onCollapse={() => collapse(true)} />
     </>
   );
 }
