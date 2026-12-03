@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { dismissOnEscape } from "./escapeLayer";
 
 /** 키보드(Esc)로 닫았는가, 바깥을 눌러 닫았는가. 키보드로 닫을 때만 포커스를 돌려줄 일이 생긴다 */
 export type DismissReason = "escape" | "outside";
@@ -23,7 +24,8 @@ export function useDismiss(
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") latest.current.onDismiss("escape");
+      // Esc 한 번은 한 겹만 닫는다(C9K-444). 먼저 닫은 겹이 있으면 건너뛰고, 닫으면 표시해 뒤따르는 처리(입력 칸 blur 등)가 건너뛰게 한다
+      dismissOnEscape(e, () => latest.current.onDismiss("escape"));
     };
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node | null;

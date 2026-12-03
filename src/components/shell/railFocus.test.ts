@@ -30,7 +30,7 @@ describe('focusAfterCollapse', () => {
     expect(focusAfterCollapse('keyboard', 'rail')).toBe('handle')
     expect(focusAfterCollapse('keyboard', 'body')).toBe('handle')
   })
-  it('채팅 입력 칸처럼 레일 밖에 포커스가 있으면 옮기지 않는다', () => {
+  it('레일 밖(채팅 입력 칸 등)에 포커스가 있으면 손잡이로 옮기지 않고 그 자리에 둔다', () => {
     expect(focusAfterCollapse('keyboard', 'elsewhere')).toBeNull()
   })
   it('마우스로 접으면 옮기지 않는다', () => {
