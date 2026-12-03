@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import type { PanelView } from "@/lib/routeInfo";
 import { requestChatBarFocus } from "@/components/chat/chatBarStore";
 import {
@@ -18,6 +17,7 @@ import {
 import { PanelContent } from "./MenuPanel";
 import MenuThemeRow from "./MenuThemeRow";
 import { useOwnerHint } from "./useOwnerHint";
+import { useShellPathname } from "./useShellPathname";
 
 function Sheet({
   open,
@@ -63,7 +63,7 @@ function Sheet({
 
 /** 전역 메뉴. 항목은 레일과 맞춘다(C9K-412 결정 9). 모의 면접과 면접 기록은 소유자에게만 보인다 */
 function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
-  const pathname = usePathname() ?? "/";
+  const pathname = useShellPathname();
   const owner = useOwnerHint();
   const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
   const items = [
@@ -116,7 +116,7 @@ function GlobalNavList({ onNavigate }: { onNavigate: () => void }) {
  * 그 화면의 메뉴 패널 내용(분류, 목차 등)이 함께 들어간다.
  */
 export default function MobileTopBar({ view, chatBar }: { view: PanelView | null; chatBar: boolean }) {
-  const pathname = usePathname() ?? "/";
+  const pathname = useShellPathname();
   const [menuOpen, setMenuOpen] = useState(false);
 
   // 시트를 연 채로 레일이 나오는 폭까지 넓어지면 열림 상태를 버린다. CSS 로만 숨기면

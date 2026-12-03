@@ -17,6 +17,21 @@ export type RouteInfo =
   | { kind: "projectDetail"; slug: string }
   | { kind: "other" };
 
+/**
+ * 주소의 조각을 풀어 읽는다. `%E0%A4%A` 처럼 깨진 퍼센트 인코딩은 decodeURIComponent 가 던지는데,
+ * 이 함수는 셸과 채팅바가 렌더 중에 부르므로 던지면 화면 전체가 죽는다. 못 풀면 null 을 돌려준다.
+ */
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+/** 깨진 주소는 어느 화면도 아니다. 어차피 404 가 그려진다 */
+const OTHER: RouteInfo = { kind: "other" };
+
 export function getRouteInfo(pathname: string): RouteInfo {
   if (pathname === "/") return { kind: "home" };
   // 면접 아래의 화면(기록, 승인 등)도 같은 종류다. 모두 소유자 화면이고 자기 입력창이나 목록을 갖는다
@@ -26,20 +41,32 @@ export function getRouteInfo(pathname: string): RouteInfo {
   if (pathname === "/blog" || pathname === "/blog/") return { kind: "blogList" };
 
   const categoryMatch = pathname.match(/^\/blog\/category\/([^/]+)\/?$/);
-  if (categoryMatch) return { kind: "blogCategory", category: decodeURIComponent(categoryMatch[1]) };
+  if (categoryMatch) {
+    const category = decodeSegment(categoryMatch[1]);
+    return category === null ? OTHER : { kind: "blogCategory", category };
+  }
 
   const tagMatch = pathname.match(/^\/blog\/tag\/([^/]+)\/?$/);
-  if (tagMatch) return { kind: "blogTag", tag: decodeURIComponent(tagMatch[1]) };
+  if (tagMatch) {
+    const tag = decodeSegment(tagMatch[1]);
+    return tag === null ? OTHER : { kind: "blogTag", tag };
+  }
 
   const postMatch = pathname.match(/^\/blog\/([^/]+)\/?$/);
-  if (postMatch) return { kind: "blogPost", slug: decodeURIComponent(postMatch[1]) };
+  if (postMatch) {
+    const slug = decodeSegment(postMatch[1]);
+    return slug === null ? OTHER : { kind: "blogPost", slug };
+  }
 
   if (pathname === "/projects" || pathname === "/projects/") return { kind: "projectsList" };
 
   const projectMatch = pathname.match(/^\/projects\/([^/]+)\/?$/);
-  if (projectMatch) return { kind: "projectDetail", slug: decodeURIComponent(projectMatch[1]) };
+  if (projectMatch) {
+    const slug = decodeSegment(projectMatch[1]);
+    return slug === null ? OTHER : { kind: "projectDetail", slug };
+  }
 
-  return { kind: "other" };
+  return OTHER;
 }
 
 /**

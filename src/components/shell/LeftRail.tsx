@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { requestChatBarFocus, useChatBarHidden } from "@/components/chat/chatBarStore";
 import {
   ChevronLeftIcon,
@@ -15,6 +14,7 @@ import {
 } from "./icons";
 import OwnerMenu from "./OwnerMenu";
 import RailThemeToggle from "./RailThemeToggle";
+import { useShellPathname } from "./useShellPathname";
 
 function RailLink({
   href,
@@ -65,7 +65,7 @@ type Props = {
  * 그리고 소유자에게만 사용자 아이콘. 칠한 강조는 현재 화면에만 쓴다(C9K-407 결정 3).
  */
 export default function LeftRail({ panel, chatBar, onCollapse, navRef, landingState }: Props) {
-  const pathname = usePathname() ?? "/";
+  const pathname = useShellPathname();
   const chatHidden = useChatBarHidden();
 
   const isHome = pathname === "/";

@@ -50,3 +50,19 @@ describe("hidesRail, showsChatBar", () => {
     }
   });
 });
+
+describe("getRouteInfo: 깨진 퍼센트 인코딩", () => {
+  // 셸과 채팅바가 렌더 중에 부른다. 던지면 404 안내 대신 화면 전체가 죽는다
+  it.each([
+    "/projects/%E0%A4%A",
+    "/blog/%E0%A4%A",
+    "/blog/tag/%ED%83%9C%EA%B7",
+    "/blog/category/%",
+  ])("%s 는 던지지 않고 other 로 읽는다", (pathname) => {
+    expect(getRouteInfo(pathname)).toEqual({ kind: "other" });
+  });
+
+  it("정상 인코딩은 그대로 푼다", () => {
+    expect(getRouteInfo("/blog/tag/%ED%83%9C%EA%B7%B8")).toEqual({ kind: "blogTag", tag: "태그" });
+  });
+});
