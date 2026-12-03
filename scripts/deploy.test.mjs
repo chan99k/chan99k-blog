@@ -1,5 +1,32 @@
 import { describe, it, expect } from 'vitest'
-import { findDirtyPaths, DEPLOY_STEPS, runSteps, failureMessage } from './deploy.mjs'
+import { readFileSync } from 'node:fs'
+import { dirname, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage } from './deploy.mjs'
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+/**
+ * package.json 의 build, postbuild, deploy 가 부르는 scripts/*.mjs 와, 그 파일이 상대 경로로
+ * import 하는 파일을 따라간 전체 집합. 빌드 결과와 배포 여부에 영향을 주는 스크립트다.
+ */
+function scriptsReachedFromPackageJson() {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'))
+  const entry = ['build', 'prebuild', 'postbuild', 'deploy', 'deploy:check']
+  const seen = new Set()
+  const visit = (file) => {
+    if (seen.has(file)) return
+    seen.add(file)
+    const src = readFileSync(join(ROOT, file), 'utf-8')
+    for (const m of src.matchAll(/from\s+'(\.{1,2}\/[^']+\.mjs)'/g)) {
+      visit(normalize(join(dirname(file), m[1])))
+    }
+  }
+  for (const name of entry) {
+    for (const m of (pkg.scripts[name] ?? '').matchAll(/scripts\/[\w.-]+\.mjs/g)) visit(m[0])
+  }
+  return [...seen]
+}
 
 describe('findDirtyPaths', () => {
   it('깨끗한 트리는 비어 있다', () => {
@@ -33,7 +60,10 @@ describe('findDirtyPaths', () => {
       '?? _workspace/',
       ' M .claude/rules/content.md',
       ' M WRITING.md',
-      ' M scripts/deploy.mjs',
+      ' M scripts/import-vault-notes.mjs',
+      ' M scripts/dev-all.mjs',
+      ' M scripts/route-leak.test.mjs',
+      ' M scripts/deploy.test.mjs',
     ].join('\n')
     expect(findDirtyPaths(porcelain)).toEqual([])
   })
@@ -44,6 +74,57 @@ describe('findDirtyPaths', () => {
 
   it('패키지 설정 변경을 잡는다', () => {
     expect(findDirtyPaths(' M package.json\n M package-lock.json\n')).toHaveLength(2)
+  })
+})
+
+describe('scripts/ 의 빌드 경로 스크립트', () => {
+  it('postbuild 가 지우고 검사하는 스크립트의 변경을 잡는다', () => {
+    expect(findDirtyPaths(' M scripts/prune-placeholder.mjs\n')).toHaveLength(1)
+    expect(findDirtyPaths(' M scripts/check-draft-leak.mjs\n')).toHaveLength(1)
+  })
+
+  it('검사 스크립트가 import 하는 파일의 변경도 잡는다', () => {
+    for (const f of ['route-leak', 'faq-leak', 'expression-leak']) {
+      expect(findDirtyPaths(` M scripts/${f}.mjs\n`)).toHaveLength(1)
+    }
+  })
+
+  it('가드 자신의 변경을 잡는다', () => {
+    expect(findDirtyPaths(' M scripts/deploy.mjs\n')).toHaveLength(1)
+  })
+
+  it('미추적 스크립트 파일도 목록에 있으면 잡는다', () => {
+    expect(findDirtyPaths('?? scripts/prune-placeholder.mjs\n')).toHaveLength(1)
+  })
+
+  it('배포와 무관한 스크립트와 테스트 파일은 막지 않는다', () => {
+    const porcelain = [
+      ' M scripts/import-vault-notes.mjs',
+      ' M scripts/dev-all.mjs',
+      ' M scripts/export-expressions.mjs',
+      ' M scripts/expressions-plan.mjs',
+      ' M scripts/route-leak.test.mjs',
+      ' M scripts/deploy.test.mjs',
+      '?? scripts/new-tool.mjs',
+    ].join('\n')
+    expect(findDirtyPaths(porcelain)).toEqual([])
+  })
+
+  it('package.json 이 build, postbuild, deploy 로 부르는 스크립트는 전부 가드 목록에 있다', () => {
+    const reached = scriptsReachedFromPackageJson()
+    // 추적이 비어 있으면 아래 검사가 아무것도 보지 않으므로 먼저 막는다
+    expect(reached).toContain('scripts/prune-placeholder.mjs')
+    expect(reached).toContain('scripts/check-draft-leak.mjs')
+    expect(reached).toContain('scripts/deploy.mjs')
+    for (const file of reached) {
+      expect(findDirtyPaths(` M ${file}\n`), `${file} 이 BUILD_INPUT_PREFIXES 에 없다`).toHaveLength(1)
+    }
+  })
+
+  it('목록의 scripts/ 항목은 실제로 있는 파일이다', () => {
+    for (const p of BUILD_INPUT_PREFIXES.filter((p) => p.startsWith('scripts/'))) {
+      expect(() => readFileSync(join(ROOT, p)), p).not.toThrow()
+    }
   })
 })
 

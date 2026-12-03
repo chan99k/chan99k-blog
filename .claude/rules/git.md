@@ -27,7 +27,11 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
 - `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 `npm run deploy`를 명시적으로 친다
 - 반대로 배포는 커밋 없이도 된다 — 워킹트리 상태가 그대로 나가므로, 커밋하지 않은 실험이
   라이브에 올라가는 사고가 이 구조의 새 실패 모드다. `npm run deploy`가 빌드 입력(`src/`,
-  `content/`, `public/`, `workers/`, 설정 파일)의 미커밋 변경을 거부한다. 거부되면 커밋하거나
+  `content/`, `public/`, `workers/`, 설정 파일, 그리고 `scripts/` 중 빌드와 배포가 부르는
+  `deploy.mjs`, `prune-placeholder.mjs`, `check-draft-leak.mjs`와 이들이 import 하는
+  `route-leak.mjs`, `faq-leak.mjs`, `expression-leak.mjs`)의 미커밋 변경을 거부한다.
+  가져오기 도구 같은 나머지 `scripts/`와 `*.test.mjs`는 막지 않는다. package.json 이 새
+  스크립트를 부르면 `deploy.test.mjs`가 가드 목록 누락을 실패로 알린다. 거부되면 커밋하거나
   되돌린다. 가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
 - `npm run deploy`는 배포 뒤에 CORPUS KV 업로드까지 이어서 실행한다(ADR-045 결정 2).
   발행된 글만 올리고 나머지 `posts:` 키는 지운다. 예전에는 업로드를 따로 실행해야 해서
