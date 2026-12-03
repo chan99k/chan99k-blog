@@ -66,6 +66,9 @@ local/           src/ 밖. Node 전용 연습 런타임 (ADR-039).
   `cf-aig-collect-log-payload: false`를 실어 AI Gateway 로그에 본문을 남기지 않는다
   (ADR-038). 대시보드 토글에 의존하지 않는 이유는 재생성 시 기본값으로 돌아가서다.
   타인 입력을 저장하는 새 경로(분석·이력 기능 등)를 열려면 화면 고지가 선행한다
+- **로그 줄의 세션 id (C9K-450, 2026-12-03 결정).** `[unhandled]`, `[drill]`, `[review] classifier ...` 줄에는 세션 id 를 싣지 않는다.
+  기록 진단 줄(`record-log.ts` 의 list skipped, unreadable, unavailable, delete incomplete, classified)에는 무작위 UUID 세션 id 를
+  허용한다(UUID 모양일 때만, 아니면 `other`). 키, 이메일, 오류 문구는 어떤 줄에도 싣지 않는다. `test/interfaces/log-contract.test.ts` 가 고정한다
 - 시크릿, 초대 회수, KV 스크립트 규칙은 `ops.md` 에 있다 (Bash 만으로 일어나는 작업이라 항상 로드)
 - **Hono 미들웨어를 `try { await next() } catch`로 감싸지 않는다.** Hono는 핸들러가 던진
   오류를 미들웨어로 되던지지 않고 내부에서 붙잡아 `onError`로 보낸다. catch 블록은 영원히
