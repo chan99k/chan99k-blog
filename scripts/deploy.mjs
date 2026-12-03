@@ -36,6 +36,7 @@ export const BUILD_INPUT_PREFIXES = [
   'scripts/route-leak.mjs',
   'scripts/faq-leak.mjs',
   'scripts/expression-leak.mjs',
+  'scripts/scene-leak.mjs',
   // 루트의 빌드 설정과 배포 입력. 렌더링(mdx-components), 모듈 해석(tsconfig paths), Tailwind
   // 빌드(postcss)를 바꾸고, SOUL.md 는 upload-corpus.mjs 가 CORPUS KV 의 persona:default 로 올린다.
   // eslint, vitest 설정은 산출물과 배포물을 바꾸지 않아 넣지 않는다.
