@@ -24,10 +24,15 @@
  *      (번호 칩이 낀 문단은 산출물에서 칩을 경계로 쪼개져 실리므로 조각 단위로 찾는다.
  *       발행된 FAQ 나 발행된 문서(글, 프로젝트 소개)에 이미 있는 글자는 누출로 세지 않는다.
  *       한계와 이유는 faq-leak.mjs)
+ *
+ * 승인된 표현 추가 (2026-12-03, C9K-430): 공개 경계는 표현도 status: published 하나다.
+ *   8. out/ 전체 텍스트 산출물에 draft 표현(content/expressions/)의 본문 줄(12자 이상)이 등장하지 않는다
+ *      (지금은 표현을 그리는 화면이 없어 늘 통과한다. 로직은 expression-leak.mjs)
  */
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { findFaqLeaks, publishedTexts } from './faq-leak.mjs'
+import { findExpressionLeaks } from './expression-leak.mjs'
 
 const OUT = 'out'
 const TEXT_EXT = /\.(html|txt|xml|json|js|rss)$/
@@ -51,8 +56,12 @@ const previews = posts
 
 const faqs = existsSync('.velite/faq.json') ? JSON.parse(readFileSync('.velite/faq.json', 'utf8')) : []
 const draftFaqs = faqs.filter((f) => f.status !== 'published')
+const expressions = existsSync('.velite/expressions.json')
+  ? JSON.parse(readFileSync('.velite/expressions.json', 'utf8'))
+  : []
+const draftExpressions = expressions.filter((e) => e.status !== 'published')
 
-if (drafts.length === 0 && previews.length === 0 && draftFaqs.length === 0) {
+if (drafts.length === 0 && previews.length === 0 && draftFaqs.length === 0 && draftExpressions.length === 0) {
   console.log('[draft-leak] draft/preview 콘텐츠 없음, 검사 스킵')
   process.exit(0)
 }
@@ -128,6 +137,10 @@ for (const p of previews) {
 // 7. 글자 조각 단위로 찾는다. 로직과 이유는 faq-leak.mjs
 leaks.push(...findFaqLeaks(faqs, files, publishedTexts(posts, projects)))
 
+// 8. 같은 방식으로 draft 표현을 찾는다. 발행된 FAQ 의 글자도 공개된 글자로 친다
+const publicFaqTexts = faqs.filter((f) => f.status === 'published').flatMap((f) => [f.question, f.answerText ?? ''])
+leaks.push(...findExpressionLeaks(expressions, files, [...publishedTexts(posts, projects), ...publicFaqTexts]))
+
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)
   for (const l of [...new Set(leaks)]) console.error(`  - ${l}`)
@@ -135,5 +148,5 @@ if (leaks.length > 0) {
 }
 
 console.log(
-  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, draft FAQ ${draftFaqs.length}건, 산출물 ${files.length}개 파일 검사 통과`
+  `[draft-leak] OK: draft ${drafts.length}건, preview ${previews.length}건, draft FAQ ${draftFaqs.length}건, draft 표현 ${draftExpressions.length}건, 산출물 ${files.length}개 파일 검사 통과`
 )

@@ -6,6 +6,7 @@
 
 const POST_PREFIX = "posts:";
 const FAQ_PREFIX = "faq:";
+const EXPRESSION_PREFIX = "expr:";
 
 /**
  * @param {Array<{slug: string, status: string, raw?: string}>} posts .velite/posts.json 의 내용
@@ -17,16 +18,23 @@ const FAQ_PREFIX = "faq:";
  * 실제로 올라가지는 않는다. 키 접두사 `faq:` 는 임시이고, 자료를 `public:` 접두사로 가르며 업로드를 켜는 일은
  * 모델이 자료를 읽기 시작하는 조각에서 한다(C9K-399 결정 7). 그때까지 이 함수는 "draft FAQ 는 목록에 없다"를
  * 테스트로 지키는 자리다.
+ *
+ * 승인된 표현(content/expressions/, C9K-430)도 같다. 네 번째 인자로 받고 published 만 계획하며 본문은 승인한
+ * 문단뿐이다(원래 답변과 질문은 파일에도 없다). 업로드는 FAQ 와 함께 조각 5 가 켠다. 접두사 `expr:` 도 임시다.
+ *
+ * @param {Array<{slug: string, status: string, raw?: string}>} [expressions] .velite/expressions.json 의 내용
  */
-export function planCorpus(posts, existingKeys, faqs = []) {
+export function planCorpus(posts, existingKeys, faqs = [], expressions = []) {
   const publishedPosts = posts.filter((p) => p.status === "published");
   const publishedFaqs = faqs.filter((f) => f.status === "published");
+  const publishedExpressions = expressions.filter((e) => e.status === "published");
   const put = [
     ...publishedPosts.map((p) => ({ key: `${POST_PREFIX}${p.slug}`, body: p.raw ?? "" })),
     ...publishedFaqs.map((f) => ({ key: `${FAQ_PREFIX}${f.slug}`, body: `${f.question}\n\n${f.answerText ?? ""}` })),
+    ...publishedExpressions.map((e) => ({ key: `${EXPRESSION_PREFIX}${e.slug}`, body: (e.raw ?? "").trim() })),
   ];
   const keep = new Set(put.map((p) => p.key));
-  const managed = (k) => k.startsWith(POST_PREFIX) || k.startsWith(FAQ_PREFIX);
+  const managed = (k) => k.startsWith(POST_PREFIX) || k.startsWith(FAQ_PREFIX) || k.startsWith(EXPRESSION_PREFIX);
   const del = existingKeys.filter((k) => managed(k) && !keep.has(k));
   return { put, del };
 }

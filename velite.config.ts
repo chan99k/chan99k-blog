@@ -162,6 +162,35 @@ const faq = defineCollection({
 })
 
 // ─────────────────────────────────────────────────────────────
+// 컬렉션: expressions (승인된 표현, 조각 7b)
+// ─────────────────────────────────────────────────────────────
+
+const EXPRESSION_STATUS = ['published', 'draft'] as const
+
+/**
+ * 면접 답변에서 뽑은 후보 가운데 소유자가 승인한 문단 하나에 파일 하나(ADR-045 결정 3, C9K-400).
+ * 파일은 `scripts/export-expressions.mjs` 가 운영 KV 에서 읽어 만들고, 이름은 `{세션 id}-{후보 id}.md` 다.
+ * 본문이 승인한 문단이다. 원래 답변과 질문은 파일에 없다(C9K-406 결정 7).
+ *
+ * 공개 경계는 `status: published` 하나다. 스크립트가 만든 파일은 draft 로 시작하고, 소유자가 읽고
+ * published 로 바꿔 커밋해야 공개 자료가 된다. 철회는 draft 로 내리는 것이다(C9K-400 결정 5).
+ * 지금 이 컬렉션을 화면에 그리는 곳은 없다. 공개 채팅이 근거로 쓰는 일은 조각 5 가 한다.
+ */
+const expressions = defineCollection({
+  name: 'Expression',
+  pattern: 'expressions/*.md',
+  schema: s.object({
+    /** "{세션 id}:{후보 id}". 같은 후보를 두 번 옮기지 않는 식별자다 */
+    ref: s.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:c[1-9][0-9]?$/),
+    /** 승인한 날(Asia/Seoul). 채팅이 인용할 때 배지와 함께 붙는 날짜다(C9K-406 결정 7) */
+    approvedAt: s.isodate(),
+    status: s.enum(EXPRESSION_STATUS).default('draft'),
+    slug: computedSlug,
+    raw: s.raw(),
+  }),
+})
+
+// ─────────────────────────────────────────────────────────────
 // Velite 설정
 // ─────────────────────────────────────────────────────────────
 
@@ -174,7 +203,7 @@ export default defineConfig({
     name: '[name]-[hash:6].[ext]',
     clean: true,
   },
-  collections: { posts, projects, faq },
+  collections: { posts, projects, faq, expressions },
   /**
    * FAQ 의 출처를 문단 id 로 푼다. 발행된 FAQ 가 없는 글이나 발행 전 글을 가리키면 여기서 던져
    * 빌드가 멈춘다. 결과(blocks, sources, answerText)를 FAQ 레코드에 채워 .velite/faq.json 에 쓴다.
