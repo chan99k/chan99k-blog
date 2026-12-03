@@ -6,6 +6,7 @@ import { readSessionHistory } from "../../../application/usecases/ReadSessionHis
 import { AppError, IncompleteDeleteError } from "../../../errors";
 import type { AppEnv } from "../app";
 import {
+  logCandidatesRetryFailed,
   logIncompleteDelete,
   logListSkipped,
   logUnavailableSections,
@@ -64,11 +65,12 @@ export function registerHistoryRoutes(interview: Hono<AppEnv>): void {
   interview.delete("/api/admin/interview/history/:sessionId", async (c) => {
     const sessionId = validSessionId(c.req.param("sessionId"));
     try {
-      const session = await deleteSessionHistory(c.get("container"), {
+      const { session, candidatesRetryError } = await deleteSessionHistory(c.get("container"), {
         keyId: c.get("key"),
         sessionId,
         now: new Date(),
       });
+      if (candidatesRetryError !== null) logCandidatesRetryFailed(candidatesRetryError);
       return c.json({ session });
     } catch (e) {
       // 무엇이 남았는지는 응답에 싣지 않고 로그로 남긴다. 응답은 onError 가 만든다

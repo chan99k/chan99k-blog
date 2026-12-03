@@ -267,8 +267,9 @@ describe("지우기", () => {
     const theirs = await readSessionHistory(w, { keyId: OTHER, sessionId: "s1" });
 
     const at = new Date("2026-12-03T00:00:00.000Z");
-    const summary = await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: at });
+    const { session: summary, candidatesRetryError } = await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: at });
 
+    expect(candidatesRetryError).toBeNull();
     expect(summary).toMatchObject({ sessionId: "s1", hasTranscript: false, hasReport: false, deletedAt: at.toISOString() });
     // 남은 키: 지운 세션은 기록만, 나머지는 셋 다
     expect(w.records.keys()).toEqual(
@@ -529,7 +530,7 @@ describe("기록 자리에 JSON 이 아닌 값이 있을 때", () => {
     await expect(readSessionHistory(w, { keyId: ME, sessionId: "s1" })).rejects.toMatchObject({ name: "CorruptRecordError" });
     expect(w.records.keys()).toHaveLength(3);
     // 지우기는 성공하고, 요약을 만들 수 없으니 null 을 돌려준다(아래 "기록 본문이 깨진 세션의 지우기")
-    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).session).toBeNull();
     expect(w.records.keys()).toEqual([]);
   });
 });
@@ -757,7 +758,7 @@ describe("기록 본문이 깨진 세션의 지우기", () => {
     await playTurn(w, { key: ME, sessionId: "s2", reply: `끝 ${REPORT}` });
     w.records.putRaw(`session:${ME}:s1`, "{깨진 값");
 
-    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).session).toBeNull();
     expect(w.records.keys()).toEqual([`report:${ME}:s2`, `session:${ME}:s2`, `transcript:${ME}:s2`]);
     expect(w.sessions.ids()).toEqual(["s2"]);
     // 다시 눌러도 없는 기록(404)이다
@@ -790,7 +791,7 @@ describe("기록을 읽다 실패한 지우기는 남의 진행 세션을 건드
     // 같은 세션 id 의 진행 세션이 OTHER 의 것이다
     await startSession(w, { key: OTHER, now: NOW, sessionId: "shared-id" });
     w.records.putRaw(`session:${ME}:shared-id`, "{깨진 값");
-    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "shared-id", now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(w, { keyId: ME, sessionId: "shared-id", now: NOW })).session).toBeNull();
     expect(w.sessions.ids()).toEqual(["shared-id"]);
   });
 });
@@ -837,7 +838,7 @@ describe("기록을 읽다 저장소가 잠깐 실패한 지우기", () => {
     expect(w.sessions.ids()).toEqual(["s1"]);
 
     // 다시 시도: 읽혔고 값이 깨져 있다. 이제 지운다
-    expect(await deleteSessionHistory(deps, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(deps, { keyId: ME, sessionId: "s1", now: NOW })).session).toBeNull();
     expect(w.records.keys()).toEqual([]);
     expect(w.sessions.ids()).toEqual([]);
   });
@@ -886,7 +887,7 @@ describe("기록 자리에 JSON 이지만 객체가 아닌 값이 있을 때", (
     expect(list.unreadable).toEqual(["s1"]);
     await expect(readSessionHistory(w, { keyId: ME, sessionId: "s1" })).rejects.toMatchObject({ name: "CorruptRecordError" });
 
-    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).session).toBeNull();
     expect(w.records.keys()).toEqual([`report:${ME}:s2`, `session:${ME}:s2`, `transcript:${ME}:s2`]);
     expect(w.sessions.ids()).toEqual(["s2"]);
   });
@@ -917,7 +918,7 @@ describe("손상된 기록을 지우다 일부가 실패할 때", () => {
     expect(w.sessions.ids()).toEqual([]);
 
     // 저장소가 돌아오면 다시 눌러 마저 지운다
-    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(w, { keyId: ME, sessionId: "s1", now: NOW })).session).toBeNull();
     expect(w.records.keys()).toEqual([]);
   });
 

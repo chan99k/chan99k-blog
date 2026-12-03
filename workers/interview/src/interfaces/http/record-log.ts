@@ -1,4 +1,4 @@
-import { failureKind, safeWord } from "./error-log";
+import { failureFields, failureKind, safeWord } from "./error-log";
 
 /**
  * 세션 기록을 남기지 못했을 때의 로그 한 줄. 화면에는 `recorded: false` 만 가므로
@@ -81,6 +81,19 @@ export function incompleteDeleteLine(sessionId: string, remaining: readonly stri
 
 export function logIncompleteDelete(sessionId: string, remaining: readonly string[]): void {
   console.error(incompleteDeleteLine(sessionId, remaining));
+}
+
+/**
+ * 지우기에서 기록을 고친 뒤 후보 문서를 한 번 더 지우다 실패했다(C9K-438). 지우기는 성공으로
+ * 답하므로 이 줄이 유일한 흔적이다. 실패의 종류만 싣는다. 세션 id, 주체, 문구는 싣지 않는다.
+ * 남은 문서가 있으면 다시 보기가 "남은 후보 치우기"로 알린다
+ */
+export function candidatesRetryFailedLine(cause: unknown): string {
+  return `[history] delete candidates retry failed ${failureFields(cause)}`;
+}
+
+export function logCandidatesRetryFailed(cause: unknown): void {
+  console.error(candidatesRetryFailedLine(cause));
 }
 
 /**

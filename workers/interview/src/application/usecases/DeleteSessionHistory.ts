@@ -18,6 +18,17 @@ export interface DeleteSessionHistoryInput {
   now: Date;
 }
 
+export interface DeleteSessionHistoryResult {
+  /** 지운 뒤의 요약. 손상된 기록을 통째로 치웠으면 null 이다 */
+  session: SessionSummary | null;
+  /**
+   * 기록을 고친 뒤 후보 문서를 한 번 더 지우다 실패했으면 그 오류다(C9K-438 의 두 번째 지우기).
+   * 지우기는 성공으로 답하므로 화면에 실패를 알리지 않는다. 대신 흔적 없이 삼키지 않도록
+   * 라우트가 로그로 남긴다(application 은 로그를 쓰지 않는다). 실패하지 않았으면 null 이다
+   */
+  candidatesRetryError: unknown;
+}
+
 /**
  * 지난 면접 하나의 대화 원문과 종료 리포트를 지운다 (C9K-418 결정 4).
  *
@@ -54,14 +65,14 @@ export interface DeleteSessionHistoryInput {
 export async function deleteSessionHistory(
   deps: { records: SessionRecordStore; sessions: SessionStore; candidates: CandidateStore },
   input: DeleteSessionHistoryInput,
-): Promise<SessionSummary | null> {
+): Promise<DeleteSessionHistoryResult> {
   // 저장소가 실패하면 여기서 던져지고 아무것도 지워지지 않는다
   const found = await deps.records.findRecord(input.keyId, input.sessionId);
   const damaged =
     found.kind === "corrupt" || (found.kind === "value" && recordDamage(found.value) === "damaged");
   if (damaged) {
     await purgeDamaged(deps, input);
-    return null;
+    return { session: null, candidatesRetryError: null };
   }
   const record = found.kind === "value" ? found.value : null;
   // 기준은 기록 본문이 아니라 요청이다(ReadSessionHistory 와 같은 이유)
@@ -75,13 +86,13 @@ async function deleteKnown(
   deps: { records: SessionRecordStore; sessions: SessionStore; candidates: CandidateStore },
   input: DeleteSessionHistoryInput,
   record: SessionRecord,
-): Promise<SessionSummary> {
+): Promise<DeleteSessionHistoryResult> {
   const of = { keyId: input.keyId, sessionId: input.sessionId };
   if (isDeleted(record)) {
     // 이미 지운 세션도 후보 문서는 다시 지운다. 분류가 지우기와 겹쳐 지운 뒤에 저장한 문서가 있을 수 있고,
     // 다시 보기의 "남은 후보 치우기"가 이 길을 부른다(C9K-438). 없는 것을 지우는 일은 조용히 성공한다
     await deps.candidates.remove(of);
-    return summarize(record);
+    return { session: summarize(record), candidatesRetryError: null };
   }
 
   // 기록이 "있다"고 적은 것만이 아니라 둘 다 지운다. 없는 것을 지우는 일은 조용히 성공하고,
@@ -102,8 +113,12 @@ async function deleteKnown(
   // 지운 상태다. 남은 문서가 있다면 겹친 분류가 쓴 것뿐이고, 다시 보기가 알리며(leftoverCandidates)
   // 지우기를 다시 누르면 위의 isDeleted 길이 치운다. DELETE_INCOMPLETE 는 "기록 키가 남아 처음부터 다시
   // 지운다"는 손상 기록의 계약이라 여기에 쓰지 않는다
-  await deps.candidates.remove(of).catch(() => undefined);
-  return summarize(deleted);
+  // 실패는 결과에 실어 라우트가 로그로 남긴다
+  const candidatesRetryError = await deps.candidates.remove(of).then(
+    () => null,
+    (e: unknown) => e ?? new Error("candidates remove failed"),
+  );
+  return { session: summarize(deleted), candidatesRetryError };
 }
 
 /**

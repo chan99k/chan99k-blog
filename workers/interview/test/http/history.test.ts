@@ -661,3 +661,39 @@ describe("손상된 기록의 지우기가 일부 실패할 때", () => {
     expect(await env.DRILLS.get(`session:${owner}:${broken}`)).not.toBeNull();
   });
 });
+
+describe("지우기에서 후보 문서를 한 번 더 지우다 실패할 때", () => {
+  it("지우기는 성공으로 답하고, 실패의 종류를 로그 한 줄로 남긴다. 세션 id 와 주체는 싣지 않는다", async () => {
+    const { sessionId } = await finishInterview(cookie, "후보 재삭제 실패");
+    let removes = 0;
+    const app = createApp({
+      resolve: (e) => {
+        const container = containerFor(e);
+        return {
+          ...container,
+          candidates: {
+            ...container.candidates,
+            remove: async (of: { keyId: string; sessionId: string }) => {
+              removes += 1;
+              if (removes > 1) throw new TypeError(`KV DELETE failed candidates:${ME}:${sessionId}`);
+              return container.candidates.remove(of);
+            },
+          },
+        };
+      },
+      fallback: (c) => c.notFound(),
+    });
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const res = await app.request(`${BASE}/history/${sessionId}`, { method: "DELETE", headers: { cookie } }, env);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { session: { deletedAt: string | null } }).session.deletedAt).not.toBeNull();
+      const lines = spy.mock.calls.map((c) => c.map(String).join(" "));
+      expect(lines).toEqual(["[history] delete candidates retry failed kind=TypeError"]);
+      expect(lines.join("\n")).not.toContain(sessionId);
+      expect(lines.join("\n").toLowerCase()).not.toContain("history@example.com");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});

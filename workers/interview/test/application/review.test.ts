@@ -384,9 +384,11 @@ describe("classifySession: 리뷰에서 나온 경우 (C9K-430 PR #23 리뷰)", 
         await w.candidates.save(saved.value as Parameters<CandidateStore["save"]>[0]);
       },
     };
-    const summary = await deleteSessionHistory({ ...w, candidates: racing }, { keyId: ME, sessionId: S1, now: NOW });
-    expect(summary?.deletedAt).not.toBeNull();
+    const result = await deleteSessionHistory({ ...w, candidates: racing }, { keyId: ME, sessionId: S1, now: NOW });
+    expect(result.session?.deletedAt).not.toBeNull();
     expect(removes).toBe(2);
+    // 삼키지 않고 결과에 싣는다. 라우트가 로그로 남긴다 (C9K-441)
+    expect(result.candidatesRetryError).toBeInstanceOf(Error);
     expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(true);
   });
 
@@ -667,7 +669,7 @@ describe("다시 보기, 지우기, 통계에 후보가 붙는다", () => {
     const w = await world();
     await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
     w.records.putRaw(`session:${ME}:${S1}`, "{깨짐");
-    expect(await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW })).toBeNull();
+    expect((await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW })).session).toBeNull();
     expect(w.candidates.keys()).toEqual([]);
     expect(await w.records.findRecord(ME, S1)).toEqual({ kind: "missing" });
   });
