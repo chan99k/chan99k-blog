@@ -1748,7 +1748,8 @@ html[data-chat-open] {
      닫힌 모습으로 바뀌어도 화면에서 움직이는 것이 없다(layout-shift) */
   min-height: 100vh;
   min-height: 100dvh;
-  padding-block: 72px 56px;
+  /* 아래 112px 는 채팅바와 아래쪽 단서(.landing-cue)가 들어갈 자리다. 연락처가 채팅바에 가려지지 않는다 */
+  padding-block: 72px 112px;
   text-align: center;
 }
 
@@ -1756,7 +1757,8 @@ html[data-chat-open] {
 .landing-motto {
   --motto-shift: min(1.7em, 7vw);
   font-family: var(--font-heading);
-  font-size: clamp(30px, 5.6vw, 72px);
+  /* 세로가 낮은 창에서는 높이에 맞춰 줄여 연락처가 채팅바에 가려지지 않게 한다 */
+  font-size: clamp(30px, min(5.6vw, 11vh), 72px);
   font-weight: 700;
   line-height: 1.14;
   letter-spacing: -0.03em;
@@ -2479,5 +2481,71 @@ html[data-chat-open] {
   .landing-timeline[data-idle="true"] {
     opacity: 1;
     pointer-events: auto;
+  }
+}
+
+/* --- 첫 화면 아래쪽 단서. 자리는 hero 안에 잡혀 있어 나타나고 사라져도 레이아웃이 움직이지 않는다 --- */
+.landing-cue {
+  display: inline-flex;
+  min-height: 44px;
+  margin-top: 28px;
+  padding: 0 14px;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-family: var(--font-code);
+  font-size: 12px;
+  letter-spacing: var(--letter-spacing-label);
+  text-decoration: none;
+  transition: opacity 200ms ease;
+}
+
+.landing-cue:hover {
+  color: var(--text-primary);
+}
+
+.landing-cue svg {
+  animation: landing-cue-bob 1.8s ease-in-out infinite;
+}
+
+.landing-cue[data-scrolled="true"]:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.landing-cue:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes landing-cue-bob {
+  50% {
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-cue svg {
+    animation: none;
+  }
+
+  .landing-cue {
+    transition: none;
+  }
+}
+
+/* 세로가 낮은 창: 위쪽 여백을 줄여 연락처와 단서가 채팅바 위에 오게 한다 */
+@media (max-height: 600px) {
+  .landing-hero {
+    padding-block: 12px 112px;
+  }
+}
+
+/* 아주 낮은 창에서는 단서가 채팅바 뒤에 놓인다. 겹치지 않도록 내보내지 않는다. hero 가 화면보다
+   길어져 스크롤바가 이미 아래에 내용이 있음을 알린다 */
+@media (max-height: 520px) {
+  .landing-cue {
+    display: none;
   }
 }

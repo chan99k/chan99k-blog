@@ -8,6 +8,7 @@ import CardRow from "@/components/board/CardRow";
 import PostCard from "@/components/board/PostCard";
 import InviteNotice from "@/components/home/InviteNotice";
 import LandingStory from "@/components/landing/LandingStory";
+import ScrollCue from "@/components/landing/ScrollCue";
 
 export const metadata: Metadata = createMetadata({
   title: "chan99k's",
@@ -99,6 +100,8 @@ export default function HomePage() {
             ))}
           </ul>
         )}
+
+        {projects.length > 0 && <ScrollCue targetId={`scene-${projects[0].slug}`} label="프로젝트" />}
       </header>
 
     </div>
