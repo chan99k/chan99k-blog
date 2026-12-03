@@ -2,12 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllPosts, getAllProjects } from "@/lib/content";
 import { highlightPosts, landingProjects } from "@/lib/landing";
+import { withComposedScene } from "@/lib/landing/spec";
 import { createMetadata } from "@/lib/metadata";
 import { CONTACTS, INTRO, MOTTO, POSTS_SECTION, ROLE, STACK } from "@/lib/profile";
 import CardRow from "@/components/board/CardRow";
 import PostCard from "@/components/board/PostCard";
 import InviteNotice from "@/components/home/InviteNotice";
 import LandingStory from "@/components/landing/LandingStory";
+import { SCENES } from "@/components/landing/scenes";
 import ScrollCue from "@/components/landing/ScrollCue";
 
 export const metadata: Metadata = createMetadata({
@@ -36,16 +38,11 @@ export default function HomePage() {
   const posts = highlightPosts(getAllPosts());
   // 장면 카드가 글로 연결될 수 있는지 판단할 때 쓴다. 발행된 글의 slug 만 클라이언트로 간다
   const publishedPostSlugs = getAllPosts().map((post) => post.slug);
-  const storyProjects = projects.map(({ slug, title, summary, techStack, permalink, startDate, endDate, scene }) => ({
-    slug,
-    title,
-    summary,
-    techStack,
-    permalink,
-    startDate,
-    endDate,
-    scene,
-  }));
+  // 장면 문구(scene)는 구성(SCENES)이 있는 프로젝트에만 넘긴다. 구성 없는 프로젝트는 기본 장면이라 문구를
+  // 그리지 않는데, 넘기면 페이지 데이터에 그대로 실린다(C9K-447). out/ 검사는 scripts/scene-leak.mjs
+  const storyProjects = projects.map(({ slug, title, summary, techStack, permalink, startDate, endDate, scene }) =>
+    withComposedScene({ slug, title, summary, techStack, permalink, startDate, endDate, scene }, SCENES),
+  );
 
   return (
     <>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bragHref, composeScene, resolveScenes, visibleBrags, type Brag, type SceneArt, type SceneComposition, type SceneRegistry, type SceneSpec } from "./spec";
+import { bragHref, composeScene, resolveScenes, visibleBrags, withComposedScene, type Brag, type SceneArt, type SceneComposition, type SceneRegistry, type SceneSpec } from "./spec";
 
 const Plain: SceneArt = () => null;
 const spec = (slug: string, brags: Brag[] = []): SceneSpec => ({
@@ -84,5 +84,27 @@ describe("SceneArt 타입", () => {
     // @ts-expect-error 진행도 말고 다른 값을 요구하는 컴포넌트는 규격에 대입되지 않는다
     const bad: SceneArt = ({ progress, color }: { progress: number; color: string }) => (progress && color ? null : null);
     expect([ok, bad]).toHaveLength(2);
+  });
+});
+
+describe("withComposedScene", () => {
+  const registry: SceneRegistry = { a: { colors: ["#ff0000", "#00ff00"], Art: Plain } };
+  const copy = { paragraphs: ["미리 써 둔 장면 문구"], brags: [] };
+  it("구성이 있는 프로젝트는 문구를 그대로 넘긴다", () => {
+    const project = { slug: "a", title: "A", scene: copy };
+    expect(withComposedScene(project, registry)).toBe(project);
+  });
+  it("구성이 없는 프로젝트는 문구를 뺀다. 키 자체가 없어야 페이지 데이터에 실리지 않는다", () => {
+    const result = withComposedScene({ slug: "nope", title: "N", scene: copy }, registry);
+    expect(Object.hasOwn(result, "scene")).toBe(false);
+    expect(result).toEqual({ slug: "nope", title: "N" });
+  });
+  it("원래 객체는 바꾸지 않는다", () => {
+    const project = { slug: "nope", scene: copy };
+    withComposedScene(project, registry);
+    expect(project.scene).toBe(copy);
+  });
+  it("Object 의 상속 속성 이름(constructor 등)을 구성으로 오인하지 않는다", () => {
+    expect(Object.hasOwn(withComposedScene({ slug: "constructor", scene: copy }, registry), "scene")).toBe(false);
   });
 });

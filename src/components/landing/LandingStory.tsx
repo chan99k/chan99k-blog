@@ -22,7 +22,7 @@ export type StoryProject = {
   permalink: string;
   startDate: string;
   endDate?: string;
-  /** 프로젝트 파일의 장면 문구. 서버가 랜딩에 보이는 프로젝트의 것만 넘긴다 */
+  /** 프로젝트 파일의 장면 문구. 서버가 랜딩에 보이고 장면 구성(SCENES)이 있는 프로젝트의 것만 넘긴다(withComposedScene) */
   scene?: SceneCopy;
 };
 
