@@ -3,11 +3,11 @@ import { classifySession } from "../../../application/usecases/ClassifySession";
 import { decideCandidate } from "../../../application/usecases/DecideCandidate";
 import { listReview } from "../../../application/usecases/ListReview";
 import type { Decision } from "../../../domain/interview/Candidate";
-import { AppError } from "../../../errors";
+import { AppError, ClassifierUnreadableError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { parseJsonBody } from "../body";
 import { rateLimitMiddleware } from "../rate-limit";
-import { logClassified, logReviewSkipped } from "../record-log";
+import { logClassified, logClassifierUnreadable, logReviewSkipped } from "../record-log";
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // 후보 id 는 서버가 c1, c2, c3 으로 만든다. 그 모양이 아니면 저장소를 읽지 않는다
@@ -51,6 +51,10 @@ export function registerReviewRoutes(interview: Hono<AppEnv>): void {
       keyId: c.get("key"),
       sessionId,
       now: new Date(),
+    }).catch((e: unknown) => {
+      // 502 는 AppError 라 onError 가 로그 없이 응답만 만든다. 모델에 돈을 쓰고 읽지 못한 일이라 흔적을 남긴다
+      if (e instanceof ClassifierUnreadableError) logClassifierUnreadable(e.reason);
+      throw e;
     });
     logClassified(sessionId, result);
     return c.json(

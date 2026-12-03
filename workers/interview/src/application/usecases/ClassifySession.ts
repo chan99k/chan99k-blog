@@ -17,7 +17,7 @@ import {
   isKnownRecord,
   isKnownTranscript,
 } from "../../domain/interview/SessionRecord";
-import { AppError, CorruptRecordError } from "../../errors";
+import { AppError, ClassifierUnreadableError, CorruptRecordError } from "../../errors";
 import type {
   BudgetLedger,
   CandidateStore,
@@ -167,9 +167,7 @@ async function classify(
     const parsed = parseClassifierOutput(raw, classifierInput.answers);
     // 잘렸거나 거절했거나 형식이 틀린 출력은 "고를 것이 없다"와 다르다. 저장하지 않아 다시 누를 수 있다.
     // 모델은 이미 불렀으므로 예산은 위에서 누적했다
-    if (parsed.kind === "unreadable") {
-      throw new AppError("CLASSIFIER_UNREADABLE", 502, "모델의 답을 읽지 못했습니다. 다시 시도할 수 있습니다");
-    }
+    if (parsed.kind === "unreadable") throw new ClassifierUnreadableError(parsed.reason);
     dropped = parsed.dropped;
     set = candidateSetOf({
       ...of,

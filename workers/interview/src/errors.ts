@@ -45,3 +45,14 @@ export class IncompleteDeleteError extends AppError {
     this.name = "IncompleteDeleteError";
   }
 }
+
+/**
+ * 분류기(모델)의 답을 읽지 못했다(502 CLASSIFIER_UNREADABLE). 화면에는 코드만 가고, 왜 읽지 못했는지는
+ * 라우트가 로그로 남긴다(application 은 로그를 쓰지 않는다). reason 은 도메인이 정한 고정된 낱말이다
+ */
+export class ClassifierUnreadableError extends AppError {
+  constructor(public readonly reason: string) {
+    super("CLASSIFIER_UNREADABLE", 502, "모델의 답을 읽지 못했습니다. 다시 시도할 수 있습니다");
+    this.name = "ClassifierUnreadableError";
+  }
+}

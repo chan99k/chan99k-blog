@@ -139,3 +139,16 @@ export function logReviewSkipped(skipped: readonly { sessionId: string; reason: 
   const line = reviewSkippedLine(skipped);
   if (line !== null) console.error(line);
 }
+
+/**
+ * 분류기의 답을 읽지 못했다(502 CLASSIFIER_UNREADABLE). 고정된 분류(empty, noArray, badJson)만 싣는다.
+ * 세션 id 는 싣지 않는다. 처리되지 않은 오류의 로그가 실제 세션 id 를 싣지 않는 것과 같은 계약이다.
+ * 같은 세션을 다시 눌러 생긴 줄인지는 이 줄로 가를 수 없다. 모델의 글자와 주체도 싣지 않는다
+ */
+export function classifierUnreadableLine(reason: string): string {
+  return `[review] classifier unreadable reason=${safeWord(reason)}`;
+}
+
+export function logClassifierUnreadable(reason: string): void {
+  console.error(classifierUnreadableLine(reason));
+}
