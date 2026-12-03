@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
-import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
+import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel } from "@/lib/historyApi";
 import { emptyReason, EXPORT_HINT, statusLabel, truncatedNote, type CandidateView } from "@/lib/reviewApi";
 import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import LoadNotice from "./LoadNotice";
@@ -66,22 +66,15 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
         setProblem({ message: messageFor(outcome.error), login: needsOwnerLogin(outcome.error) });
         return;
       }
-      if (outcome.session === null) {
+      if (outcome.detail === null) {
         setGone(true);
         return;
       }
-      const next: HistoryDetail = {
-        session: outcome.session,
-        messages: null,
-        report: null,
-        candidates: null,
-        leftoverCandidates: false,
-        unreadable: [],
-        unavailable: [],
-      };
-      setDetail(next);
+      // 지운 뒤의 상세는 다시 불러온 것이다(C9K-441). 후보를 한 번 더 지우다 실패해 문서가 남았으면
+      // "남은 후보 치우기"가 다시 보이고, 확인하지 못했으면 그렇다고 말한다
+      setDetail(outcome.detail);
       setConfirming(false);
-      if (clearing) setCleared(true);
+      if (clearing && !hasLeftoverCandidates(outcome.detail)) setCleared(true);
     } finally {
       setDeleting(false);
     }
@@ -271,6 +264,14 @@ function Candidates({
   if (deleted) {
     // 남은 문서가 있으면 "함께 지웠습니다"라고 말하지 않는다. 치우기 안내는 부모가 그린다
     if (leftover) return null;
+    // 남았는지 확인하지 못했다. 함께 지웠다고 단정하지 않는다(C9K-441)
+    if (unavailable) {
+      return (
+        <p className="text-body text-[var(--text-secondary)]" style={BODY}>
+          표현 후보가 남았는지 지금 확인하지 못했습니다. 잠시 뒤 다시 열어 주세요.
+        </p>
+      );
+    }
     return (
       <p className="text-body text-[var(--text-secondary)]" style={BODY}>
         표현 후보도 함께 지웠습니다. 이미 파일로 옮긴 표현은 남아 있습니다.

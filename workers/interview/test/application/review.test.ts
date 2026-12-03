@@ -464,7 +464,7 @@ describe("classifySession: 리뷰에서 나온 경우 (C9K-430 PR #23 리뷰)", 
     expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(false);
   });
 
-  it("손상된 후보 문서가 지운 세션에 남아도 남은 것으로 알린다. 저장소가 실패하면 알리지 않는다 (C9K-438)", async () => {
+  it("손상된 후보 문서가 지운 세션에 남아도 남은 것으로 알린다. 저장소가 실패하면 남았다고 하지 않고 확인하지 못했다고 알린다 (C9K-438, C9K-441)", async () => {
     const w = await world();
     await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
     w.candidates.putRaw(candidateKey({ keyId: ME, sessionId: S1 }), "{깨짐");
@@ -477,7 +477,8 @@ describe("classifySession: 리뷰에서 나온 경우 (C9K-430 PR #23 리뷰)", 
     };
     const detail = await readSessionHistory({ ...w, candidates: failing }, { keyId: ME, sessionId: S1 });
     expect(detail.leftoverCandidates).toBe(false);
-    expect(detail.unavailable).toEqual([]);
+    // 화면이 "후보도 함께 지웠습니다"라고 단정하지 않도록 구획을 내주지 못했다고 싣는다
+    expect(detail.unavailable).toEqual(["candidates"]);
   });
 
   it("지운 세션에 남은 후보 문서는 지우기를 다시 누르면 치워진다", async () => {

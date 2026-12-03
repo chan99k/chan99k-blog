@@ -118,7 +118,8 @@ export function hasLeftoverCandidates(detail: HistoryDetail): boolean {
 }
 
 export type DeleteOutcome =
-  | { ok: true; session: SessionSummary | null }
+  /** session 과 detail 은 손상된 기록을 통째로 치웠으면 둘 다 null 이다 */
+  | { ok: true; session: SessionSummary | null; detail: HistoryDetail | null }
   | { ok: false; error: unknown; detail: HistoryDetail };
 
 /**
@@ -126,10 +127,15 @@ export type DeleteOutcome =
  * 리포트 순서로 지우다 중간에 실패할 수 있어서, 실패로 끝나도 원문은 이미 사라졌을 수 있다.
  * 다시 부르기마저 실패하면 지금 내용을 모르는 것이니 원문, 리포트, 후보를 "불러오지 못함"으로
  * 돌린다. 예전에 불러 둔 원문을 계속 보여 주면 지워진 글자가 남아 있는 것처럼 보인다.
+ *
+ * 성공해도 상세를 다시 부른다(C9K-441). 지우기는 기록을 고친 뒤 후보 문서를 한 번 더 지우는데,
+ * 그것이 실패해도 성공으로 답한다. 화면이 "남은 후보 없음"을 지어 넣으면 문서가 남았는데도
+ * "표현 후보도 함께 지웠습니다"라고 말한다. 다시 부르기가 실패하면 후보 구획을 "확인하지 못함"으로 둔다
  */
 export async function deleteThenRefresh(sessionId: string, current: HistoryDetail): Promise<DeleteOutcome> {
+  let session: SessionSummary | null;
   try {
-    return { ok: true, session: await deleteHistory(sessionId) };
+    session = await deleteHistory(sessionId);
   } catch (error) {
     const detail = await readHistory(sessionId).catch(
       (): HistoryDetail => ({
@@ -143,6 +149,20 @@ export async function deleteThenRefresh(sessionId: string, current: HistoryDetai
     );
     return { ok: false, error, detail };
   }
+  if (session === null) return { ok: true, session: null, detail: null };
+  const deleted = session;
+  const detail = await readHistory(sessionId).catch(
+    (): HistoryDetail => ({
+      session: deleted,
+      messages: null,
+      report: null,
+      candidates: null,
+      leftoverCandidates: false,
+      unreadable: [],
+      unavailable: ["candidates"],
+    }),
+  );
+  return { ok: true, session, detail };
 }
 
 const TOPIC_LABELS: Record<Topic, string> = {

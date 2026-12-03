@@ -126,10 +126,45 @@ describe("상세 화면의 지우기", () => {
     unavailable: [],
   } as never;
 
-  it("성공하면 지운 뒤의 요약을 돌려주고 상세를 다시 부르지 않는다", async () => {
-    const fetch = mockFetch(json(200, { session: { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" } }));
+  const deletedSession = { sessionId: ID, deletedAt: "2026-12-03T00:00:00.000Z" };
+
+  it("성공하면 상세를 다시 불러 지운 뒤의 상태를 돌려준다. 남은 후보를 화면이 지어내지 않는다 (C9K-441)", async () => {
+    const fresh = {
+      session: deletedSession,
+      messages: null,
+      report: null,
+      candidates: null,
+      leftoverCandidates: true,
+      unreadable: [],
+      unavailable: [],
+    };
+    const fetch = mockFetch(json(200, { session: deletedSession }), json(200, fresh));
     const outcome = await deleteThenRefresh(ID, detail);
-    expect(outcome).toMatchObject({ ok: true, session: { deletedAt: "2026-12-03T00:00:00.000Z" } });
+    expect(outcome).toEqual({ ok: true, session: deletedSession, detail: fresh });
+    expect(fetch.mock.calls[1]).toEqual([`/api/admin/interview/history/${ID}`, { credentials: "include" }]);
+  });
+
+  it("성공 뒤 다시 부르기가 실패하면 후보를 지웠는지 모른다고 돌려준다. 함께 지웠다고 단정하지 않는다", async () => {
+    mockFetch(json(200, { session: deletedSession }), json(500, { error: "INTERNAL_ERROR" }));
+    const outcome = await deleteThenRefresh(ID, detail);
+    expect(outcome).toEqual({
+      ok: true,
+      session: deletedSession,
+      detail: {
+        session: deletedSession,
+        messages: null,
+        report: null,
+        candidates: null,
+        leftoverCandidates: false,
+        unreadable: [],
+        unavailable: ["candidates"],
+      },
+    });
+  });
+
+  it("손상된 기록을 통째로 치웠으면 다시 부르지 않는다", async () => {
+    const fetch = mockFetch(json(200, { session: null }));
+    expect(await deleteThenRefresh(ID, detail)).toEqual({ ok: true, session: null, detail: null });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -200,9 +235,10 @@ describe("지운 면접에 남은 후보 (C9K-438)", () => {
   });
 
   it("치우기는 같은 지우기 경로에 DELETE 를 보낸다", async () => {
-    const fetch = mockFetch(json(200, { session }));
+    const after = detail({ leftoverCandidates: false, unreadable: [], unavailable: [] });
+    const fetch = mockFetch(json(200, { session }), json(200, after));
     const outcome = await deleteThenRefresh(ID, detail({ leftoverCandidates: true }));
-    expect(outcome).toEqual({ ok: true, session });
+    expect(outcome).toEqual({ ok: true, session, detail: after });
     expect(fetch).toHaveBeenCalledWith(
       `/api/admin/interview/history/${ID}`,
       expect.objectContaining({ method: "DELETE" }),
