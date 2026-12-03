@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AssistantText from "@/components/interview/AssistantText";
 import ResultCard from "@/components/interview/ResultCard";
 import { deleteThenRefresh, hasLeftoverCandidates, readHistory, seoulDay, topicLabel, type HistoryDetail } from "@/lib/historyApi";
@@ -29,6 +29,13 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   const [problem, setProblem] = useState<{ message: string; login: boolean } | null>(null);
   // 손상된 기록을 통째로 치웠다. 보여 줄 요약이 없다
   const [gone, setGone] = useState(false);
+  // 지운 면접에 남은 후보를 치웠다(C9K-438). 단추가 사라지므로 포커스를 구획 제목으로 옮기고
+  // 늘 그려 두는 status 영역에 결과를 적어 화면 읽기 도구가 읽게 한다
+  const [cleared, setCleared] = useState(false);
+  const candidatesHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (cleared) candidatesHeading.current?.focus();
+  }, [cleared]);
 
   if (gone) {
     return (
@@ -47,8 +54,10 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
   const unavailable = detail.unavailable ?? [];
 
   async function remove() {
+    const clearing = leftover;
     setDeleting(true);
     setProblem(null);
+    setCleared(false);
     try {
       const outcome = await deleteThenRefresh(sessionId, detail);
       if (!outcome.ok) {
@@ -72,6 +81,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       };
       setDetail(next);
       setConfirming(false);
+      if (clearing) setCleared(true);
     } finally {
       setDeleting(false);
     }
@@ -138,7 +148,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
       </section>
 
       <section aria-labelledby="history-candidates">
-        <h2 id="history-candidates" className="code-label mb-4">
+        <h2 id="history-candidates" ref={candidatesHeading} tabIndex={-1} className="code-label mb-4">
           {"// 표현 후보"}
         </h2>
         <Candidates
@@ -155,7 +165,7 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
           <div className="mt-4 flex flex-col gap-3">
             <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
               지우는 동안 끝난 후보 뽑기가 이 면접의 표현 후보를 남겼습니다. 남은 후보에는 지운 대화의 답변
-              조각이 들어 있습니다.
+              조각이 들어 있습니다. 치우면 되돌릴 수 없습니다.
             </p>
             <button
               type="button"
@@ -168,6 +178,10 @@ export default function HistoryDetailView({ sessionId, loginHref }: Props) {
             </button>
           </div>
         ) : null}
+        {/* 비어 있을 때도 그려 둔다. 나중에 생긴 live 영역은 읽히지 않을 수 있다 */}
+        <p role="status" className={cleared ? "mt-3 text-meta text-[var(--text-muted)]" : "sr-only"} style={LABEL}>
+          {cleared ? "남은 표현 후보를 치웠습니다." : ""}
+        </p>
       </section>
 
       {deleted ? null : (
