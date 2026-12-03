@@ -4,6 +4,8 @@ import {
   deleteHistory,
   deleteThenRefresh,
   refreshAfterUnreadableDelete,
+  runAfterDelete,
+  AFTER_DELETE_FAILED,
   confirmsCleared,
   hasLeftoverCandidates,
   type HistoryDetail,
@@ -321,5 +323,19 @@ describe("refreshAfterUnreadableDelete (C9K-451)", () => {
   it("다시 읽기가 로그인 만료(401)로 실패하면 login 으로 알린다", async () => {
     mockFetch(json(401, { error: "ACCESS_REQUIRED", message: "로그인" }));
     expect(await refreshAfterUnreadableDelete(SID, summary)).toEqual({ kind: "reloadFailed", message: expect.any(String), login: true });
+  });
+});
+
+describe("runAfterDelete (C9K-452)", () => {
+  it("뒤처리가 끝나면 null 이다(동기, 비동기 모두)", async () => {
+    expect(await runAfterDelete(() => {})).toBeNull();
+    expect(await runAfterDelete(async () => {})).toBeNull();
+  });
+
+  it("뒤처리가 던져도 rejection 으로 새지 않고 문구를 돌려준다. 지웠다는 사실이 먼저 나온다", async () => {
+    expect(await runAfterDelete(() => { throw new Error("secret detail"); })).toBe(AFTER_DELETE_FAILED);
+    expect(await runAfterDelete(async () => { throw new Error("secret detail"); })).toBe(AFTER_DELETE_FAILED);
+    expect(AFTER_DELETE_FAILED).toContain("지웠");
+    expect(AFTER_DELETE_FAILED).not.toContain("secret");
   });
 });

@@ -180,6 +180,23 @@ export async function refreshAfterUnreadableDelete(
   }
 }
 
+/** 지우기는 끝났는데 뒤처리(onDeleted)가 던졌을 때 보여 줄 문구. 지우기 오류 문구와 달리 지워졌다고 먼저 알린다 */
+export const AFTER_DELETE_FAILED = "기록은 지웠지만 화면을 갱신하지 못했습니다. 페이지를 새로 고쳐 주세요.";
+
+/**
+ * 지우기가 성공한 뒤의 뒤처리를 부른다(C9K-452). 두 호출자는 던지지 않는 것을 계약으로 하지만(Props 주석),
+ * 계약이 깨져도 처리되지 않은 rejection 으로 새어 화면에 아무것도 안 나오는 일이 없게 방어한다.
+ * 던지면 AFTER_DELETE_FAILED 를 돌려주고, 잘 끝나면 null 이다. 뒤처리의 오류 문구는 싣지 않는다.
+ */
+export async function runAfterDelete(after: () => void | Promise<void>): Promise<string | null> {
+  try {
+    await after();
+    return null;
+  } catch {
+    return AFTER_DELETE_FAILED;
+  }
+}
+
 const TOPIC_LABELS: Record<Topic, string> = {
   spring: "Spring",
   kotlin: "Kotlin",
