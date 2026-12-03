@@ -3,7 +3,7 @@
 import { Fragment, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { formatPeriod } from "@/components/board/ProjectCard";
 import { useMediaQuery } from "@/components/shell/useMediaQuery";
-import { bragHref, resolveScenes, visibleBrags, type SceneCopy, type SceneRegistry } from "@/lib/landing/spec";
+import { bragHref, resolveScenes, visibleBrags, type SceneChecked, type SceneCopy, type SceneRegistry } from "@/lib/landing/spec";
 import Aurora from "./Aurora";
 import BragCard from "./BragCard";
 import SceneStage from "./SceneStage";
@@ -14,7 +14,11 @@ import { StoryContext } from "./StoryContext";
 import Timeline from "./Timeline";
 import Yarn from "./Yarn";
 
-export type StoryProject = {
+/**
+ * 장면에 올리는 프로젝트. withComposedScene 을 거친 값만 대입된다(SceneChecked, C9K-455).
+ * 구성이 없는 프로젝트의 문구가 페이지 데이터에 실리지 않게 하는 단계를 타입으로 강제한다
+ */
+export type StoryProject = SceneChecked<{
   slug: string;
   title: string;
   summary: string;
@@ -24,7 +28,7 @@ export type StoryProject = {
   endDate?: string;
   /** 프로젝트 파일의 장면 문구. 서버가 랜딩에 보이고 장면 구성(SCENES)이 있는 프로젝트의 것만 넘긴다(withComposedScene) */
   scene?: SceneCopy;
-};
+}>;
 
 /**
  * 첫 화면의 장면들. 프로젝트(순서와 노출은 서버가 이미 정했다)마다 장면 하나와 자랑거리 카드가
@@ -85,7 +89,7 @@ export default function LandingStory({
       <div ref={rootRef} className="landing-story" aria-label="프로젝트" role="region">
         <Aurora />
         <Yarn />
-        {items.map(({ project, spec }) => {
+        {items.map(({ project, spec, composed }) => {
           const brags = visibleBrags(spec.brags);
           const period = spec.period ?? formatPeriod(project.startDate, project.endDate);
           return (
@@ -94,6 +98,8 @@ export default function LandingStory({
                 id={`scene-${spec.slug}`}
                 className="landing-scene"
                 data-scene-id={spec.slug}
+                // 구성으로 그린 장면의 표식. 누출 검사(scripts/scene-leak.mjs)가 out/index.html 에서 읽는다(C9K-455)
+                data-scene-composed={composed ? "" : undefined}
                 aria-label={spec.name}
                 style={{ "--c1": spec.colors[0], "--c2": spec.colors[1] } as CSSProperties}
               >

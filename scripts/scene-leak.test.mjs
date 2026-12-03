@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { composedSceneSlugs, findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
+import { composedSlugsFromLanding, findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
 
 const scene = {
   host: '어떤 부트캠프 과정 이름',
@@ -84,40 +84,28 @@ describe('findSceneLeaks', () => {
   })
 })
 
-describe('composedSceneSlugs', () => {
-  it('줄임 표기와 따옴표 키를 읽는다', () => {
-    const source = `import { giftify } from "./giftify";
-/** 설명 { 중괄호 } */
-export const SCENES: SceneRegistry = {
-  giftify,
-  // washfit,
-  "some-slug": someSlug,
-  'other': other,
-  /* skipped: x, */
-};`
-    expect(composedSceneSlugs(source)).toEqual(['giftify', 'some-slug', 'other'])
+describe('composedSlugsFromLanding', () => {
+  const section = (attrs) => `<section ${attrs} class="landing-scene">`
+  it('표식이 붙은 장면의 slug 만 읽는다', () => {
+    const html = [
+      section('id="scene-giftify" data-scene-id="giftify" data-scene-composed=""'),
+      section('id="scene-washfit" data-scene-id="washfit"'),
+      section('data-scene-composed="" id="scene-later" data-scene-id="later"'),
+    ].join('')
+    expect(composedSlugsFromLanding(html)).toEqual(['giftify', 'later'])
   })
-  it('빈 목록도 읽는다', () => {
-    expect(composedSceneSlugs('export const SCENES: SceneRegistry = {};')).toEqual([])
+  it('표식이 없으면 빈 목록이다. 모든 문구를 숨긴 것으로 보는 가장 엄격한 쪽이다', () => {
+    expect(composedSlugsFromLanding(section('data-scene-id="giftify"'))).toEqual([])
+    expect(composedSlugsFromLanding('')).toEqual([])
   })
-  it('SCENES 가 없으면 던진다', () => {
-    expect(() => composedSceneSlugs('export const OTHER = {}')).toThrow(/SCENES/)
+  it('다른 태그나 다른 section 의 표식을 섞지 않는다', () => {
+    const html = `<div data-scene-composed="" data-scene-id="div-only"></div>${section('data-scene-composed=""')}${section('data-scene-id="x"')}`
+    expect(composedSlugsFromLanding(html)).toEqual([])
   })
-  it('주석 안의 중괄호에서 끊기지 않는다', () => {
-    expect(composedSceneSlugs('export const SCENES = {\n // 예: { washfit }\n giftify,\n washfit,\n}')).toEqual([
-      'giftify',
-      'washfit',
-    ])
-    expect(composedSceneSlugs('export const SCENES = {\n /* { later } */ giftify,\n}')).toEqual(['giftify'])
+  it('이름이 비슷한 다른 속성을 표식으로 보지 않는다', () => {
+    expect(composedSlugsFromLanding(section('data-scene-id="x" data-scene-composed-later=""'))).toEqual([])
   })
-  it('값에 객체 리터럴을 쓰면 던진다. 안쪽 키를 slug 로 읽지 않는다', () => {
-    expect(() => composedSceneSlugs('export const SCENES = { giftify, washfit: { colors: c, Art }, later }')).toThrow(
-      /읽지 못했다/,
-    )
-    expect(() => composedSceneSlugs('export const SCENES = { washfit: { Art, colors }, giftify }')).toThrow(/읽지 못했다/)
-  })
-  it('읽을 수 없는 항목(펼침, 계산된 키)이면 던진다. 조용히 빼지 않는다', () => {
-    expect(() => composedSceneSlugs('export const SCENES = { ...more, giftify }')).toThrow(/읽지 못했다/)
-    expect(() => composedSceneSlugs('export const SCENES = { [key]: x }')).toThrow(/읽지 못했다/)
+  it('이스케이프된 글자(본문에 적힌 태그 모양)는 표식이 아니다', () => {
+    expect(composedSlugsFromLanding('<p>&lt;section data-scene-id="x" data-scene-composed=""&gt;</p>')).toEqual([])
   })
 })

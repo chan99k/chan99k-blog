@@ -2,7 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { SCENES } from "./scenes";
-import { visibleBrags, type Brag, type SceneCopy, type SceneRegistry } from "@/lib/landing/spec";
+import { visibleBrags, withComposedScene, type Brag, type SceneCopy, type SceneRegistry } from "@/lib/landing/spec";
+import { composedSlugsFromLanding } from "../../../scripts/scene-leak.mjs";
 import { projects as velite } from "../../../.velite";
 import GiftifyArt from "./scenes/GiftifyArt";
 import LandingStory from "./LandingStory";
@@ -33,7 +34,10 @@ const render = (
 ) =>
   renderToStaticMarkup(
     createElement(LandingStory, {
-      projects: slugs.map((slug) => (slug in SCENES ? real(slug) : project(slug, slug, extra.scene))),
+      // 화면(page.tsx)과 같이 withComposedScene 을 거친다. StoryProject 가 그 표식(SceneChecked)을 요구한다
+      projects: slugs.map((slug) =>
+        withComposedScene(slug in SCENES ? real(slug) : project(slug, slug, extra.scene), extra.registry ?? SCENES),
+      ),
       publishedPostSlugs: extra.published ?? [],
       registry: extra.registry,
     }),
@@ -103,6 +107,34 @@ describe("순서와 노출은 프로젝트 목록이 정한다", () => {
 
   it("프로젝트가 없으면 아무것도 그리지 않는다", () => {
     expect(render([])).toBe("");
+  });
+});
+
+describe("장면 구성 표식(data-scene-composed, C9K-455)", () => {
+  it("구성으로 그린 장면에만 붙고, 누출 검사가 읽으면 SCENES 의 키와 같다", () => {
+    // scripts/scene-leak.mjs 는 out/index.html 에서 이 표식을 읽어 문구가 공개된 프로젝트를 안다
+    const out = render([...Object.keys(SCENES), "no-spec-yet"]);
+    expect(composedSlugsFromLanding(out).sort()).toEqual(Object.keys(SCENES).sort());
+  });
+
+  it("구성이 없는 장면에는 문구를 넘겨도 표식이 없다. 표식은 문구가 아니라 구성 목록을 따른다", () => {
+    const out = renderToStaticMarkup(
+      createElement(LandingStory, {
+        // withComposedScene 을 건너뛴 잘못된 호출을 흉내 낸다. 검사가 이 문구를 숨긴 것으로 봐야 잡을 수 있다
+        projects: [project("no-spec-yet", "no-spec-yet", { paragraphs: ["미리 써 둔 문구"], brags: [] }) as never],
+        publishedPostSlugs: [],
+      }),
+    );
+    expect(out).toContain('data-scene-id="no-spec-yet"');
+    expect(composedSlugsFromLanding(out)).toEqual([]);
+  });
+});
+
+describe("StoryProject 타입", () => {
+  it("withComposedScene 을 거치지 않은 프로젝트는 대입되지 않는다", () => {
+    // @ts-expect-error 문구를 거르는 단계(withComposedScene)를 건너뛴 값은 장면에 넘길 수 없다
+    const skipped: Parameters<typeof LandingStory>[0]["projects"] = [project("a")];
+    expect(skipped).toHaveLength(1);
   });
 });
 
