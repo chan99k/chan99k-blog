@@ -111,4 +111,33 @@ describe('publishedTexts', () => {
     for (const t of ['발행 제목', '발행 요약', '발행 문단', '공개 프로젝트', '프로젝트 요약', '하이라이트', '프로젝트 문단']) expect(all).toContain(t)
     for (const t of ['초안 제목', '초안 요약', '초안 문단', '숨긴 프로젝트', '숨김 요약', '숨긴 문단']) expect(all).not.toContain(t)
   })
+
+  it('preview 글은 제목과 요약만 모으고 본문과 문단은 뺀다', () => {
+    const texts = publishedTexts(
+      [
+        {
+          status: 'preview',
+          title: '준비 중인 글 제목',
+          summary: '준비 중인 글 요약',
+          raw: '준비 중인 글 본문 원문',
+          paragraphs: [{ text: '준비 중인 글 문단' }],
+          highlights: ['준비 중 하이라이트'],
+        },
+      ],
+      [],
+    )
+    expect(texts).toEqual(['준비 중인 글 제목', '준비 중인 글 요약'])
+  })
+
+  it('draft FAQ 가 preview 글의 제목을 쓰면 누출로 세지 않고, 본문 글자를 쓰면 센다', () => {
+    const title = '준비 중인 글의 공개된 제목입니다'
+    const bodyLine = '준비 중인 글의 비공개 본문 문장입니다'
+    const docTexts = publishedTexts([{ status: 'preview', title, summary: '요약', paragraphs: [{ text: bodyLine }] }], [])
+    const pages = [file('out/blog/x.html', `<h1>${title}</h1>`), file('out/faq.json', bodyLine)]
+    const byTitle = faq('t', 'draft', title, [])
+    const byBody = faq('b', 'draft', bodyLine, [])
+    expect(findFaqLeaks([byTitle], pages)).not.toEqual([])
+    expect(findFaqLeaks([byTitle], pages, docTexts)).toEqual([])
+    expect(findFaqLeaks([byBody], pages, docTexts)).not.toEqual([])
+  })
 })

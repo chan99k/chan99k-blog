@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "../fonts/pretendard-variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import AppShell from "@/components/shell/AppShell";
+import { RESOLVE_THEME_SOURCE } from "@/lib/themeInit";
 
 /* --- JetBrains Mono: UI 라벨, 날짜, 분류 표식, 코드, 로고 --- */
 /* 제목 글꼴 Pretendard Variable 은 위 CSS(공식 동적 서브셋, 한글 포함)로 self-host 한다 */
@@ -59,12 +60,8 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{
             __html: `(function(){
               try {
-                var theme = null;
-                try { theme = localStorage.getItem('theme'); } catch (e) {}
-                if (!theme) {
-                  try { theme = document.cookie.split('; ').find(r => r.startsWith('theme='))?.split('=')[1]; } catch (e) {}
-                }
-                if (theme !== 'light' && theme !== 'dark') theme = 'system';
+                ${RESOLVE_THEME_SOURCE}
+                var theme = resolveTheme();
                 var root = document.documentElement;
                 if (theme === 'system') {
                   var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
