@@ -4,6 +4,7 @@ import { groupByDrillDay } from "../src/domain/drill/DrillDayRecord";
 import { newSession, withAssistantMessage, withUserMessage } from "../src/domain/interview/Session";
 import {
   belongsTo,
+  isIsoTime,
   isKnownRecord,
   markDeleted,
   newestFirst,
@@ -123,6 +124,25 @@ describe("SessionRecord", () => {
       deletedAt: null,
     });
   });
+
+  it.each([
+    "2026-02-31T00:00:00.000Z",
+    "2026-02-29T00:00:00.000Z",
+    "2026-04-31T12:00:00.000Z",
+    "2026-13-01T00:00:00.000Z",
+    "2026-12-02T24:00:00.000Z",
+    "2026-12-02T23:60:00.000Z",
+  ])("달력에 없는 시각(%s)은 시각으로 보지 않는다", (value) => {
+    expect(isIsoTime(value)).toBe(false);
+    expect(isKnownRecord(record({ startedAt: value }))).toBe(false);
+  });
+
+  it.each(["2024-02-29T00:00:00.000Z", "2026-12-31T23:59:59.999Z", "2026-12-02T01:00:00.000Z"])(
+    "toISOString 꼴의 있는 시각(%s)은 받는다",
+    (value) => {
+      expect(isIsoTime(value)).toBe(true);
+    },
+  );
 
   it("아는 판의 온전한 기록만 읽을 수 있는 기록으로 본다", () => {
     expect(isKnownRecord(record())).toBe(true);

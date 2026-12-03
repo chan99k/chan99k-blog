@@ -59,7 +59,11 @@ export function isReadableRecordVersion(version: unknown): boolean {
 const ISO_UTC_MS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export function isIsoTime(value: unknown): value is string {
-  return typeof value === "string" && ISO_UTC_MS.test(value) && !Number.isNaN(Date.parse(value));
+  if (typeof value !== "string" || !ISO_UTC_MS.test(value)) return false;
+  // Date.parse 는 2026-02-31 같은 없는 날짜를 다음 달로 넘겨 받는다. 되돌린 꼴이 원문과
+  // 같아야 달력에 있는 시각이다
+  const parsed = new Date(value);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString() === value;
 }
 
 /** 0 이상의 유한한 정수인가. NaN 과 Infinity 는 JSON 을 거치면 null 이 되지만 여기서도 거른다 */
