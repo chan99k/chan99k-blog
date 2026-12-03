@@ -39,6 +39,13 @@ export interface ReadSessionHistoryResult {
   /** 뽑을 때 분류기에 넣은 답의 수. 뽑지 않았거나 예전 문서라 모르면 null 이다 */
   consideredTurns: number | null;
   /**
+   * 지운 세션에 후보 문서가 남아 있는가(C9K-438). 분류가 지우기와 겹치면 지운 뒤에 저장된 문서가
+   * 남을 수 있다. 화면이 이것을 보고 "남은 후보 치우기"(지우기를 다시 부른다)를 보여 준다.
+   * 내용은 내주지 않는다. 지운 면접의 답변 조각이 들어 있다. 손상된 문서도 남은 것으로 본다(지우기가
+   * 치운다). 저장소가 실패해 확인하지 못했으면 false 다. 지우지 않은 세션은 늘 false 다
+   */
+  leftoverCandidates: boolean;
+  /**
    * 저장된 값이 손상된 구획. 값이 없거나, JSON 이 아니거나, 읽을 줄 모르는 판이거나, 모양이
    * 틀리다. 다시 읽어도 같다. 화면은 "읽지 못했습니다"와 함께 지우기를 권한다.
    * 구획 하나 때문에 상세 전체를 실패시키지 않는 이유: 상세가 열려야 지우기 단추가 보인다
@@ -93,7 +100,8 @@ export async function readSessionHistory(
     else unreadable.push("report");
   }
 
-  // 후보 문서는 기록의 필드가 아니라 자리로 찾는다. 지운 세션은 후보도 함께 지웠으므로 읽지 않는다
+  // 후보 문서는 기록의 필드가 아니라 자리로 찾는다. 지운 세션은 내용을 읽지 않고 남았는지만 본다
+  let leftoverCandidates = false;
   let candidates: CandidateView[] | null = null;
   let droppedCandidates = 0;
   let candidatesTruncated = false;
@@ -107,6 +115,9 @@ export async function readSessionHistory(
       candidatesTruncated = stored.value.truncated;
       consideredTurns = stored.value.consideredTurns ?? null;
     } else if (stored.kind !== "missing") unreadable.push("candidates");
+  } else {
+    const stored = await deps.candidates.find(of).catch(() => null);
+    leftoverCandidates = stored !== null && stored.kind !== "missing";
   }
 
   return {
@@ -117,6 +128,7 @@ export async function readSessionHistory(
     droppedCandidates,
     candidatesTruncated,
     consideredTurns,
+    leftoverCandidates,
     unreadable,
     unavailable,
   };

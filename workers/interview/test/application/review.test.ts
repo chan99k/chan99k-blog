@@ -319,6 +319,165 @@ describe("classifySession: 리뷰에서 나온 경우 (C9K-430 PR #23 리뷰)", 
     expect(w.candidates.keys()).toEqual([]);
   });
 
+  it("저장 직전의 확인과 저장 사이에 면접을 지워도 후보가 남지 않고 409 다 (C9K-438)", async () => {
+    const w = await world();
+    // 확인(findRecord)을 지난 뒤, 저장 바로 앞에서 지우기가 끼어든 상황을 만든다
+    const racing: CandidateStore = {
+      ...w.candidates,
+      save: async (set) => {
+        await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+        await w.candidates.save(set);
+      },
+    };
+    const e = await rejection(classifySession({ ...w, candidates: racing }, { keyId: ME, sessionId: S1, now: NOW }));
+    expect(e.code).toBe("TRANSCRIPT_GONE");
+    expect(w.candidates.keys()).toEqual([]);
+    expect(w.accrued()).toBe(CLASSIFY_COST_TURNS);
+  });
+
+  it("지우기가 후보를 지운 뒤, 기록을 고치기 전에 분류가 저장하고 확인을 끝내도 후보가 남지 않는다 (C9K-438 PR #28 리뷰)", async () => {
+    const w = await world();
+    // 지우기의 진행 세션 사본 지우기(후보 remove 다음, 기록 고침 앞)에 게이트를 건다
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let reached: () => void = () => undefined;
+    const atGate = new Promise<void>((resolve) => (reached = resolve));
+    const sessions: SessionStore = {
+      ...w.sessions,
+      remove: async (id) => {
+        reached();
+        await gate;
+        await w.sessions.remove(id);
+      },
+    };
+    // 분류는 저장 직전의 확인을 마친 뒤, 지우기를 시작해 게이트(후보를 지운 뒤)까지 보내고 저장한다
+    let deleting: Promise<unknown> = Promise.resolve();
+    const candidates: CandidateStore = {
+      ...w.candidates,
+      save: async (set) => {
+        deleting = deleteSessionHistory({ ...w, sessions }, { keyId: ME, sessionId: S1, now: NOW });
+        await atGate;
+        await w.candidates.save(set);
+      },
+    };
+    // 분류는 지우기가 기록을 고치기 전에 끝난다(사후 확인은 아직 살아 있는 기록을 본다)
+    await classifySession({ ...w, candidates }, { keyId: ME, sessionId: S1, now: NOW });
+    open();
+    await deleting;
+
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).session.deletedAt).not.toBeNull();
+    expect(w.candidates.keys()).toEqual([]);
+  });
+
+  it("기록을 고친 뒤의 후보 지우기가 실패해도 지우기는 성공하고, 남은 것은 다시 보기가 알린다 (C9K-438 PR #28 리뷰)", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const saved = (await w.candidates.find({ keyId: ME, sessionId: S1 })) as { kind: "value"; value: unknown };
+    let removes = 0;
+    const racing: CandidateStore = {
+      ...w.candidates,
+      remove: async (of) => {
+        removes += 1;
+        if (removes > 1) throw new Error("KV 일시 오류");
+        await w.candidates.remove(of);
+        // 첫 지우기 바로 뒤에 겹친 분류가 저장했다
+        await w.candidates.save(saved.value as Parameters<CandidateStore["save"]>[0]);
+      },
+    };
+    const summary = await deleteSessionHistory({ ...w, candidates: racing }, { keyId: ME, sessionId: S1, now: NOW });
+    expect(summary?.deletedAt).not.toBeNull();
+    expect(removes).toBe(2);
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(true);
+  });
+
+  it("저장 뒤의 확인에서 기록이 손상됐거나 모르는 판이면 방금 쓴 후보를 지우지 않는다. 사라졌으면 지운다 (C9K-438 PR #28 리뷰)", async () => {
+    for (const [after, kept] of [
+      ["corrupt", true],
+      ["future", true],
+      ["missing", false],
+    ] as const) {
+      const w = await world();
+      let saved = false;
+      const candidates: CandidateStore = {
+        ...w.candidates,
+        save: async (set) => {
+          await w.candidates.save(set);
+          saved = true;
+        },
+      };
+      const records = {
+        ...w.records,
+        findRecord: async (keyId: string, sessionId: string) => {
+          if (!saved) return w.records.findRecord(keyId, sessionId);
+          if (after === "corrupt") return { kind: "corrupt" as const };
+          if (after === "future") return { kind: "value" as const, value: { ...record(ME, S1), schemaVersion: 99 } };
+          return { kind: "missing" as const };
+        },
+      };
+      const outcome = await classifySession({ ...w, records, candidates }, { keyId: ME, sessionId: S1, now: NOW }).then(
+        () => "ok",
+        (e: unknown) => (e instanceof AppError ? e.code : String(e)),
+      );
+      expect([after, outcome]).toEqual([after, kept ? "ok" : "TRANSCRIPT_GONE"]);
+      expect([after, w.candidates.keys().length]).toEqual([after, kept ? 1 : 0]);
+    }
+  });
+
+  it("저장 뒤의 확인에서 저장소가 실패하면 방금 쓴 후보를 지우지 않고 결과를 돌려준다 (C9K-438)", async () => {
+    const w = await world();
+    let saved = false;
+    const candidates: CandidateStore = {
+      ...w.candidates,
+      save: async (set) => {
+        await w.candidates.save(set);
+        saved = true;
+      },
+    };
+    const records = {
+      ...w.records,
+      findRecord: async (keyId: string, sessionId: string) => {
+        if (saved) throw new Error("KV 일시 오류");
+        return w.records.findRecord(keyId, sessionId);
+      },
+    };
+    const result = await classifySession({ ...w, records, candidates }, { keyId: ME, sessionId: S1, now: NOW });
+    expect(result.candidates).toHaveLength(1);
+    expect(w.candidates.keys()).toEqual([candidateKey({ keyId: ME, sessionId: S1 })]);
+  });
+
+  it("경쟁으로 지운 세션에 후보가 남으면 다시 보기가 그것을 알리고, 지우기를 다시 누르면 사라진다 (C9K-438)", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const doc = (await w.candidates.find({ keyId: ME, sessionId: S1 })) as { kind: "value"; value: unknown };
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(false);
+    await w.candidates.save(doc.value as Parameters<CandidateStore["save"]>[0]);
+
+    const detail = await readSessionHistory(w, { keyId: ME, sessionId: S1 });
+    expect(detail.leftoverCandidates).toBe(true);
+    // 지운 세션의 후보 내용(답변 조각)은 내주지 않는다
+    expect(detail.candidates).toBeNull();
+
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(false);
+  });
+
+  it("손상된 후보 문서가 지운 세션에 남아도 남은 것으로 알린다. 저장소가 실패하면 알리지 않는다 (C9K-438)", async () => {
+    const w = await world();
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    w.candidates.putRaw(candidateKey({ keyId: ME, sessionId: S1 }), "{깨짐");
+    expect((await readSessionHistory(w, { keyId: ME, sessionId: S1 })).leftoverCandidates).toBe(true);
+    const failing: CandidateStore = {
+      ...w.candidates,
+      find: async () => {
+        throw new Error("KV down");
+      },
+    };
+    const detail = await readSessionHistory({ ...w, candidates: failing }, { keyId: ME, sessionId: S1 });
+    expect(detail.leftoverCandidates).toBe(false);
+    expect(detail.unavailable).toEqual([]);
+  });
+
   it("지운 세션에 남은 후보 문서는 지우기를 다시 누르면 치워진다", async () => {
     const w = await world();
     await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
@@ -526,6 +685,40 @@ describe("다시 보기, 지우기, 통계에 후보가 붙는다", () => {
     const err = await deleteSessionHistory({ ...w, candidates }, { keyId: ME, sessionId: S1, now: NOW }).catch((e) => e);
     expect(err).toMatchObject({ name: "IncompleteDeleteError", remaining: ["candidates", "record"] });
     expect((await w.records.findRecord(ME, S1)).kind).toBe("corrupt");
+  });
+
+  it("통계는 지운 세션과 기록이 없는 세션의 후보를 세지 않는다 (C9K-438)", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    await classifySession(w, { keyId: ME, sessionId: S2, now: NOW });
+    const doc = (await w.candidates.find({ keyId: ME, sessionId: S1 })) as { kind: "value"; value: unknown };
+    await deleteSessionHistory(w, { keyId: ME, sessionId: S1, now: NOW });
+    // 겹친 분류가 지운 뒤에 저장한 문서
+    await w.candidates.save(doc.value as Parameters<CandidateStore["save"]>[0]);
+    // 기록이 아예 없는 세션의 문서
+    const S3 = "33333333-3333-4333-8333-333333333333";
+    const orphan = { ...(doc.value as object), sessionId: S3 } as Parameters<CandidateStore["save"]>[0];
+    await w.candidates.save(orphan);
+
+    const { stats } = await listHistory(w, { keyId: ME, now: NOW });
+    expect(stats.candidates).toEqual({ total: 1, pending: 1, approved: 0, discarded: 0 });
+  });
+
+  it("목록에서 빠진(읽다 실패한) 기록의 후보는 계속 센다. 일시적인 실패로 건수가 줄지 않게 (C9K-438)", async () => {
+    const w = await world();
+    await classifySession(w, { keyId: ME, sessionId: S1, now: NOW });
+    const records = {
+      ...w.records,
+      listSummaries: async (keyId: string) => {
+        const listing = await w.records.listSummaries(keyId);
+        return {
+          summaries: listing.summaries.filter((s) => s.sessionId !== S1),
+          skipped: [...listing.skipped, { sessionId: S1, reason: "error" as const }],
+        };
+      },
+    };
+    const { stats } = await listHistory({ ...w, records }, { keyId: ME, now: NOW });
+    expect(stats.candidates).toEqual({ total: 1, pending: 1, approved: 0, discarded: 0 });
   });
 
   it("통계에 상태별 후보 건수가 붙고, 후보 목록을 못 읽으면 그것만 null 이다", async () => {

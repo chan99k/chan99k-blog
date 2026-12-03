@@ -29,7 +29,8 @@ export interface DeleteSessionHistoryInput {
  * 세션 기록은 남기고 지운 시각만 적는다. 승인되어 git 에 들어간 표현도 남는다.
  * 그 세션의 표현 후보 문서(후보 문단과 근거가 된 답변 조각)도 지운다(조각 7b). 승인했지만 아직
  * 파일로 옮기지 않은 후보도 함께 사라진다. 화면이 확인 단계에서 이를 알린다.
- * 순서: 원문, 리포트, 후보, 진행 세션 사본을 지운 뒤에 기록을 고친다. 중간에 실패하면 기록이
+ * 순서: 원문, 리포트, 후보, 진행 세션 사본을 지운 뒤에 기록을 고치고, 후보를 한 번 더 지운다(겹친 분류가
+ * 그 사이에 쓴 문서, C9K-438). 기록을 고치기 전에 실패하면 기록이
  * 지워지지 않은 채로 남아 다시 누르면 처음부터 다시 지운다. 이미 지운 세션을 다시 지워도 성공한다.
  *
  * 기록 본문이 손상된 경우(JSON 이 아니거나, 객체가 아니거나, 읽을 줄 아는 판인데 모양이
@@ -78,7 +79,7 @@ async function deleteKnown(
   const of = { keyId: input.keyId, sessionId: input.sessionId };
   if (isDeleted(record)) {
     // 이미 지운 세션도 후보 문서는 다시 지운다. 분류가 지우기와 겹쳐 지운 뒤에 저장한 문서가 있을 수 있고,
-    // 그 문서는 화면에서 치울 다른 길이 없다. 없는 것을 지우는 일은 조용히 성공한다
+    // 다시 보기의 "남은 후보 치우기"가 이 길을 부른다(C9K-438). 없는 것을 지우는 일은 조용히 성공한다
     await deps.candidates.remove(of);
     return summarize(record);
   }
@@ -94,6 +95,14 @@ async function deleteKnown(
   // 기록을 펼쳐서 고치므로 이 코드가 모르는 필드와 저장된 주제 값이 그대로 남는다
   const deleted = markDeleted(record, input.now.toISOString());
   await deps.records.saveRecord(deleted);
+  // 기록을 고친 뒤에 후보를 한 번 더 지운다(C9K-438). 위의 후보 지우기와 기록 고침 사이에 겹친 분류가
+  // 저장하고, 아직 살아 있는 기록을 보고 201 로 끝날 수 있다. 분류의 사후 확인이 기록 고침보다 뒤면
+  // 분류가 스스로 치우고, 앞이면 저장도 앞이므로 여기서 치워진다.
+  // 이것이 실패해도 지우기는 성공으로 답한다. 원문, 리포트, 후보의 첫 지우기는 이미 끝났고 기록도
+  // 지운 상태다. 남은 문서가 있다면 겹친 분류가 쓴 것뿐이고, 다시 보기가 알리며(leftoverCandidates)
+  // 지우기를 다시 누르면 위의 isDeleted 길이 치운다. DELETE_INCOMPLETE 는 "기록 키가 남아 처음부터 다시
+  // 지운다"는 손상 기록의 계약이라 여기에 쓰지 않는다
+  await deps.candidates.remove(of).catch(() => undefined);
   return summarize(deleted);
 }
 
