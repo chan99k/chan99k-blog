@@ -40,7 +40,7 @@ export default function LandingRail() {
     else if (target === "rail") navRef.current?.querySelector<HTMLElement>("button, a")?.focus();
   }, [choice]);
 
-  // 포커스가 있던 곳은 접는 순간에 읽는다. 효과가 돌 때는 다른 핸들러(Esc 로 입력 칸을 푸는 것)가 이미 body 로 옮겨 놓았다
+  // 포커스가 있던 곳은 접는 순간에 읽는다. 효과가 돌 때는 접힌 레일 안의 요소가 display:none 이 되어 포커스가 이미 body 로 떨어졌을 수 있다
   const collapse = (via: RailVia) => {
     const spot = spotOf(document.activeElement, document.body, navRef.current);
     focusAfter.current = focusAfterCollapse(via, spot);
