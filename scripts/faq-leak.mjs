@@ -39,6 +39,8 @@ export function faqPieces(faq) {
 /**
  * 발행된 문서가 화면에 싣는 글자. `.velite` 의 레코드에서 얻는다(산출물에서 거꾸로 추리지 않는다).
  * 글은 status 가 published, 프로젝트는 draft 가 아닌 것만 모은다.
+ * preview 글은 제목과 요약만 공개다(blog/[slug]/page.tsx 의 PreviewNotice 가 그 둘만 그리고 본문은 쓰지 않는다).
+ * 그 둘은 이미 산출물에 실리므로 draft FAQ 가 같은 글자를 쓰면 누출이 아니다. 본문과 문단은 더하지 않는다.
  */
 export function publishedTexts(posts, projects) {
   const pick = (doc) => [
@@ -51,6 +53,7 @@ export function publishedTexts(posts, projects) {
   ]
   return [
     ...posts.filter((p) => p.status === 'published').flatMap(pick),
+    ...posts.filter((p) => p.status === 'preview').flatMap((p) => [p.title, p.summary]),
     ...projects.filter((p) => p.draft !== true).flatMap(pick),
   ].filter((t) => typeof t === 'string' && t.length > 0)
 }
