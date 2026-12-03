@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +24,7 @@ const NPM_RUN = new RegExp(String.raw`npm${FLAGS}\s+run(?:-script)?${FLAGS}\s+([
  * - `npm run X` 간접 호출
  * - `npm run --silent X`, `npm run -s X` 처럼 플래그가 붙은 호출
  * - 디렉터리 import(`./x` -> `./x/index.ts`)
+ * - tsconfig.json paths 별칭(`@/…`, `@interview-domain/…`): 상대 import 와 같이 해석해 따라간다
  * - 설정 파일(CONFIG_ENTRY_FILES)이 import 하는 파일: velite, next, postcss 가 명령에 안 적힌 채 읽는다
  * - 명령에 적힌 스크립트 파일(.mjs/.js/.ts 등)과, 그 파일의 상대 경로 import:
  *   `from '...'`, 부수효과 `import '...'`, 동적 `import('...')`, `require('...')`, 큰따옴표 포함
@@ -30,6 +32,7 @@ const NPM_RUN = new RegExp(String.raw`npm${FLAGS}\s+run(?:-script)?${FLAGS}\s+([
  * @returns {string[]} 레포 루트 기준 파일 경로
  */
 export function traceBuildFiles(pkg, read, exists) {
+  const aliases = readAliases(read, exists)
   const files = new Set()
   const scripts = new Set()
   // strict: 명령에서 정규식으로 뽑은 이름이면, pkg.scripts 에 없을 때 조용히 넘기지 않고 실패시킨다.
@@ -54,8 +57,10 @@ export function traceBuildFiles(pkg, read, exists) {
     if (files.has(file)) return
     files.add(file)
     const src = read(file)
-    for (const m of src.matchAll(/(?:from|import|require)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
-      const base = normalize(join(dirname(file), m[1]))
+    for (const m of src.matchAll(/(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const spec = m[1]
+      const base = /^\.{1,2}\//.test(spec) ? normalize(join(dirname(file), spec)) : resolveAlias(spec, aliases)
+      if (!base) continue
       const exts = ['.mjs', '.js', '.ts', '.tsx', '.mts']
       const hit = [base, ...exts.map((e) => base + e), ...exts.map((e) => `${base}/index${e}`)].find(exists)
       if (hit) visitFile(hit)
@@ -64,6 +69,39 @@ export function traceBuildFiles(pkg, read, exists) {
   for (const name of ENTRY_SCRIPTS) visitScript(name)
   for (const f of CONFIG_ENTRY_FILES) if (exists(f)) visitFile(f)
   return [...files]
+}
+
+/**
+ * tsconfig.json 의 compilerOptions.paths 를 [{ prefix, wildcard, targets }] 로 읽는다.
+ * 레포 루트 기준 경로로 바꿔 둔다(baseUrl 이 없으면 paths 는 tsconfig 위치 기준).
+ * tsconfig 는 주석을 허용하므로 줄 주석과 블록 주석을 걷어낸 뒤 파싱한다(문자열 안은 건드리지 않는다).
+ */
+export function parseTsconfigPaths(text, tsconfigDir = '.') {
+  // 문자열을 먼저 삼켜야 "@/*" 같은 경로 안의 `/*` 를 블록 주석으로 오독하지 않는다
+  const json = text.replace(/("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, str) => str ?? '')
+  const paths = JSON.parse(json).compilerOptions?.paths ?? {}
+  return Object.entries(paths).map(([pattern, targets]) => {
+    const wildcard = pattern.endsWith('*')
+    return {
+      pattern,
+      prefix: wildcard ? pattern.slice(0, -1) : pattern,
+      wildcard,
+      targets: targets.map((t) => normalize(join(tsconfigDir, t.replace(/\*$/, '')))),
+    }
+  })
+}
+
+const readAliases = (read, exists) => (exists('tsconfig.json') ? parseTsconfigPaths(read('tsconfig.json')) : [])
+
+/** 별칭 import 를 레포 루트 기준 경로(확장자 전)로 바꾼다. 별칭이 아니면 null (node_modules 패키지 등). */
+function resolveAlias(spec, aliases) {
+  for (const a of aliases) {
+    if (a.wildcard ? spec.startsWith(a.prefix) : spec === a.pattern) {
+      const rest = a.wildcard ? spec.slice(a.prefix.length) : ''
+      return normalize(join(a.targets[0], rest))
+    }
+  }
+  return null
 }
 
 const repoPkg = () => JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf-8'))
@@ -189,6 +227,51 @@ describe('scripts/ 의 빌드 경로 스크립트', () => {
   })
 })
 
+describe('tsconfig paths 별칭', () => {
+  const covered = (p) => findDirtyPaths(` M ${p}\n`).length === 1
+
+  it('모든 별칭 대상은 BUILD_INPUT_PREFIXES 아래다', () => {
+    const aliases = parseTsconfigPaths(repoRead('tsconfig.json'))
+    // 별칭이 하나도 안 읽히면 아래 검사가 빈 채로 통과하므로 먼저 막는다
+    expect(aliases.length, 'tsconfig.json paths 가 비었다. 읽기가 깨졌나?').toBeGreaterThan(0)
+    for (const a of aliases) {
+      for (const t of a.targets) {
+        expect(covered(t.endsWith('/') ? `${t}x` : t), `별칭 ${a.pattern} -> ${t} 가 BUILD_INPUT_PREFIXES 에 없다`).toBe(true)
+      }
+    }
+  })
+
+  it('워커 tsconfig 는 별칭을 선언하지 않는다: 추적은 루트 tsconfig 만 읽는다', () => {
+    for (const f of ['workers/interview/tsconfig.json', 'workers/interview/tsconfig.local.json']) {
+      expect(parseTsconfigPaths(repoRead(f), dirname(f)), `${f} 에 paths 가 생겼다. 추적이 읽도록 넓혀야 한다`).toEqual([])
+    }
+  })
+})
+
+describe('.gitignore 에 든 빌드 입력', () => {
+  // --no-index: 이미 추적 중인 파일도 .gitignore 규칙만으로 판정한다(없으면 추적 파일은 항상 '무시 안 됨').
+  // git check-ignore: 종료 0 이면 무시됨, 1 이면 무시 안 됨, 그 밖(128 등)은 git 호출 자체의 실패
+  const isIgnored = (p) => {
+    const r = spawnSync('git', ['check-ignore', '-q', '--no-index', '--', p], { cwd: ROOT })
+    if (r.status !== 0 && r.status !== 1) throw new Error(`git check-ignore 실패 (exit ${r.status ?? 'signal'}): ${p}\n${r.stderr ?? ''}`)
+    return r.status === 0
+  }
+
+  it('BUILD_INPUT_PREFIXES 항목은 무시되지 않는다', () => {
+    for (const p of BUILD_INPUT_PREFIXES) expect(isIgnored(p), `${p} 가 .gitignore 에 걸린다: git status 에 안 나타나 가드가 못 본다`).toBe(false)
+  })
+
+  it('빌드가 따라가는 파일은 무시되지 않는다', () => {
+    const reached = traceBuildFiles(repoPkg(), repoRead, repoExists)
+    expect(reached.length).toBeGreaterThan(0)
+    for (const f of reached) expect(isIgnored(f), `${f} 가 .gitignore 에 걸린다: 빌드 입력인데 가드가 못 본다`).toBe(false)
+  })
+
+  it('검사가 실제로 무시를 알아본다 (.velite 는 무시된다)', () => {
+    expect(isIgnored('.velite/x.json')).toBe(true)
+  })
+})
+
 describe('traceBuildFiles: 누락 방지 추적의 범위', () => {
   const trace = (scripts, files) =>
     traceBuildFiles(
@@ -276,6 +359,22 @@ describe('traceBuildFiles: 누락 방지 추적의 범위', () => {
     expect(trace({ build: 'next build' }, files)).toEqual(
       ['lib/mdx-c.ts', 'lib/next-extra.mjs', 'lib/schema.ts', 'mdx-components.tsx', 'next.config.ts', 'postcss.config.mjs', 'velite.config.ts'],
     )
+  })
+
+  it('tsconfig paths 별칭 import 를 따라간다 (와일드카드와 정확 일치, 디렉터리 index)', () => {
+    const files = {
+      'tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'], '@dom/*': ['./lib/dom/*'], '@cfg': ['./conf/index.ts'] } } }),
+      'velite.config.ts': "import { a } from '@/lib/a'\nimport { b } from '@dom/b'\nimport c from '@cfg'\nimport z from 'zod'",
+      'src/lib/a.ts': "import '@/lib/deep/index'",
+      'src/lib/deep/index.ts': '',
+      'lib/dom/b.ts': '',
+    }
+    expect(trace({ build: 'next build' }, files)).toEqual(['lib/dom/b.ts', 'src/lib/a.ts', 'src/lib/deep/index.ts', 'velite.config.ts'])
+  })
+
+  it('tsconfig 가 주석을 담아도 paths 를 읽는다', () => {
+    const text = '{\n  // 주석\n  "compilerOptions": { /* 블록 */ "paths": { "@x/*": ["./x/*"] } }\n}'
+    expect(parseTsconfigPaths(text)).toMatchObject([{ prefix: '@x/', wildcard: true, targets: ['x/'] }])
   })
 
   it('존재하지 않는 경로는 무시한다', () => {
