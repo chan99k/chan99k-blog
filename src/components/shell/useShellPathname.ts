@@ -5,8 +5,12 @@ import { usePathname, useSelectedLayoutSegments } from "next/navigation";
 /** 404 화면에서 셸이 쓰는 주소. getRouteInfo 가 "other" 로 읽는 값이어야 한다 */
 export const NOT_FOUND_PATH = "/404";
 
-/** Next 가 not-found 화면의 라우트 트리에 붙이는 세그먼트 이름 */
-const NOT_FOUND_SEGMENT = "/_not-found";
+/**
+ * Next 가 not-found 화면의 라우트 트리에 붙이는 세그먼트 이름.
+ * 공개 문서에 없는 내부 상수(next/dist/shared/lib/segment 의 NOT_FOUND_SEGMENT_KEY)다. Next 가 이름을
+ * 바꾸면 이 훅이 조용히 실제 주소로 돌아가므로, 테스트가 두 값이 같은지 본다.
+ */
+export const NOT_FOUND_SEGMENT = "/_not-found";
 
 /**
  * 셸이 화면의 종류를 판단할 때 쓰는 주소를 정한다.
