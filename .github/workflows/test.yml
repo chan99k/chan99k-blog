@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: workers/interview/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            workers/interview/package-lock.json
       # 캐시 경로 조회가 레포에서 npm 을 부르므로 npm 11 설치 뒤에 캐시를 켠다
       - uses: actions/setup-node@v4.4.0
         with:
@@ -57,6 +59,10 @@ jobs:
           node-version: 22
       - run: npm i -g npm@11
         working-directory: ${{ runner.temp }}
+      # vite 가 상위의 루트 postcss.config.mjs 를 찾아 @tailwindcss/postcss 를 요구한다.
+      # 루트 의존성이 없으면 워커 테스트가 PostCSS 설정 로드에서 실패한다
+      - run: npm ci
+        working-directory: ${{ github.workspace }}
       - run: npm ci
       - run: npm test
       - run: npm run typecheck:local
