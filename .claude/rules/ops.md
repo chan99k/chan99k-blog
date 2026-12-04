@@ -2,7 +2,7 @@
 
 > backend.md 에서 분리(C9K-125). backend.md 는 `workers/**` 파일을 Read 할 때만 로드되는데,
 > 아래 작업은 Bash(wrangler, scripts/*.mjs)만으로 일어나 그 조건에 걸리지 않는다.
-> 사고 이력이 있는 규칙이라 paths 없이 항상 로드한다. 배포 절차는 `git.md` 가 갖는다.
+> 사고 이력이 있는 규칙이라 paths 없이 항상 로드한다. 배포 절차(Actions 수동 실행, 비상시 로컬 `npm run deploy`)는 `git.md` 가 갖는다.
 
 - 시크릿(API 키, 서명 시드)은 Workers secret/환경변수로만 — 코드·커밋·테스트 픽스처 금지.
   `TOKEN_SIGNING_SECRET` 회전은 발급된 초대 링크를 전멸시킨다. 회수는 KV `revoked`로
@@ -35,10 +35,19 @@
 - **초대 채팅은 기능 플래그 `CHAT_ENABLED` 로 켠다(기본 꺼짐, 2026-12-04 소유자 결정).** `"true"` 가 아니면
   `/api/chat/ask`, `/api/chat/consent` 는 404 이고 모델을 부르지 않는다(`/api/chat/status` 는 `enabled:false`).
   켜는 순서: 화면(동의 판)과 처리방침이 배포된 뒤, `infra/terraform/templates/wrangler.deploy.toml.tftpl` 의
-  `[vars] CHAT_ENABLED` 를 `"true"` 로 바꾸고 `terraform apply` 로 `wrangler.deploy.toml` 을 다시 만든 뒤
-  `npm run deploy`. 급히 끌 때는 같은 값을 `"false"` 로 되돌려 배포한다. 플래그와 함께 Durable Object 바인딩
+  `[vars] CHAT_ENABLED` 를 `"true"` 로 바꿔 main 에 넣고 배포한다. 배포는 소유자가 Actions 의 `deploy` 워크플로로
+  하거나(템플릿을 그대로 렌더링하므로 terraform 이 필요 없다), 비상시 `terraform apply` 로 `wrangler.deploy.toml` 을
+  다시 만든 뒤 로컬 `npm run deploy`. 급히 끌 때는 같은 값을 `"false"` 로 되돌려 배포한다. 플래그와 함께 Durable Object 바인딩
   (`CHAT_GATE`, `CHAT_BUDGET`, 마이그레이션 tag v2)이 있어야 열린다(ADR-046)
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
   yargs가 뒤 인자를 삼켜 실패한다. wrangler를 v4로 올릴 때 이 항목을 다시 본다
+- **Actions 배포(ADR-048)도 같은 규칙을 지킨다.** 워크플로는 wrangler 를 직접 부르지 않고 `scripts/deploy.mjs --ci` 를
+  거친다. 그 안의 `wrangler deploy` 와 `upload-corpus.mjs` 의 kv 명령이 `-c wrangler.deploy.toml` 을 붙이고 `--remote` 를
+  붙이지 않는다. CI 의 `wrangler.deploy.toml` 은 `scripts/render-wrangler-config.mjs` 가 terraform 템플릿을 GitHub 변수와
+  시크릿으로 채워 만든다. 값이 하나라도 비면 만들지 않으므로 placeholder ID 로 쓰는 일은 없다.
+  `deploy.test.mjs`, `deploy-workflow.test.mjs` 가 두 플래그를 검사한다
+- **Actions 의 Cloudflare 토큰(`CLOUDFLARE_API_TOKEN`)은 Workers Scripts 편집과 Workers KV Storage 편집만 가진다.**
+  초대 회수나 레코드 수정 같은 KV 손작업은 워크플로로 하지 않는다. 위 규칙대로 로컬 `wrangler kv` 나 운영 화면으로 한다.
+  토큰을 회전하면 environment `production` 의 시크릿만 바꾼다
