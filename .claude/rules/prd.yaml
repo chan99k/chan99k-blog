@@ -157,6 +157,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         빌드 단계(velite, next build, check-draft-leak)는 Cloudflare 자격 env 를 지운 env 로 돈다(C9K-486, deploy.mjs stepEnv).
       remaining:
         - 소유자의 첫 실행과 라이브 확인(PR #70 점검표)
+        - 빌드와 배포 잡 분리로 토큰 완전 격리(C9K-486 후속)
     - name: 운영 화면 (조각 8, C9K-434)
       status: in_progress  # 2026-12-04 워커 API(/api/admin/ops/*)와 화면(/write/ops). 리뷰와 배포는 소유자
       adr: [ADR-036, ADR-045, ADR-046]
