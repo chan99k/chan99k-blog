@@ -58,6 +58,21 @@ describe("모델 답", () => {
     expect(html).not.toContain("사라진 질문");
   });
 
+  it("모양이 틀린 부품이 섞여 와도 죽지 않고 그 부품만 그리지 않는다", () => {
+    const broken = {
+      v: 1,
+      answered: true,
+      parts: [
+        { kind: "text", blocks: "글자" },
+        { kind: "reportCard", items: null },
+        { kind: "notice", text: "남는 알림" },
+      ],
+    } as unknown as ChatAnswer;
+    let html = "";
+    expect(() => (html = render(message({ answer: broken })))).not.toThrow();
+    expect(html).toContain("남는 알림");
+  });
+
   it("흘러오는 동안은 검증 전 글자를 칩 없이 보이고, 실패하면 실패 문구만 남긴다", () => {
     const streaming = render(message({ phase: "streaming", text: "첫 문단\n\n둘째 문단", answer: null }));
     expect(streaming).toContain('aria-busy="true"');

@@ -63,7 +63,10 @@ export const MODEL_ANSWER_LABEL = "공개된 글로 AI가 만든 답변";
 const EXTRA_KIND_LABEL: Record<string, string> = { faq: "미리 쓴 답", expression: "직접 쓴 답변", about: "소개" };
 
 export function sourceKindLabel(kind: string): string {
-  return (SOURCE_KIND_LABEL as Record<string, string>)[kind] ?? EXTRA_KIND_LABEL[kind] ?? "자료";
+  // 자기 속성만 본다. "toString" 같은 상속 속성 이름이 와도 함수가 글자로 나가지 않게 한다
+  if (Object.hasOwn(SOURCE_KIND_LABEL, kind)) return (SOURCE_KIND_LABEL as Record<string, string>)[kind];
+  if (Object.hasOwn(EXTRA_KIND_LABEL, kind)) return EXTRA_KIND_LABEL[kind];
+  return "자료";
 }
 
 // ─────────────────────────────────────────────────────────────

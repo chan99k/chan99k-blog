@@ -22,6 +22,10 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export interface ChatStatus {
   role: "owner" | "reviewer";
   consent: { transfer: boolean; records: boolean };
+  /** 회수된 초대인가. 동의 판보다 먼저 본다(PR #53 리뷰 M3) */
+  revoked: boolean;
+  /** 만료된 초대인가 */
+  expired: boolean;
   canAsk: boolean;
   /** 남은 질문 수. owner 는 null */
   turnsRemaining: number | null;
@@ -112,6 +116,11 @@ export async function problemFromResponse(res: Response): Promise<ChatProblem> {
   switch (code) {
     case "CONSENT_REQUIRED":
       return { kind: "consent" };
+    // 회수되거나 만료된 초대에는 동의를 쓰지 않는다(워커 ChatConsent.recordChatConsent)
+    case "INVITE_REVOKED":
+      return { kind: "revoked" };
+    case "INVITE_EXPIRED":
+      return { kind: "expired" };
     case "RATE_LIMITED": {
       const reason = (body.details as { reason?: unknown } | undefined)?.reason;
       if (reason === "revoked" || reason === "expired" || reason === "exhausted") return { kind: reason };
@@ -146,6 +155,8 @@ export function parseStatus(data: unknown): ChatStatus | null {
   return {
     role: data.role,
     consent: { transfer: consent.transfer, records: consent.records },
+    revoked: data.revoked === true,
+    expired: data.expired === true,
     canAsk: data.canAsk,
     turnsRemaining: turns,
   };
@@ -195,14 +206,17 @@ export type BeforeAsk =
 
 /**
  * 질문을 보내기 전의 판정. 서버에 보내도 되는 것은 "ask" 하나다.
- * 동의하지 않았으면 동의 판을 띄우고, 회수됐거나 질문이 남지 않았으면 서버를 부르지 않고 안내한다.
- * 만료는 status 에 실리지 않아서 ask 가 429 로 알려 준다.
+ * 회수와 만료를 동의보다 먼저 본다. 회수된 사람에게 동의 판을 띄우면 동의를 받은 뒤에야 회수 안내가 나간다(PR #53 리뷰 M3).
+ * 그다음 동의하지 않았으면 동의 판을 띄우고, 질문이 남지 않았으면 서버를 부르지 않고 안내한다.
  */
 export function decideBeforeAsk(result: StatusResult): BeforeAsk {
   if (!result.ok) return { type: "blocked", problem: result.problem };
   const { status } = result;
   if (status.role === "owner") return { type: "ask" };
+  if (status.revoked) return { type: "blocked", problem: { kind: "revoked" } };
+  if (status.expired) return { type: "blocked", problem: { kind: "expired" } };
   if (!status.consent.transfer || !status.consent.records) return { type: "consent" };
+  // 동의했는데 물을 수 없다: 회수 표시가 없는 옛 워커의 응답이다. 회수로 본다
   if (!status.canAsk) return { type: "blocked", problem: { kind: "revoked" } };
   if (status.turnsRemaining !== null && status.turnsRemaining <= 0) {
     return { type: "blocked", problem: { kind: "exhausted" } };
@@ -222,16 +236,48 @@ export function questionProblem(question: string): ChatProblem | null {
 // 답의 검사
 // ─────────────────────────────────────────────────────────────
 
-const PART_KINDS = new Set(["text", "sources", "projectCard", "reportCard", "notice", "suggestions"]);
+const isString = (x: unknown): x is string => typeof x === "string";
+const isInline = (x: unknown) =>
+  isRecord(x) && ((x.t === "text" && isString(x.v)) || (x.t === "cite" && Number.isInteger(x.n)));
+const isSource = (x: unknown) =>
+  isRecord(x) &&
+  Number.isInteger(x.n) &&
+  isString(x.kind) &&
+  isString(x.title) &&
+  isString(x.url) &&
+  isString(x.pid) &&
+  isString(x.sectionTitle) &&
+  Array.isArray(x.paragraphs) &&
+  x.paragraphs.every((p) => isRecord(p) && isString(p.id) && isString(p.text));
+
+/** 부품 하나의 모양 검사. 그리는 코드가 기대는 필드만 본다. 틀린 부품 하나가 채팅바를 죽이지 않게 한다 */
+export function isRenderablePart(p: unknown): p is ChatPart {
+  if (!isRecord(p)) return false;
+  switch (p.kind) {
+    case "text":
+      return Array.isArray(p.blocks) && p.blocks.every((b) => Array.isArray(b) && b.every(isInline));
+    case "sources":
+      return Array.isArray(p.sources) && p.sources.every(isSource);
+    case "projectCard":
+      return isString(p.title) && isString(p.url) && (p.summary === undefined || isString(p.summary));
+    case "reportCard":
+      return Array.isArray(p.items) && p.items.every((i) => isRecord(i) && isString(i.label) && isString(i.text));
+    case "notice":
+      return isString(p.text);
+    case "suggestions":
+      return Array.isArray(p.items) && p.items.every((i) => isRecord(i) && isString(i.id) && isString(i.question));
+    default:
+      return false;
+  }
+}
 
 /**
  * 받은 답을 검사한다. 판(v)이 다르거나 부품 목록이 아니면 null 이다(배포 사이에 열어 둔 탭이 새 모양을 옛 코드로
- * 읽다 죽지 않게). 모르는 부품은 버린다. 부품 안의 필드는 그릴 때 한 번 더 거른다(링크는 isInternalPath).
+ * 읽다 죽지 않게). 모르는 부품과 모양이 틀린 부품은 버린다. 링크는 그릴 때 한 번 더 거른다(isInternalPath).
  */
 export function parseChatAnswer(data: unknown): ChatAnswer | null {
   if (!isRecord(data) || data.v !== 1 || typeof data.answered !== "boolean" || !Array.isArray(data.parts)) return null;
-  const parts = data.parts.filter((p): p is ChatPart => isRecord(p) && typeof p.kind === "string" && PART_KINDS.has(p.kind));
-  return { v: 1, answered: data.answered, parts };
+  return { v: 1, answered: data.answered, parts: data.parts.filter(isRenderablePart) };
 }
 
 /** 지난 대화로 보낼 답의 글자. 글 부품의 글자만 잇는다(인용 번호는 뺀다) */

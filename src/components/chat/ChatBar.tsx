@@ -276,14 +276,18 @@ export default function ChatBar() {
     inputRef.current?.focus();
   }, []);
 
-  // 초대 채팅으로 넘긴다. 입력은 바로 비운다. 보내지 못했으면(익명, 막힘) 그동안 새로 친 것이 없을 때만 되돌려 놓는다
+  // 초대 채팅으로 넘긴다. 입력은 바로 비운다. 보내지 못했으면(익명, 막힘, 처리 중, 5초 간격) 그동안 새로 친 것이 없을 때만
+  // 되돌려 놓는다
   const submitQuestion = useCallback((question: string) => {
     setQuery("");
     inputRef.current?.focus();
     void inviteChat()
       .submit(question)
       .then((result) => {
-        if (result === "blocked" || result === "busy") setQuery((current) => (current === "" ? question : current));
+        // 처리 중이나 5초 간격에 막힌 질문(retry)도 되돌린다. 실패한 턴은 대화창에 남고 쓴 문장은 사라지지 않는다
+        if (result === "blocked" || result === "busy" || result === "retry") {
+          setQuery((current) => (current === "" ? question : current));
+        }
       });
   }, []);
 

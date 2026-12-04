@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ChatAnswer, ChatPart } from "@/lib/chatApi";
+import { isRenderablePart, type ChatAnswer, type ChatPart } from "@/lib/chatApi";
 import { isInternalPath } from "@/lib/chatbar";
 import { MODEL_ANSWER_LABEL } from "@/lib/faq";
 import { AnswerBlocks, SourceList, type AnswerSource } from "./Answer";
@@ -31,6 +31,8 @@ function Part({
   onSuggest: (id: string) => void;
   canSuggest: (id: string) => boolean;
 }) {
+  // 받을 때(parseChatAnswer) 이미 걸렀지만, 모양이 틀린 부품 하나가 채팅바 전체를 죽이지 않게 그릴 때도 본다
+  if (!isRenderablePart(part)) return null;
   switch (part.kind) {
     case "text":
       return <AnswerBlocks blocks={part.blocks} sources={sources} messageKey={messageKey} />;

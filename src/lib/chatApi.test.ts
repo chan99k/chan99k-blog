@@ -29,6 +29,8 @@ const json = (status: number, body: unknown, headers: Record<string, string> = {
 const REVIEWER: ChatStatus = {
   role: "reviewer",
   consent: { transfer: true, records: true },
+  revoked: false,
+  expired: false,
   canAsk: true,
   turnsRemaining: 7,
 };
@@ -79,6 +81,18 @@ describe("질문 전 판정", () => {
     }
   });
 
+  it("회수와 만료는 동의보다 먼저 본다. 동의하지 않은 회수 초대에 동의 판을 띄우지 않는다", () => {
+    const none = { transfer: false, records: false };
+    expect(decideBeforeAsk({ ok: true, status: { ...REVIEWER, consent: none, revoked: true, canAsk: false } })).toEqual({
+      type: "blocked",
+      problem: { kind: "revoked" },
+    });
+    expect(decideBeforeAsk({ ok: true, status: { ...REVIEWER, consent: none, expired: true, canAsk: false } })).toEqual({
+      type: "blocked",
+      problem: { kind: "expired" },
+    });
+  });
+
   it("동의했는데 물을 수 없으면 회수, 남은 질문이 0이면 소진이다", () => {
     expect(decideBeforeAsk({ ok: true, status: { ...REVIEWER, canAsk: false } })).toEqual({
       type: "blocked",
@@ -93,7 +107,10 @@ describe("질문 전 판정", () => {
   it("owner 와 동의한 초대받은 사람만 보낸다", () => {
     expect(decideBeforeAsk({ ok: true, status: REVIEWER })).toEqual({ type: "ask" });
     expect(
-      decideBeforeAsk({ ok: true, status: { role: "owner", consent: { transfer: true, records: true }, canAsk: true, turnsRemaining: null } }),
+      decideBeforeAsk({
+        ok: true,
+        status: { role: "owner", consent: { transfer: true, records: true }, revoked: false, expired: false, canAsk: true, turnsRemaining: null },
+      }),
     ).toEqual({ type: "ask" });
     expect(decideBeforeAsk({ ok: false, problem: { kind: "anonymous" } })).toEqual({
       type: "blocked",
@@ -125,6 +142,8 @@ describe("오류 응답의 분류", () => {
       expect(problemMessage(await problemFromResponse(res)), String(res.status)).toBe(message);
     }
     expect(await problemFromResponse(json(403, { error: "CONSENT_REQUIRED", message: "x" }))).toEqual({ kind: "consent" });
+    expect(await problemFromResponse(json(403, { error: "INVITE_REVOKED", message: "x" }))).toEqual({ kind: "revoked" });
+    expect(await problemFromResponse(json(403, { error: "INVITE_EXPIRED", message: "x" }))).toEqual({ kind: "expired" });
   });
 });
 
@@ -178,6 +197,22 @@ describe("답의 검사", () => {
     expect(parseChatAnswer({ ...ANSWER, v: 2 })).toBeNull();
     const parsed = parseChatAnswer({ ...ANSWER, parts: [...ANSWER.parts, { kind: "script", src: "x" }] });
     expect(parsed?.parts.map((p) => p.kind)).toEqual(["text", "sources"]);
+  });
+
+  it("모양이 틀린 부품은 버린다(채팅바가 죽지 않게)", () => {
+    const parsed = parseChatAnswer({
+      v: 1,
+      answered: true,
+      parts: [
+        { kind: "text", blocks: "글자" },
+        { kind: "text", blocks: [[{ t: "text", v: 1 }]] },
+        { kind: "reportCard", items: null },
+        { kind: "sources", sources: [{ n: 1 }] },
+        { kind: "suggestions", items: [{ id: 1 }] },
+        { kind: "notice", text: "남는 부품" },
+      ],
+    });
+    expect(parsed?.parts).toEqual([{ kind: "notice", text: "남는 부품" }]);
   });
 
   it("지난 대화로 보낼 글자는 글 부품의 글자만 잇는다", () => {

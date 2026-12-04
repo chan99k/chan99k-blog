@@ -19,6 +19,8 @@ const status = (over: Record<string, unknown> = {}) => ({
   enabled: true,
   role: "reviewer",
   consent: { transfer: false, records: false },
+  revoked: false,
+  expired: false,
   canAsk: false,
   turnsRemaining: 15,
   ...over,
@@ -137,6 +139,62 @@ describe("동의 전에는 질문을 보내지 않는다", () => {
   });
 });
 
+describe("회수와 만료 (PR #53 리뷰 M3)", () => {
+  it("회수된 초대는 동의하지 않았어도 동의 판 없이 회수 안내로 막는다. consent 와 ask 를 부르지 않는다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(200, status({ revoked: true }))] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("질문")).toBe("blocked");
+    expect(chat.getState()).toMatchObject({ notice: REVOKED_NOTICE, consent: { open: false } });
+    expect(f.calls.map((c) => c.url)).toEqual(["/api/chat/status"]);
+  });
+
+  it("만료된 초대도 동의 판 없이 만료 안내로 막는다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(200, status({ expired: true }))] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("질문")).toBe("blocked");
+    expect(chat.getState()).toMatchObject({ notice: EXPIRED_NOTICE, consent: { open: false } });
+  });
+
+  it("판을 연 사이에 회수됐으면 동의가 403 INVITE_REVOKED 로 거절되고, 판을 닫고 회수 안내를 한다", async () => {
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, status())],
+      "/api/chat/consent": [() => json(403, { error: "INVITE_REVOKED", message: "회수된 초대 링크입니다" })],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    await chat.submit("질문");
+    expect(await chat.confirmConsent(["transfer", "records"])).toBe("blocked");
+    expect(chat.getState()).toMatchObject({ notice: REVOKED_NOTICE, consent: { open: false } });
+    expect(f.asked()).toHaveLength(0);
+  });
+});
+
+describe("남은 질문 수와 다시 보내기 (리뷰 L1, L2)", () => {
+  it("답의 남은 수가 0 이면 다음 질문은 보내기 전에 막는다(429 로 실패한 턴이 남지 않는다)", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(200, CONSENTED)], "/api/chat/ask": [answerStream(0)] });
+    const conv = fakeConversation();
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: conv.port });
+    expect(await chat.submit("마지막")).toBe("asked");
+    expect(chat.getState().turnsRemaining).toBe(0);
+    expect(await chat.submit("하나 더")).toBe("blocked");
+    expect(chat.getState().notice).toBe(EXHAUSTED_NOTICE);
+    expect(f.asked()).toHaveLength(1);
+    expect(conv.turns).toHaveLength(1);
+  });
+
+  it("5초 간격이나 처리 중에 막히면 retry 를 돌려준다(화면이 쓴 질문을 입력 칸에 되돌린다)", async () => {
+    for (const code of ["TOO_SOON", "CHAT_BUSY"]) {
+      const f = fakeFetch({
+        "/api/chat/status": [() => json(200, CONSENTED)],
+        "/api/chat/ask": [() => json(429, { error: code, message: "잠시 뒤에" })],
+      });
+      const conv = fakeConversation();
+      const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: conv.port });
+      expect(await chat.submit("질문"), code).toBe("retry");
+      expect(conv.turns[0].error).toBe("잠시 뒤에");
+    }
+  });
+});
+
 describe("익명 방문자와 막힘", () => {
   it("익명이면 초대 링크 안내만 하고 ask 를 부르지 않는다. 다음 질문에는 서버도 부르지 않는다", async () => {
     const f = fakeFetch({ "/api/chat/status": [() => json(401, { error: "INVALID_KEY" })] });
@@ -156,7 +214,7 @@ describe("익명 방문자와 막힘", () => {
   });
 
   it("회수됐거나 질문이 남지 않았으면 보내지 않는다", async () => {
-    const revoked = fakeFetch({ "/api/chat/status": [() => json(200, { ...CONSENTED, canAsk: false })] });
+    const revoked = fakeFetch({ "/api/chat/status": [() => json(200, { ...CONSENTED, revoked: true, canAsk: false })] });
     const a = createInviteChat({ fetchFn: revoked.fetchFn, conversation: fakeConversation().port });
     expect(await a.submit("질문")).toBe("blocked");
     expect(a.getState().notice).toBe(REVOKED_NOTICE);
@@ -194,7 +252,7 @@ describe("익명 방문자와 막힘", () => {
     });
     const conv = fakeConversation();
     const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: conv.port });
-    expect(await chat.submit("하나")).toBe("failed");
+    expect(await chat.submit("하나")).toBe("retry");
     expect(conv.turns[0].error).toBe("앞의 질문에 답하는 중입니다");
     expect(await chat.submit("둘")).toBe("asked");
   });

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CONSENT_TEXT, type ConsentItem } from "@interview-domain/chat/Consent";
 import type { ConsentState } from "@/lib/inviteChat";
+import { dismissOnEscape, registerAboveChat } from "@/components/shell/escapeLayer";
 
 export const PRIVACY_PATH = "/privacy";
 
@@ -23,6 +24,7 @@ const ITEMS: { item: ConsentItem; title: string }[] = [
  * 이미 동의한 항목은 체크된 채 잠겨 보인다(처음 동의한 시각이 서버의 증거라 다시 받지 않는다).
  *
  * 화면을 가두지 않는 판이다. 열리면 포커스가 제목으로 가고, Esc 나 "닫기"로 닫으면 입력 칸으로 돌아간다.
+ * 바깥을 눌러도 닫지 않는다(입력 칸을 누르는 것만으로 붙잡아 둔 질문이 사라지지 않게).
  * 붙잡아 둔 질문은 동의를 보낸 뒤에야 서버로 간다.
  */
 export default function ConsentPanel({
@@ -42,6 +44,24 @@ export default function ConsentPanel({
     headingRef.current?.focus();
   }, []);
 
+  // 판은 대화창 위에 뜬 겹이다. 열려 있는 동안 ChatBar 의 capture 처리가 양보하고(registerAboveChat), Esc 는 이 판부터
+  // 닫는다(C9K-454 의 순서, shell/escapeLayer.ts). 포커스가 판 밖(입력 칸)에 있어도 같다
+  const cancelRef = useRef(onCancel);
+  useEffect(() => {
+    cancelRef.current = onCancel;
+  });
+  useEffect(() => {
+    const unregister = registerAboveChat();
+    const onKeyDown = (e: KeyboardEvent) => {
+      dismissOnEscape(e, () => cancelRef.current());
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      unregister();
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   const all = checked.transfer && checked.records;
 
   return (
@@ -49,13 +69,6 @@ export default function ConsentPanel({
       className="chat-consent"
       role="region"
       aria-labelledby="chat-consent-title"
-      onKeyDown={(e) => {
-        // 이 Esc 는 판만 닫는다. 표시를 남겨 ChatBar 의 단계 처리가 한 겹 더 닫지 않게 한다(escapeLayer)
-        if (e.key === "Escape" && !e.defaultPrevented) {
-          e.preventDefault();
-          onCancel();
-        }
-      }}
     >
       <h2 id="chat-consent-title" ref={headingRef} tabIndex={-1} className="chat-consent-title">
         {CONSENT_HEADING}

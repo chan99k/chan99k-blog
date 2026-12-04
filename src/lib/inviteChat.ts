@@ -66,7 +66,11 @@ const CLOSED_CONSENT: ConsentState = {
 
 export const INITIAL_STATE: InviteChatState = { busy: false, notice: "", consent: CLOSED_CONSENT, turnsRemaining: null };
 
-export type SubmitResult = "asked" | "consent" | "blocked" | "busy" | "failed";
+/**
+ * submit 의 결과. retry 는 보냈지만 줄(처리 중, 5초 간격)에 막혀 답을 받지 못한 것이다. 화면은 쓴 질문을 입력 칸에
+ * 되돌려 다시 보낼 수 있게 한다(PR #53 리뷰 L2)
+ */
+export type SubmitResult = "asked" | "consent" | "blocked" | "busy" | "retry" | "failed";
 
 export interface InviteChat {
   getState(): InviteChatState;
@@ -115,7 +119,10 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     controller = null;
     if (outcome.ok) {
       deps.conversation.finish(key, outcome.answer);
-      set({ busy: false, turnsRemaining: outcome.turnsRemaining ?? state.turnsRemaining });
+      const turnsRemaining = outcome.turnsRemaining ?? state.turnsRemaining;
+      // 기억한 상태에도 남은 수를 반영한다. 0 이 되면 다음 질문은 보내기 전에 막혀 429 로 실패한 턴이 남지 않는다(리뷰 L1)
+      if (status?.ok && turnsRemaining !== null) status = { ok: true, status: { ...status.status, turnsRemaining } };
+      set({ busy: false, turnsRemaining });
       return "asked";
     }
     const problem = outcome.problem;
@@ -128,6 +135,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
       return "consent";
     }
     if (isTerminal(problem)) block(problem);
+    if (problem.kind === "busy" || problem.kind === "too_soon") return "retry";
     return "failed";
   };
 

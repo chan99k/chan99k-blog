@@ -11,6 +11,9 @@ export const metadata: Metadata = createMetadata({
   path: "/privacy",
 });
 
+/** 글 페이지의 댓글 영역(giscus)을 제공하는 GitHub 의 개인정보 처리방침 공식 주소 */
+const GITHUB_PRIVACY_URL = "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement";
+
 /** 삭제와 열람 요청을 받는 곳. 첫 화면의 연락처와 같은 값이다 */
 const EMAIL = CONTACTS.find((c) => c.href.startsWith("mailto:"))?.href.slice("mailto:".length) ?? "";
 
@@ -36,10 +39,17 @@ export default function PrivacyPage() {
 
       <div className="prose mt-10" style={{ wordBreak: "keep-all" }}>
         <p>
-          이 사이트의 글, 프로젝트, 검색, 미리 쓴 답은 누구나 로그인 없이 볼 수 있고, 방문자의 정보를 서버에 남기지
-          않습니다. 방문자의 정보가 처리되는 곳은 초대 링크를 받은 분이 쓰는 질문 채팅 하나이며, 이 문서는 그 채팅에
-          관한 것입니다. 개인 블로그 운영자가 개인정보처리자에 해당하는지와 관계없이, 해당한다고 보고 아래와 같이
-          처리합니다.
+          이 사이트의 글, 프로젝트, 검색, 미리 쓴 답은 누구나 로그인 없이 볼 수 있습니다. 운영자의 서버에 방문자의
+          정보가 남는 곳은 초대 링크를 받은 분이 쓰는 질문 채팅 하나이며, 이 문서는 주로 그 채팅에 관한 것입니다. 개인
+          블로그 운영자가 개인정보처리자에 해당하는지와 관계없이, 해당한다고 보고 아래와 같이 처리합니다.
+        </p>
+        <p>
+          글 페이지 아래의 댓글 영역은 GitHub 가 제공합니다(giscus, GitHub Discussions). 그 영역을 불러오거나 댓글을
+          쓸 때의 정보 처리는{" "}
+          <a href={GITHUB_PRIVACY_URL} target="_blank" rel="noopener noreferrer">
+            GitHub 의 개인정보 처리방침
+          </a>
+          을 따릅니다.
         </p>
 
         <h2 id="items">1. 처리하는 정보와 목적</h2>
@@ -74,8 +84,7 @@ export default function PrivacyPage() {
         <ul>
           <li>이용 기록: 기록한 날부터 {days} 뒤에 지웁니다.</li>
           <li>
-            답하지 못한 질문: 그 주가 시작한 날(월요일)부터 {days} 안에 지웁니다. 운영자가 확인해 처리한 질문은 그때
-            지웁니다.
+            답하지 못한 질문: 그 주가 시작한 날(월요일)부터 {days} 안에 지웁니다.
           </li>
           <li>초대 링크의 기록과 동의한 시각: 초대 링크가 만료된 날부터 {days} 뒤에 지웁니다.</li>
           <li>초대 링크마다의 질문 간격과 사용 횟수: 마지막 질문부터 {days} 뒤에 지웁니다.</li>
@@ -111,9 +120,10 @@ export default function PrivacyPage() {
         <p>
           초대 링크에 관한 기록을 보거나 지우고 싶으시면{" "}
           {EMAIL ? <a href={`mailto:${EMAIL}`}>{EMAIL}</a> : "운영자 연락처"}로 받으신 초대 링크(또는 초대한 회사 이름)와
-          함께 알려 주세요. 삭제를 요청하시면 링크를 막는 데서 그치지 않고 초대 링크의 기록까지 지우며, 요청을 받은 날부터
-          10일 안에 결과를 알려 드립니다. 이미 누가 물었는지 떼어 남긴 답하지 못한 질문은 초대 링크와 이어지지 않아
-          골라 지울 수 없으며, 위의 기간이 지나면 지워집니다.
+          함께 알려 주세요. 삭제를 요청하시면 링크를 막는 데서 그치지 않고 초대 링크의 기록(회사 이름, 발급과 만료 시각,
+          방문 시각, 동의한 시각)을 지우며, 요청을 받은 날부터 10일 안에 결과를 알려 드립니다. 이용 기록과 초대 링크마다의
+          질문 간격과 사용 횟수는 요청으로 골라 지우지 않고, 위 3번의 보관 기간이 지나면 저절로 지워집니다. 누가 물었는지
+          떼어 남긴 답하지 못한 질문도 초대 링크와 이어지지 않아 골라 지울 수 없으며, 위의 기간이 지나면 지워집니다.
         </p>
 
         <h2 id="changes">7. 바뀔 때</h2>
