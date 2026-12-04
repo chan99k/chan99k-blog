@@ -197,11 +197,31 @@ describe("eraseInviteRecords", () => {
     expect((w.keys.get(A) as ReviewerKeyRecord).revoked).toBe(true);
   });
 
-  it("두 번 다 덮이면 revoked:false 로 알린다", async () => {
+  it("첫 회수가 확인되지 않으면 아무것도 지우지 않고 409 로 멈춘다(회수 없이 지우지 않는다)", async () => {
     const w = world([invite(A)]);
-    w.loseNextSaves(10);
+    w.loseNextSaves(2);
+    await expect(eraseInviteRecords(w.deps, { keyId: A })).rejects.toMatchObject({
+      code: "REVOKE_UNCONFIRMED",
+      status: 409,
+    });
+    expect(w.turns.filter((t) => t.keyId === A)).toHaveLength(2);
+    expect(w.tallies.get(A)).toBe(4);
+    expect(w.gates.get(A)).toBe(4);
+    expect((w.keys.get(A) as ReviewerKeyRecord).revoked).toBeUndefined();
+  });
+
+  it("첫 회수는 확인됐지만 지운 뒤 회수가 덮이면 revoked:false 로 알린다", async () => {
+    const w = world([invite(A)]);
+    // 지우는 도중 동의나 초대 확인이 회수 전 레코드로 덮어쓴 상황. 다시 얹는 쓰기도 두 번 잃는다
+    const removeTurns = w.deps.chatRecords.removeTurns;
+    w.deps.chatRecords.removeTurns = async (keyId) => {
+      w.keys.set(A, invite(A));
+      w.loseNextSaves(2);
+      return removeTurns(keyId);
+    };
     const result = await eraseInviteRecords(w.deps, { keyId: A });
     expect(result.revoked).toBe(false);
+    expect(result.removed.chatTurns).toBe(2);
   });
 
   it("줄 바인딩이 없으면 줄은 unavailable 로 알리고 나머지는 지운다", async () => {
@@ -226,5 +246,13 @@ describe("removeInvite", () => {
     expect(result).toMatchObject({ keyId: A, recordRemoved: true, removed: { chatTurns: 2, tallies: 4 } });
     expect(w.keys.has(A)).toBe(false);
     expect(w.keys.get(B)).toEqual(invite(B));
+  });
+
+  it("회수가 확인되지 않으면 초대 레코드도 지우지 않는다", async () => {
+    const w = world([invite(A)]);
+    w.loseNextSaves(2);
+    await expect(removeInvite(w.deps, { keyId: A })).rejects.toMatchObject({ code: "REVOKE_UNCONFIRMED" });
+    expect(w.keys.has(A)).toBe(true);
+    expect(w.turns.filter((t) => t.keyId === A)).toHaveLength(2);
   });
 });

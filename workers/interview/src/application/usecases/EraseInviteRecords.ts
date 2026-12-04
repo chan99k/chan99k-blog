@@ -24,7 +24,7 @@ export interface EraseInviteRecordsResult {
  * 남기는 것: KEYS 의 초대 레코드(회사, 발급과 만료, firstSeenAt, lastSeenAt, 동의 시각), 다른 링크의 기록,
  * 채팅 몫과 면접 몫의 월 합계(초대 링크와 이어지지 않는 숫자), 답하지 못한 질문(누가 물었는지 없음).
  *
- * 먼저 회수한다. 집계와 줄을 지우면 쓴 질문 수가 0 으로 돌아가므로, 링크가 살아 있으면 초대 한도(ADR-024)를
+ * 먼저 회수한다. 회수가 확인되지 않으면 아무것도 지우지 않고 REVOKE_UNCONFIRMED(409)로 멈춘다. 집계와 줄을 지우면 쓴 질문 수가 0 으로 돌아가므로, 링크가 살아 있으면 초대 한도(ADR-024)를
  * 새로 받는 셈이 된다. 회수는 ops.md 규칙대로 레코드를 읽어 그 위에 revoked:true 를 얹는다(KeyStore.save 가
  * 만료 + 90일 기한을 함께 건다). 지운 뒤에 다시 읽어 회수가 남았는지 본다. 채팅 동의와 초대 확인도 레코드를 읽어
  * 얹어 쓰므로 그사이 회수 전 레코드로 덮였을 수 있다(KV 에 조건부 쓰기가 없다). 사라졌으면 한 번 더 얹는다.
@@ -34,7 +34,11 @@ export async function eraseInviteRecords(
   input: { keyId: string },
 ): Promise<EraseInviteRecordsResult> {
   await requireInvite(deps.keys, input.keyId);
-  await revoke(deps.keys, input.keyId);
+  // 회수 없이 지우지 않는다(ops.md). 회수가 확인되지 않으면 아무것도 지우지 않고 409 로 멈춘다.
+  // 지금 지우면 집계가 0 으로 돌아간 살아 있는 링크가 남는다. 화면은 잠시 뒤 다시 시도하라고 안내한다
+  if (!(await revoke(deps.keys, input.keyId))) {
+    throw new AppError("REVOKE_UNCONFIRMED", 409, "회수가 확인되지 않아 지우지 않았습니다. 잠시 뒤 다시 시도해 주세요");
+  }
 
   const chatTurns = await deps.chatRecords.removeTurns(input.keyId);
   const tallies = await deps.usageAdmin.clear(input.keyId);
