@@ -1,0 +1,76 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { eraseInviteRecords, formatKrw, readOpsSummary, removeInvite, spendPercent, stamp } from "./opsApi";
+
+const ROOT = join(__dirname, "..", "..");
+
+afterEach(() => vi.unstubAllGlobals());
+
+function stubFetch(status: number, body: unknown) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  });
+  return calls;
+}
+
+describe("운영 API 클라이언트", () => {
+  it("요약은 쿠키를 실어 캐시 없이 받는다", async () => {
+    const calls = stubFetch(200, { invites: [] });
+    await readOpsSummary();
+    expect(calls[0].url).toBe("/api/admin/ops/summary");
+    expect(calls[0].init).toMatchObject({ credentials: "include", cache: "no-store" });
+  });
+
+  it("지우기는 DELETE 이고 초대 링크 id 를 인코딩한다", async () => {
+    const calls = stubFetch(200, { keyId: "invite:a", revoked: true, removed: {} });
+    await eraseInviteRecords("invite:a");
+    await removeInvite("invite:a");
+    expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
+      ["DELETE", "/api/admin/ops/invites/invite%3Aa/records"],
+      ["DELETE", "/api/admin/ops/invites/invite%3Aa"],
+    ]);
+  });
+
+  it("403 은 소유자 로그인 안내로 가는 오류다", async () => {
+    stubFetch(403, { error: "ACCESS_FORBIDDEN", message: "owner만 사용할 수 있습니다" });
+    await expect(readOpsSummary()).rejects.toMatchObject({ status: 403, code: "ACCESS_FORBIDDEN" });
+  });
+});
+
+describe("표시 도우미", () => {
+  it("금액, 비율, 시각", () => {
+    expect(formatKrw(812.5)).toBe("813원");
+    expect(formatKrw(10000)).toBe("10,000원");
+    expect(spendPercent(2500, 10000)).toBe(25);
+    expect(spendPercent(20000, 10000)).toBe(100);
+    expect(spendPercent(1, 0)).toBe(0);
+    expect(stamp("2026-12-04T03:05:59.000Z")).toBe("2026-12-04 03:05");
+    expect(stamp(undefined)).toBe("-");
+  });
+});
+
+/**
+ * 정적 export 와 워커 라우팅의 경계. 워커는 자산 우선이라(ADR-034, run_worker_first 미사용) `out/api/...` 에 파일이
+ * 생기면 그 주소는 워커(소유자 검사)를 거치지 않고 자산으로 나간다. 그래서 정적 산출물이 `/api/` 아래를 만들지 않아야 한다.
+ */
+describe("운영 경로는 정적 자산이 가로채지 않는다", () => {
+  it("Next 앱과 public 에 /api 경로가 없다", () => {
+    expect(existsSync(join(ROOT, "src", "app", "api"))).toBe(false);
+    expect(existsSync(join(ROOT, "public", "api"))).toBe(false);
+  });
+
+  it("워커 설정이 run_worker_first 를 켜지 않고 자산 디렉터리는 out 이다", () => {
+    const toml = readFileSync(join(ROOT, "workers", "interview", "wrangler.toml"), "utf8");
+    expect(toml).not.toMatch(/^\s*run_worker_first\s*=/m);
+    expect(toml).toMatch(/directory\s*=\s*"\.\.\/\.\.\/out"/);
+  });
+
+  it("운영 화면의 정적 페이지는 데이터를 싣지 않고 API 로만 받는다", () => {
+    const page = readFileSync(join(ROOT, "src", "app", "write", "ops", "page.tsx"), "utf8");
+    expect(page).not.toMatch(/@\/lib\/content|\.velite/);
+    expect(page).toContain("OpsScreen");
+  });
+});

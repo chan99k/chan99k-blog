@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 import WriteApp from "@/components/editor/WriteApp";
 
@@ -32,6 +33,13 @@ export default function WritePage() {
         </h1>
         <p className="text-body text-[var(--text-secondary)]">
           저작 어드민은 `npm run demo`로 띄운 로컬 서버(127.0.0.1:8788)에서만 동작합니다.
+        </p>
+        <p className="mt-2 text-body text-[var(--text-secondary)]">
+          초대 채팅의 사용액과 기록은{" "}
+          <Link href="/write/ops" className="underline underline-offset-4">
+            운영 화면
+          </Link>
+          에서 봅니다.
         </p>
       </div>
     );
