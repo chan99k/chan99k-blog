@@ -24,13 +24,28 @@ import {
   renderBundle,
   renderSection,
   renderSections,
+  renderSelection,
   renderUserTurn,
 } from "../../domain/chat/ChatPrompt";
 import { toTurnRecord } from "../../domain/chat/ChatRecord";
-import { bundleAliases, createMarkStripper, issueSectionAliases, type CiteTarget } from "../../domain/chat/Citation";
+import {
+  bundleAliases,
+  createMarkStripper,
+  issueParagraphAliases,
+  issueSectionAliases,
+  type CiteTarget,
+} from "../../domain/chat/Citation";
 import { canAsk } from "../../domain/chat/Consent";
 import { TURN_RESERVE_KRW } from "../../domain/chat/Estimates";
-import { parseDocName, type PublicBundle } from "../../domain/chat/PublicCorpus";
+import { parseDocName, type PublicBundle, type PublicDoc } from "../../domain/chat/PublicCorpus";
+import {
+  checkSelectionShape,
+  isPublished,
+  resolveSelection,
+  selectionMessage,
+  type ResolvedSelection,
+  type SelectionRequest,
+} from "../../domain/chat/Selection";
 import { dayOf, isoWeekOf, retainUntil, unansweredRetainUntil } from "../../domain/chat/Retention";
 import { TURN_DEADLINE_MS } from "../../domain/chat/ChatGate";
 import { toUnansweredRecord } from "../../domain/chat/Unanswered";
@@ -69,6 +84,11 @@ export interface AnswerChatInput {
   key: string;
   question: string;
   history: HistoryTurn[];
+  /**
+   * 방문자가 글에서 고른 부분(조각 6). 문단 id 와 위치만 있다. 글자는 서버 자료에서 꺼낸다.
+   * 고른 위치는 어디에도 저장하지 않는다(턴 기록에도 싣지 않는다)
+   */
+  selection?: SelectionRequest;
   now: Date;
   /** 기록과 알림이 실패했을 때. 답은 그대로 나간다. 무엇이 실패했는지만 받는다 */
   onSideEffectFailure?: (what: "record" | "unanswered" | "alert" | "settle") => void;
@@ -117,7 +137,8 @@ const READ_SECTION_SPEC = {
  * 채팅 한 턴(ADR-045, C9K-432). 초대 토큰(쿠키)을 가진 요청만 여기에 온다(라우트의 authMiddleware).
  *
  * 순서가 비용 방어선이다. 모델을 부르기 전에 끝나는 검사를 모두 앞에 둔다:
- * 질문 규칙 -> 키 레코드와 동의 -> 초대 링크의 줄(처리 중 1건, 5초 간격) -> 자료 -> 예산 선점(상한 확인과 함께)
+ * 질문 규칙(선택 첨부의 문단 수 포함) -> 키 레코드와 동의 -> 초대 링크의 줄(처리 중 1건, 5초 간격)
+ * -> 자료(선택 첨부의 문단과 위치 검사 포함) -> 예산 선점(상한 확인과 함께)
  * -> 턴 소비(줄이 센 값을 바닥으로) -> 모델.
  * 턴은 검사를 다 통과한 뒤에 소비한다. 그래서 거절된 요청이 턴을 깎지 않는다(면접 경로의 I3 과 다르다).
  * 줄(ChatGate)에 선 뒤로는 어떤 길로 끝나든 줄을 비운다. 같은 초대 링크의 다음 질문은 그때까지 CHAT_BUSY 다.
@@ -131,6 +152,9 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   if (problem === "too_long") throw new AppError("VALIDATION_ERROR", 400, "질문은 500자 이하여야 합니다");
   const question = input.question.trim();
   const history = trimHistory(input.history);
+  // 문서를 읽지 않고 볼 수 있는 선택 규칙(문단 수, 중복)은 줄에 서기 전에 본다
+  const shapeProblem = input.selection ? checkSelectionShape(input.selection) : null;
+  if (shapeProblem) throw new AppError("VALIDATION_ERROR", 400, selectionMessage(shapeProblem));
 
   const record = await deps.keys.find(input.key);
   if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
@@ -151,12 +175,14 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   const leaveGate = (consumed: boolean) => deps.chatGate.release(input.key, lease, consumed).catch(() => undefined);
 
   let bundle: PublicBundle;
+  let selected: { selection: ResolvedSelection; doc: PublicDoc } | null = null;
   let reservation: string;
   let allowance: Awaited<ReturnType<typeof consumeTurnAllowance>>;
   try {
     const loaded = await deps.publicCorpus.bundle();
     if (!loaded) throw new AppError("CHAT_UNAVAILABLE", 503, "답에 쓸 공개 자료가 아직 없습니다");
     bundle = loaded;
+    if (input.selection) selected = await loadSelection(deps.publicCorpus, bundle, input.selection);
 
     const ceiling = chatCeiling(await deps.budget.spent(input.now));
     const reserved = await deps.chatLedger.tryReserve(TURN_RESERVE_KRW, input.now, ceiling);
@@ -183,6 +209,7 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   };
 
   const table = bundleAliases(bundle);
+  const selectionText = selected ? renderSelectionWithAliases(table, selected) : undefined;
   const base: Omit<ChatModelRequest, "messages" | "toolChoice"> = {
     system: [
       { text: CHAT_INSTRUCTIONS, cache: false },
@@ -192,7 +219,7 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     maxTokens: MAX_ANSWER_TOKENS,
   };
   const messages: ChatModelMessage[] = [
-    { role: "user", content: [{ type: "text", text: renderUserTurn(question, history) }] },
+    { role: "user", content: [{ type: "text", text: renderUserTurn(question, history, selectionText) }] },
   ];
 
   // 상류를 끊는 신호. 턴을 버릴 때(abandon)와 턴 전체 마감(TURN_DEADLINE_MS)이 지났을 때 끊긴다.
@@ -297,6 +324,36 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   }
 
   return { turnsRemaining, events: run(), abandon };
+}
+
+/**
+ * 선택을 서버 자료로 바꾼다. 발행된 문서(묶음 목록)만 저장소에서 읽는다. 어긋나면 400 이다(줄은 부른 쪽이 비운다).
+ * 브라우저가 보낸 것 가운데 쓰는 것은 문서 이름, 문단 id, 위치뿐이다
+ */
+async function loadSelection(
+  corpus: PublicCorpus,
+  bundle: PublicBundle,
+  request: SelectionRequest,
+): Promise<{ selection: ResolvedSelection; doc: PublicDoc }> {
+  const doc = isPublished(bundle, request.doc) ? await corpus.doc(request.doc) : null;
+  const result = resolveSelection(bundle, request, doc);
+  if (!result.ok || !doc) {
+    throw new AppError("VALIDATION_ERROR", 400, selectionMessage(result.ok ? "unpublished" : result.problem));
+  }
+  return { selection: result.selection, doc };
+}
+
+/** 고른 문단에 별칭을 주고 프롬프트 글자로 펼친다. 모델은 그 별칭으로 문단 전체를 인용할 수 있다 */
+function renderSelectionWithAliases(
+  table: Map<string, CiteTarget>,
+  selected: { selection: ResolvedSelection; doc: PublicDoc },
+): string {
+  const issued = issueParagraphAliases(
+    table,
+    selected.doc,
+    selected.selection.quotes.map((q) => q.pid),
+  );
+  return renderSelection(selected.selection, new Map(issued.map(([alias, t]) => [t.pid, alias])));
 }
 
 async function runTool(

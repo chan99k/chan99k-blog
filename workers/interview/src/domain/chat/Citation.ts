@@ -112,17 +112,35 @@ export function issueSectionAliases(
 ): Array<[string, CiteTarget]> {
   const section = doc.sections.find((s) => s.id === sectionId) ?? (sectionId === "" ? { id: "", title: "" } : null);
   if (!section) return [];
-  const inSection = doc.paragraphs.filter((p) => p.section === section.id);
-  const paragraphs = inSection.map((p) => ({ id: p.id, text: p.text }));
+  return issueParagraphAliases(
+    table,
+    doc,
+    doc.paragraphs.filter((p) => p.section === section.id).map((p) => p.id),
+  );
+}
+
+/**
+ * 문단 id 로 별칭을 준다. 선택 첨부(조각 6)가 고른 문단을 인용할 수 있게 쓴다. 별칭이 가리키는 것은 자료의 문단
+ * 전체다(브라우저가 보낸 글자가 아니다). 같은 문단을 다시 받으면 이미 준 별칭을 쓴다. 없는 id 는 건너뛴다
+ */
+export function issueParagraphAliases(
+  table: Map<string, CiteTarget>,
+  doc: PublicDoc,
+  pids: readonly string[],
+): Array<[string, CiteTarget]> {
   let next = [...table.keys()].filter((k) => k.startsWith("s")).length + 1;
   const issued: Array<[string, CiteTarget]> = [];
-  for (const p of inSection) {
+  for (const pid of pids) {
+    const p = doc.paragraphs.find((x) => x.id === pid);
+    if (!p) continue;
     // 같은 문단을 두 번 가져오면 이미 준 별칭을 다시 쓴다
     const existing = [...table.entries()].find(([, t]) => t.kind === doc.kind && t.slug === doc.slug && t.pid === p.id);
     if (existing) {
       issued.push(existing);
       continue;
     }
+    const sectionTitle = p.section === "" ? "" : (doc.sections.find((s) => s.id === p.section)?.title ?? "");
+    const paragraphs = doc.paragraphs.filter((x) => x.section === p.section).map((x) => ({ id: x.id, text: x.text }));
     const alias = `s${next++}`;
     const target: CiteTarget = {
       kind: doc.kind,
@@ -130,8 +148,8 @@ export function issueSectionAliases(
       title: doc.title,
       url: `${doc.permalink}#${p.id}`,
       pid: p.id,
-      sectionId: section.id,
-      sectionTitle: section.title,
+      sectionId: p.section,
+      sectionTitle,
       text: p.text,
       paragraphs,
     };

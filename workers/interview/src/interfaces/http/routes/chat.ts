@@ -3,6 +3,8 @@ import { answerChat } from "../../../application/usecases/AnswerChat";
 import { readChatStatus, recordChatConsent } from "../../../application/usecases/ChatConsent";
 import type { ConsentItem } from "../../../domain/chat/Consent";
 import type { HistoryTurn } from "../../../domain/chat/ChatLimits";
+import { parseDocName } from "../../../domain/chat/PublicCorpus";
+import type { SelectionRequest } from "../../../domain/chat/Selection";
 import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
@@ -20,6 +22,8 @@ const chat = new Hono<AppEnv>();
 
 /** 지난 대화의 형식 상한. 업무 한도(6턴)는 유스케이스가 자르고, 여기서는 터무니없이 큰 본문만 막는다 */
 const MAX_HISTORY_ITEMS = 50;
+/** 선택 첨부의 형식 상한. 업무 한도(세 문단)는 도메인(Selection.ts)이 본다. 여기서는 터무니없이 큰 본문만 막는다 */
+const MAX_SELECTION_ITEMS = 20;
 
 chat.use("/api/chat/*", authMiddleware);
 
@@ -52,11 +56,12 @@ chat.post("/api/chat/consent", async (c) => {
 });
 
 chat.post("/api/chat/ask", async (c) => {
-  const body = await parseJsonBody<{ question?: unknown; history?: unknown }>(c.req);
+  const body = await parseJsonBody<{ question?: unknown; history?: unknown; selection?: unknown }>(c.req);
   if (typeof body.question !== "string") {
     throw new AppError("VALIDATION_ERROR", 400, "question은 문자열이어야 합니다");
   }
   const history = parseHistory(body.history);
+  const selection = parseSelection(body.selection);
 
   const container = c.get("container");
   const ports = container.chat!;
@@ -66,6 +71,7 @@ chat.post("/api/chat/ask", async (c) => {
       key: c.get("key"),
       question: body.question,
       history,
+      ...(selection ? { selection } : {}),
       now: new Date(),
       onSideEffectFailure: (what) => console.error(`[chat] side effect failed: ${what}`),
     },
@@ -96,6 +102,24 @@ function parseHistory(raw: unknown): HistoryTurn[] {
     }
     return { question: t.question, answer: t.answer };
   });
+}
+
+/**
+ * 선택 첨부(조각 6)의 형식. `{ doc: "post:<slug>", paragraphs: [{ id, start, end }] }` 이다.
+ * 고른 글자는 받지 않는다. 같은 자리에 글자(text 등)가 와도 여기서 버린다. 글자는 유스케이스가 서버 자료에서 꺼낸다
+ */
+function parseSelection(raw: unknown): SelectionRequest | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const invalid = () => new AppError("VALIDATION_ERROR", 400, "selection 형식이 올바르지 않습니다");
+  const s = raw as { doc?: unknown; paragraphs?: unknown };
+  const doc = parseDocName(s?.doc);
+  if (!doc || !Array.isArray(s.paragraphs) || s.paragraphs.length > MAX_SELECTION_ITEMS) throw invalid();
+  const paragraphs = s.paragraphs.map((item) => {
+    const p = item as { id?: unknown; start?: unknown; end?: unknown };
+    if (typeof p?.id !== "string" || !Number.isInteger(p.start) || !Number.isInteger(p.end)) throw invalid();
+    return { id: p.id, start: p.start as number, end: p.end as number };
+  });
+  return { doc, paragraphs };
 }
 
 export default chat;

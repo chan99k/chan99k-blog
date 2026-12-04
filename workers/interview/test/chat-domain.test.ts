@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { assembleAnswer, isValidAnswer, type ChatAnswer } from "../src/domain/chat/ChatAnswer";
 import { MIN_INTERVAL_MS, checkQuestion, trimHistory } from "../src/domain/chat/ChatLimits";
 import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, gateRefusal, gateRetainUntilMs, released } from "../src/domain/chat/ChatGate";
-import { escapeVisitorText, renderBundle, renderSections, renderUserTurn } from "../src/domain/chat/ChatPrompt";
+import { escapeVisitorText, renderBundle, renderSections, renderSelection, renderUserTurn } from "../src/domain/chat/ChatPrompt";
+import { MAX_SELECTION_PARAGRAPHS, checkSelectionShape, resolveSelection } from "../src/domain/chat/Selection";
 import {
   bundleAliases,
   createMarkStripper,
+  issueParagraphAliases,
   issueSectionAliases,
   resolveCitations,
   type CiteTarget,
@@ -320,5 +322,116 @@ describe("프롬프트", () => {
   it("목차 도구는 섹션 id 와 제목을 준다", () => {
     expect(renderSections(RETRY_DOC)).toBe("결제 재시도 목차 (section 에 id 를 쓴다)\n- why(왜)");
     expect(renderSections(null)).toContain("찾지 못했다");
+  });
+});
+
+describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
+  const retry = { kind: "post" as const, slug: "retry" };
+  const resolve = (paragraphs: { id: string; start: number; end: number }[], doc: typeof RETRY_DOC | null = RETRY_DOC, ref = retry) =>
+    resolveSelection(BUNDLE, { doc: ref, paragraphs }, doc);
+
+  it("문단 id 와 위치로 서버 자료의 글자를 꺼낸다. 문서 순서로 둔다", () => {
+    const result = resolve([
+      { id: "p-why-2", start: 0, end: 5 },
+      { id: "p-why-1", start: 0, end: RETRY_DOC.paragraphs[0].text.length },
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      selection: {
+        doc: retry,
+        title: "결제 재시도",
+        quotes: [
+          { pid: "p-why-1", sectionTitle: "왜", text: "재시도가 중복 결제를 3건 만들었다." },
+          { pid: "p-why-2", sectionTitle: "왜", text: "멱등 키로" },
+        ],
+      },
+    });
+  });
+
+  it("없는 문단 id 는 거부한다", () => {
+    expect(resolve([{ id: "p-why-9", start: 0, end: 1 }])).toEqual({ ok: false, problem: "unknown_paragraph" });
+  });
+
+  it.each([
+    ["끝이 문단 길이를 넘음", 0, RETRY_DOC.paragraphs[0].text.length + 1],
+    ["시작이 음수", -1, 3],
+    ["시작과 끝이 같음(빈 선택)", 2, 2],
+    ["끝이 시작보다 앞", 5, 3],
+    ["정수가 아님", 0.5, 3],
+  ])("%s 은 거부한다", (_n, start, end) => {
+    expect(resolve([{ id: "p-why-1", start, end }])).toEqual({ ok: false, problem: "out_of_range" });
+  });
+
+  it("서로게이트 쌍(이모지) 가운데를 자르는 위치는 거부하고, 쌍 앞뒤는 받는다", () => {
+    const doc = { ...RETRY_DOC, paragraphs: [{ id: "p-why-1", section: "why", text: "a😀b" }] };
+    expect(resolve([{ id: "p-why-1", start: 0, end: 2 }], doc)).toEqual({ ok: false, problem: "out_of_range" });
+    expect(resolve([{ id: "p-why-1", start: 2, end: 4 }], doc)).toEqual({ ok: false, problem: "out_of_range" });
+    const whole = resolve([{ id: "p-why-1", start: 1, end: 3 }], doc);
+    expect(whole.ok && whole.selection.quotes[0].text).toBe("😀");
+  });
+
+  it("끝이 문단 길이와 같으면 받는다(경계)", () => {
+    const end = RETRY_DOC.paragraphs[0].text.length;
+    expect(resolve([{ id: "p-why-1", start: end - 1, end }]).ok).toBe(true);
+  });
+
+  it(`${MAX_SELECTION_PARAGRAPHS}문단까지 받고 네 문단부터 거부한다`, () => {
+    const doc = {
+      ...RETRY_DOC,
+      paragraphs: [1, 2, 3, 4].map((n) => ({ id: `p-why-${n}`, section: "why", text: `문단 ${n} 의 글자` })),
+    };
+    const three = [1, 2, 3].map((n) => ({ id: `p-why-${n}`, start: 0, end: 2 }));
+    expect(resolve(three, doc).ok).toBe(true);
+    const four = [...three, { id: "p-why-4", start: 0, end: 2 }];
+    expect(resolve(four, doc)).toEqual({ ok: false, problem: "too_many" });
+    expect(checkSelectionShape({ doc: retry, paragraphs: four })).toBe("too_many");
+  });
+
+  it("빈 목록과 같은 문단 두 번은 거부한다", () => {
+    expect(resolve([])).toEqual({ ok: false, problem: "empty" });
+    expect(
+      resolve([
+        { id: "p-why-1", start: 0, end: 1 },
+        { id: "p-why-1", start: 2, end: 3 },
+      ]),
+    ).toEqual({ ok: false, problem: "duplicate" });
+  });
+
+  it("발행되지 않은 글(묶음 목록에 없는 문서)의 문단은 저장소에 문서가 있어도 거부한다", () => {
+    const draft = { ...RETRY_DOC, slug: "draft-post" };
+    expect(resolve([{ id: "p-why-1", start: 0, end: 1 }], draft, { kind: "post", slug: "draft-post" })).toEqual({
+      ok: false,
+      problem: "unpublished",
+    });
+  });
+
+  it("목록에는 있지만 저장소에 문서가 없거나 다른 문서면 거부한다", () => {
+    expect(resolve([{ id: "p-why-1", start: 0, end: 1 }], null)).toEqual({ ok: false, problem: "unpublished" });
+    expect(resolve([{ id: "p-why-1", start: 0, end: 1 }], { ...RETRY_DOC, slug: "other" })).toEqual({
+      ok: false,
+      problem: "unpublished",
+    });
+  });
+
+  it("고른 부분은 별칭과 함께 <selection> 으로 질문 앞에 들어간다", () => {
+    const result = resolve([{ id: "p-why-2", start: 0, end: 5 }]);
+    if (!result.ok) throw new Error("거부됨");
+    const table = bundleAliases(BUNDLE);
+    const issued = issueParagraphAliases(table, RETRY_DOC, ["p-why-2"]);
+    expect(issued.map(([a, t]) => [a, t.pid, t.url, t.sectionTitle])).toEqual([["s1", "p-why-2", "/blog/retry#p-why-2", "왜"]]);
+    const text = renderUserTurn("이 부분은 무슨 뜻인가요?", [], renderSelection(result.selection, new Map([["p-why-2", "s1"]])));
+    expect(text).toBe(
+      '<selection doc="post:retry" title="결제 재시도">\n[s1] (왜) 멱등 키로\n</selection>\n\n<question>이 부분은 무슨 뜻인가요?</question>',
+    );
+  });
+
+  it("issueSectionAliases 는 이미 준 문단 별칭을 다시 쓴다(선택 뒤에 같은 섹션을 가져와도 겹치지 않는다)", () => {
+    const table = bundleAliases(BUNDLE);
+    issueParagraphAliases(table, RETRY_DOC, ["p-why-2"]);
+    const issued = issueSectionAliases(table, RETRY_DOC, "why");
+    expect(issued.map(([a, t]) => [a, t.pid])).toEqual([
+      ["s2", "p-why-1"],
+      ["s1", "p-why-2"],
+    ]);
   });
 });

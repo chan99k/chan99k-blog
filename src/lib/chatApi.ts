@@ -3,7 +3,8 @@
  *
  * - `GET /api/chat/status`: 동의했는가, 몇 번 남았는가. 꺼져 있으면 `{ enabled: false }`, 익명이면 401
  * - `POST /api/chat/consent`: 두 항목의 동의를 따로 보낸다(`{ transfer, records }`). 돌려받는 것은 status 와 같은 모양
- * - `POST /api/chat/ask`: `{ question, history }` 를 보내고 SSE 로 답을 받는다
+ * - `POST /api/chat/ask`: `{ question, history, selection? }` 를 보내고 SSE 로 답을 받는다. selection 은 글에서 고른 부분의
+ *   문서 이름, 문단 id, 위치뿐이다(조각 6). 고른 글자는 보내지 않는다(lib/selection.ts 의 selectionPayload)
  *
  * 이 모듈은 상태를 갖지 않는 함수만 둔다. fetch 는 주입받아 테스트가 가짜를 넣는다.
  * 익명 방문자는 status 의 401 에서 멈춘다. ask 는 status 가 "물어도 된다"고 한 뒤에만 부른다(decideBeforeAsk).
@@ -15,6 +16,12 @@ import { MAX_QUESTION_CHARS } from "@interview-domain/chat/ChatLimits";
 import type { ConsentItem } from "@interview-domain/chat/Consent";
 
 export type { ChatAnswer, ChatPart, HistoryTurn, ConsentItem };
+
+/** 서버에 보내는 선택 첨부. 문서 이름(`post:<slug>`), 문단 id, 문단 안의 시작과 끝 위치 */
+export interface SelectionPayload {
+  doc: string;
+  paragraphs: { id: string; start: number; end: number }[];
+}
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -224,6 +231,21 @@ export function decideBeforeAsk(result: StatusResult): BeforeAsk {
   return { type: "ask" };
 }
 
+/**
+ * 선택 첨부(조각 6)를 켜도 되는가(2026-12-04 소유자 결정). 채팅이 켜져 있고(status 가 enabled) 초대 쿠키가 유효해
+ * 상태를 받았으며, 회수, 만료, 질문 소진이 아닐 때만 켠다. owner 는 켠다. 동의는 묻지 않는다(첨부한 뒤 질문할 때 판이 뜬다).
+ * 익명(401), 꺼짐, 그 밖의 실패는 끈다
+ */
+export function attachAllowed(result: StatusResult): boolean {
+  if (!result.ok) return false;
+  const { status } = result;
+  if (status.role === "owner") return true;
+  if (status.revoked || status.expired) return false;
+  // 동의했는데 물을 수 없다: 회수로 본다(decideBeforeAsk 와 같다)
+  if (status.consent.transfer && status.consent.records && !status.canAsk) return false;
+  return status.turnsRemaining === null || status.turnsRemaining > 0;
+}
+
 /** 질문 문장의 화면 쪽 검사. 서버도 같은 규칙으로 막는다(ChatLimits.checkQuestion) */
 export function questionProblem(question: string): ChatProblem | null {
   const text = question.trim();
@@ -316,6 +338,8 @@ export async function askChat(input: {
   fetchFn: FetchLike;
   question: string;
   history: readonly HistoryTurn[];
+  /** 글에서 고른 부분(조각 6). 위치만 담는다 */
+  selection?: SelectionPayload;
   onText: (chunk: string) => void;
   signal?: AbortSignal;
 }): Promise<AskOutcome> {
@@ -325,7 +349,19 @@ export async function askChat(input: {
       method: "POST",
       credentials: "include",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ question: input.question, history: input.history }),
+      body: JSON.stringify({
+        question: input.question,
+        history: input.history,
+        // 위치만 다시 담는다. 넘겨받은 값에 다른 필드가 섞여 있어도 보내지 않는다
+        ...(input.selection
+          ? {
+              selection: {
+                doc: input.selection.doc,
+                paragraphs: input.selection.paragraphs.map(({ id, start, end }) => ({ id, start, end })),
+              },
+            }
+          : {}),
+      }),
       signal: input.signal,
     });
   } catch {

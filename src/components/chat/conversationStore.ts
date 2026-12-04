@@ -29,6 +29,8 @@ export interface ChatMessage {
   kind: "chat";
   key: string;
   question: string;
+  /** 질문에 첨부한 글의 부분(미리보기). 이 탭의 메모리에만 있다 */
+  quote?: string;
   phase: "streaming" | "done" | "failed";
   text: string;
   answer: ChatAnswer | null;
@@ -137,10 +139,19 @@ export function askPreset(faqId: string): void {
 }
 
 /** 초대 채팅의 질문 턴을 더하고 대화창을 편다. 답은 흘러오는 대로 appendChat 이 붙인다 */
-export function startChat(question: string): string {
+export function startChat(question: string, quote?: string): string {
   getSnapshot();
   const key = `m${(counter += 1)}`;
-  const message: ChatMessage = { kind: "chat", key, question, phase: "streaming", text: "", answer: null, error: "" };
+  const message: ChatMessage = {
+    kind: "chat",
+    key,
+    question,
+    ...(quote ? { quote } : {}),
+    phase: "streaming",
+    text: "",
+    answer: null,
+    error: "",
+  };
   emit({ ...state, messages: [...state.messages, message].slice(-MAX_MESSAGES), expanded: true });
   return key;
 }
