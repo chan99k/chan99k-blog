@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { loginHref } from "@/lib/interviewTarget";
@@ -15,6 +15,8 @@ import {
   spendPercent,
   stamp,
   describeErase,
+  eraseConfirmMatches,
+  eraseConfirmPhrase,
   type CitedDoc,
   type InviteSummary,
   type OpsSummary,
@@ -149,6 +151,15 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
   const [confirming, setConfirming] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 그만두기 뒤 포커스를 확인 판을 연 단추로 돌려준다(키보드 사용자가 자리를 잃지 않게)
+  const recordsButton = useRef<HTMLButtonElement>(null);
+  const inviteButton = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<Pending>(null);
+  useEffect(() => {
+    if (confirming !== null || returnTo.current === null) return;
+    (returnTo.current === "records" ? recordsButton : inviteButton).current?.focus();
+    returnTo.current = null;
+  }, [confirming]);
 
   const run = async (kind: Exclude<Pending, null>) => {
     setBusy(true);
@@ -197,58 +208,132 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
         <CitedList docs={invite.topCited} empty="인용 없음" />
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        {confirming === null ? (
-          <>
+      {confirming === null ? (
+        <div className="mt-4 flex flex-col gap-4 border-t border-[var(--border)] pt-3 md:flex-row md:items-start md:justify-between">
+          <div className="flex flex-col gap-1">
             <button
               type="button"
-              className="rounded border border-[var(--border)] px-3 py-1 text-meta"
+              className="self-start rounded border border-[var(--border)] px-3 py-1 text-meta"
+              ref={recordsButton}
               onClick={() => setConfirming("records")}
             >
               기록 지우기
             </button>
+            <p className="text-meta text-[var(--text-muted)]" style={label}>
+              링크를 회수하고 턴 기록과 집계를 지웁니다. 회사 이름과 방문, 동의 시각은 남습니다.
+            </p>
+          </div>
+          <div className="flex flex-col gap-1 md:items-end">
             <button
               type="button"
-              className="rounded border border-[var(--border)] px-3 py-1 text-meta"
+              className="self-start rounded border-2 border-[var(--text-primary)] px-3 py-1 text-meta font-bold text-[var(--text-primary)] md:self-end"
+              ref={inviteButton}
               onClick={() => setConfirming("invite")}
             >
               초대 레코드까지 지우기
             </button>
-          </>
-        ) : (
-          <div role="group" aria-label="지우기 확인" className="flex flex-col gap-2">
-            <p className="text-meta text-[var(--text-secondary)]">
-              {confirming === "records"
-                ? "이 링크를 회수하고, 턴 기록과 질문 집계와 줄 상태를 지웁니다. 회사 이름과 방문 시각, 동의 시각은 남습니다. 되돌릴 수 없습니다."
-                : "삭제 요청 처리입니다(처리방침 6번). 위의 기록에 더해 초대 레코드(회사 이름, 발급과 만료, 방문, 동의 시각)까지 지웁니다. 되돌릴 수 없습니다."}
+            <p className="text-meta text-[var(--text-muted)] md:text-right" style={label}>
+              삭제 요청 처리용(처리방침 6번). 초대 기록이 남지 않습니다.
             </p>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                disabled={busy}
-                className="rounded border border-[var(--border)] px-3 py-1 text-meta font-bold"
-                onClick={() => run(confirming)}
-              >
-                {busy ? "지우는 중…" : "지웁니다"}
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                className="rounded px-3 py-1 text-meta"
-                onClick={() => setConfirming(null)}
-              >
-                그만두기
-              </button>
-            </div>
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <ConfirmErase
+          kind={confirming}
+          company={invite.company}
+          busy={busy}
+          onConfirm={() => run(confirming)}
+          onCancel={() => {
+            returnTo.current = confirming;
+            setConfirming(null);
+          }}
+        />
+      )}
       {error && (
         <p role="alert" className="mt-2 text-meta text-[var(--text-muted)]">
           {error}
         </p>
       )}
     </li>
+  );
+}
+
+const CONFIRM: Record<Exclude<Pending, null>, { title: string; body: string; action: string }> = {
+  records: {
+    title: "기록 지우기",
+    body: "이 링크를 회수하고, 턴 기록과 질문 집계와 줄 상태를 지웁니다. 회사 이름과 방문 시각, 동의 시각은 남습니다. 되돌릴 수 없습니다.",
+    action: "기록을 지웁니다",
+  },
+  invite: {
+    title: "초대 레코드까지 지우기 (삭제 요청 처리)",
+    body: "처리방침 6번의 삭제 요청을 처리할 때만 씁니다. 기록 지우기에 더해 초대 레코드(회사 이름, 발급과 만료, 방문, 동의 시각)까지 지워서, 이 링크가 있었다는 흔적이 운영 화면에서도 사라집니다. 되돌릴 수 없습니다.",
+    action: "초대 레코드까지 지웁니다",
+  },
+};
+
+/**
+ * 지우기 확인(C9K-471). 두 동작을 제목과 단추 이름으로 구분한다. 초대 레코드까지 지우는 쪽은 회사 이름을 그대로 쳐야
+ * 단추가 열린다(회사 이름이 비면 고정 문구, opsApi.eraseConfirmPhrase). 판이 열리면 입력 칸(없으면 확인 단추)에 포커스가 간다. 색 토큰에 위험 색이 없어(팔레트는 globals.css 가 정한다) 굵은 테두리와 문구로 표시한다.
+ */
+function ConfirmErase({
+  kind,
+  company,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  kind: Exclude<Pending, null>;
+  company: string;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [typed, setTyped] = useState("");
+  const text = CONFIRM[kind];
+  const strong = kind === "invite";
+  const phrase = eraseConfirmPhrase(company);
+  const ready = !strong || eraseConfirmMatches(typed, company);
+  return (
+    <div
+      role="group"
+      aria-label={`${text.title} 확인`}
+      className={`mt-4 flex flex-col gap-2 rounded p-3 ${
+        strong ? "border-2 border-[var(--text-primary)]" : "border border-[var(--border)]"
+      }`}
+    >
+      <p className="text-meta font-bold text-[var(--text-primary)]">{text.title}</p>
+      <p className="text-meta text-[var(--text-secondary)]">{text.body}</p>
+      {strong && (
+        <label className="flex flex-col gap-1 text-meta text-[var(--text-secondary)]">
+          {company.trim()
+            ? `확인하려면 회사 이름을 그대로 입력하세요: ${phrase}`
+            : `회사 이름이 비어 있습니다. 확인하려면 다음 문구를 입력하세요: ${phrase}`}
+          <input
+            type="text"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            disabled={busy}
+            autoComplete="off"
+            autoFocus
+            className="rounded border border-[var(--border)] bg-transparent px-2 py-1 text-[var(--text-primary)]"
+          />
+        </label>
+      )}
+      <div className="flex gap-3">
+        <button
+          type="button"
+          disabled={busy || !ready}
+          autoFocus={!strong}
+          className="rounded border border-[var(--border)] px-3 py-1 text-meta font-bold disabled:opacity-50"
+          onClick={onConfirm}
+        >
+          {busy ? "지우는 중…" : text.action}
+        </button>
+        <button type="button" disabled={busy} className="rounded px-3 py-1 text-meta" onClick={onCancel}>
+          그만두기
+        </button>
+      </div>
+    </div>
   );
 }
 

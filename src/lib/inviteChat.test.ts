@@ -488,4 +488,53 @@ describe("probe 와 동의 재요청 (PR #65 재리뷰)", () => {
     expect(await chat.confirmConsent(["transfer", "records"], attachment)).toBe("asked");
     expect((f.asked()[1].body as { selection: unknown }).selection).toEqual(attachment.payload);
   });
+
+  it("초대 확인 뒤에 돌아온 옛 쿠키의 probe 401 은 익명 기억을 다시 켜지 않는다 (C9K-472)", async () => {
+    let releaseOld: () => void = () => undefined;
+    const oldGate = new Promise<void>((r) => (releaseOld = r));
+    const calls: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url);
+      // 첫 probe 는 옛 쿠키로 나가 늦게 401 로 돌아온다. 그 뒤는 새 쿠키라 받아들여진다
+      if (calls.length === 1) {
+        await oldGate;
+        return json(401, { error: "UNAUTHORIZED" });
+      }
+      return json(200, CONSENTED);
+    };
+    const chat = createInviteChat({ fetchFn, conversation: fakeConversation().port });
+    const old = chat.probe();
+    chat.inviteVerified();
+    releaseOld();
+    await old;
+    // 옛 판정을 버렸으므로 다음 probe 는 새 쿠키로 다시 묻고 첨부를 켠다
+    await chat.probe();
+    expect(calls).toHaveLength(2);
+    expect(chat.getState().canAttach).toBe(true);
+  });
+
+  it("초대 확인 뒤의 probe 는 옛 쿠키로 떠 있던 요청을 기다리지 않고 새로 묻는다 (C9K-472)", async () => {
+    let releaseOld: () => void = () => undefined;
+    const oldGate = new Promise<void>((r) => (releaseOld = r));
+    const calls: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url);
+      if (calls.length === 1) {
+        await oldGate;
+        return json(401, { error: "UNAUTHORIZED" });
+      }
+      return json(200, CONSENTED);
+    };
+    const chat = createInviteChat({ fetchFn, conversation: fakeConversation().port });
+    const old = chat.probe();
+    chat.inviteVerified();
+    await chat.probe();
+    expect(chat.getState().canAttach).toBe(true);
+    releaseOld();
+    await old;
+    // 늦게 온 옛 401 이 켜진 첨부를 끄지 않는다
+    expect(chat.getState().canAttach).toBe(true);
+    await chat.probe();
+    expect(calls).toHaveLength(2);
+  });
 });

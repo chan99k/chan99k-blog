@@ -101,6 +101,25 @@ export function stamp(iso: string | undefined): string {
 /** 지운 직후 안내. KV 는 쓴 값이 곳곳에 보이기까지 시간이 걸려 목록이 예전 상태로 보일 수 있다(리뷰 M2 의 완화) */
 export const KV_DELAY_NOTICE = "KV 반영에 1분쯤 걸릴 수 있으니 잠시 뒤 새로고침해 회수 상태를 다시 확인하세요.";
 
+/** 초대 레코드까지 지운 뒤의 안내. 레코드가 없으니 회수 상태를 볼 일이 없고, 목록에 잠시 남아 보일 수만 있다(C9K-471) */
+export const KV_DELAY_REMOVED_NOTICE =
+  "KV 반영에 1분쯤 걸려 목록에 잠시 더 보일 수 있습니다. 1분 뒤 새로고침해도 보이면 한 번 더 지워 주세요.";
+
+/** 회사 이름이 비어 있을 때 초대 레코드까지 지우기 확인에 대신 쳐야 하는 문구 */
+export const ERASE_CONFIRM_FALLBACK = "삭제 요청 처리";
+
+const confirmForm = (text: string) => text.trim().normalize("NFC");
+
+/** 초대 레코드까지 지우기 확인 판에서 쳐야 하는 문구. 회사 이름이 비면 고정 문구를 쓴다(빈 입력으로 열리지 않게) */
+export function eraseConfirmPhrase(company: string): string {
+  return confirmForm(company) || ERASE_CONFIRM_FALLBACK;
+}
+
+/** 친 문구가 확인 문구와 같은가. 앞뒤 공백과 유니코드 정규화(NFC) 차이는 무시한다 */
+export function eraseConfirmMatches(typed: string, company: string): boolean {
+  return confirmForm(typed) === eraseConfirmPhrase(company);
+}
+
 /** 지우기 결과를 화면 문장으로 바꾼다 */
 export function describeErase(result: EraseResult): string {
   const parts = [
@@ -112,5 +131,5 @@ export function describeErase(result: EraseResult): string {
   if (result.recordRemoved === true) text += " 초대 레코드도 지웠습니다.";
   if (result.recordRemoved === false) text += " 초대 레코드가 다시 보입니다. 한 번 더 지워 주세요.";
   if (!result.revoked && result.recordRemoved !== true) text += " 회수가 남지 않았습니다. 한 번 더 지워 주세요.";
-  return `${text} ${KV_DELAY_NOTICE}`;
+  return `${text} ${result.recordRemoved === true ? KV_DELAY_REMOVED_NOTICE : KV_DELAY_NOTICE}`;
 }

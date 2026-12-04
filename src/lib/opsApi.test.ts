@@ -3,6 +3,10 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   KV_DELAY_NOTICE,
+  KV_DELAY_REMOVED_NOTICE,
+  ERASE_CONFIRM_FALLBACK,
+  eraseConfirmMatches,
+  eraseConfirmPhrase,
   describeErase,
   eraseInviteRecords,
   formatKrw,
@@ -68,6 +72,15 @@ describe("지우기 결과 안내", () => {
     );
   });
 
+  it("초대 레코드까지 지웠으면 회수 상태를 다시 확인하라는 안내를 붙이지 않는다 (C9K-471)", () => {
+    const text = describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: true });
+    expect(text).not.toContain("회수 상태");
+    expect(text).toContain("초대 레코드도 지웠습니다");
+    expect(text.endsWith(KV_DELAY_REMOVED_NOTICE)).toBe(true);
+    // 레코드가 다시 보이면 회수 안내를 그대로 둔다
+    expect(describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: false })).toContain(KV_DELAY_NOTICE);
+  });
+
   it("회수 미확인(409)은 다시 시도 안내 문구로 바뀐다", async () => {
     const { messageFor, ApiError } = await import("./interviewApi");
     expect(messageFor(new ApiError("REVOKE_UNCONFIRMED", 409, "x"))).toContain("잠시 뒤 다시 시도");
@@ -106,5 +119,22 @@ describe("운영 경로는 정적 자산이 가로채지 않는다", () => {
     const page = readFileSync(join(ROOT, "src", "app", "write", "ops", "page.tsx"), "utf8");
     expect(page).not.toMatch(/@\/lib\/content|\.velite/);
     expect(page).toContain("OpsScreen");
+  });
+});
+
+describe("초대 레코드까지 지우기의 확인 문구 (C9K-471)", () => {
+  it("회사 이름을 그대로 쳐야 맞다. 앞뒤 공백과 NFC/NFD 차이는 무시한다", () => {
+    expect(eraseConfirmMatches("테스트회사", "테스트회사")).toBe(true);
+    expect(eraseConfirmMatches("  테스트회사 ", " 테스트회사")).toBe(true);
+    expect(eraseConfirmMatches("테스트회사".normalize("NFD"), "테스트회사")).toBe(true);
+    expect(eraseConfirmMatches("테스트", "테스트회사")).toBe(false);
+    expect(eraseConfirmMatches("", "테스트회사")).toBe(false);
+  });
+
+  it("회사 이름이 비면 빈 입력으로 열리지 않고 고정 문구를 쳐야 한다", () => {
+    expect(eraseConfirmPhrase("  ")).toBe(ERASE_CONFIRM_FALLBACK);
+    expect(eraseConfirmMatches("", "")).toBe(false);
+    expect(eraseConfirmMatches("   ", "")).toBe(false);
+    expect(eraseConfirmMatches(ERASE_CONFIRM_FALLBACK, "")).toBe(true);
   });
 });

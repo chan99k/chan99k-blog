@@ -106,7 +106,7 @@ state 저장소는 벤더 종속 판단(ADR-028)의 대상이 아니다 — 언�
 12. Access 앱 생성 → AUD 회수 → 재적용·재배포 (아래 절 참조)
 13. 검증 (아래 절)
 
-## Cloudflare Access — /admin 경로에만 건다
+## Cloudflare Access: 경로에만 건다 (/admin, /interview, /write)
 
 self-hosted 애플리케이션을 **hostname + path**(`blog.chan99k.dev/admin`)로 만든다.
 
@@ -120,7 +120,35 @@ self-hosted 애플리케이션을 **hostname + path**(`blog.chan99k.dev/admin`)�
 면접이 `/interview` 로 옮겨 가면서(ADR-045 결정 1, C9K-426) **같은 앱의 적용 경로에
 `blog.chan99k.dev/interview*` 를 더한다.** 앱을 새로 만들지 않는다. AUD 가 달라지면 워커가
 JWT 를 거부한다. 이 경로를 더하기 전에도 면접 API(`/api/admin/interview/*`)는 owner 쿠키
-없이는 답하지 않으므로, 순서는 배포 먼저, 경로 추가 나중이어도 된다. `/api/*` 에는 걸지 않는다.
+없이는 답하지 않으므로, 순서는 배포 먼저, 경로 추가 나중이어도 된다. `/api/chat/*` 를 비롯한 `/api/*` 전체에는 걸지 않는다.
+`/api/admin/*` 는 넣는다(아래 `/write*` 절, 2026-12-04 소유자 결정).
+
+### `/write*` 와 `/api/admin/*` 를 같은 앱에 더한다 (ADR-044 결정 6, C9K-471)
+
+소유자가 Cloudflare 대시보드에서 한다. 레포에는 Access 리소스가 없다(terraform 은 AUD 값만 받아
+`wrangler.deploy.toml` 에 넣는다). 경로만 더하면 AUD 가 그대로라 terraform 과 배포를 다시 할 필요가 없다.
+
+1. Zero Trust 의 Access, Applications 에서 `/admin` 을 건 기존 self-hosted 앱을 연다. **앱을 새로 만들지 않는다.**
+   새 앱은 AUD 가 달라서, 그 앱이 `/admin` 을 덮게 되면 워커가 JWT 를 거부한다
+2. 적용 경로(destination)에 `blog.chan99k.dev/write*` 와 `blog.chan99k.dev/api/admin/*` 를 더한다.
+   `/write`, `/write/ops` 와 그 아래, 운영 API 와 글 API, 면접 API 가 함께 막힌다.
+   `write` 로 시작하는 다른 공개 경로는 지금 없다(`src/app` 의 최상위 경로를 바꿀 때 다시 본다)
+3. 세션 시간(Session Duration)은 24시간. 워커가 `/admin` 에서 주는 owner 쿠키의 수명(`OWNER_TOKEN_TTL_SEC`, 86400초)과 같다
+4. 정책은 Allow 하나, Include 는 Emails 에 소유자 이메일 하나(워커 변수 `OWNER_EMAIL` 과 같은 값)만 둔다.
+   이메일 도메인, 그룹, Everyone 규칙은 쓰지 않는다. 정책이 넓어져도 워커가 `/admin` 에서 `OWNER_EMAIL` 로 한 번 더 좁힌다
+5. `/api/admin/*` 를 넣는 까닭과 대가(2026-12-04 소유자 결정)
+   - owner 쿠키(`trial_token`)가 새어도 Access 세션 없이는 운영 API, 글 API, 면접 API 에 닿지 않는다.
+     레포의 스크립트와 Actions 는 `/api/admin/*` 를 부르지 않으므로 막히는 자동화는 없다
+   - Access 세션이 owner 쿠키보다 먼저 끝나면 화면의 요청이 `cloudflareaccess.com` 로그인으로 302 를 받아
+     교차 출처라 실패하고, 화면에는 로그인 안내 대신 연결 오류가 뜬다. 두 수명이 모두 24시간이지만 시작 시각이 달라
+     어긋날 수 있다. **이때는 페이지를 새로고침해 Access 로 다시 로그인한다**(`/write*` 와 `/interview*` 는 Access 가
+     로그인 화면으로 보낸다). owner 쿠키도 끝났으면 화면이 `/admin` 로그인 안내를 띄운다
+   - `/api/chat/*` 를 비롯한 `/api/*` 전체에는 걸지 않는다. 초대받은 사람의 채팅이 로그인 화면에 막힌다
+
+워커의 소유자 확인은 Access 를 더해도 그대로다. `authenticateOwner` 는 `/admin` 에서만 `Cf-Access-Jwt-Assertion` 을
+읽어 서명, aud, 만료를 검증하고 이메일을 `OWNER_EMAIL` 과 비교한다. `/write/ops` 의 API 는 JWT 를 보지 않고
+`trial_token` 쿠키와 KEYS 레코드로 owner 를 확인하며, Access 가 함께 보내는 `CF_Authorization` 쿠키는 이름이 달라 섞이지 않는다.
+`/write*` 는 정적 자산이라 워커를 거치지 않지만 Access 는 워커와 자산 앞에서 걸리므로 막힌다.
 
 ## 검증 (시크릿 창 = 미인증 브라우저)
 
@@ -132,12 +160,16 @@ GET  https://blog.chan99k.dev/health        → {"ok":true}
 GET  https://blog.chan99k.dev/api/없는것     → 404 JSON (HTML이면 라우팅이 틀린 것)
 GET  https://blog.chan99k.dev/admin         → cloudflareaccess.com 로그인으로 302
 GET  https://blog.chan99k.dev/interview     → cloudflareaccess.com 로그인으로 302 (경로를 더한 뒤)
+GET  https://blog.chan99k.dev/write         → cloudflareaccess.com 로그인으로 302 (경로를 더한 뒤)
+GET  https://blog.chan99k.dev/write/ops     → cloudflareaccess.com 로그인으로 302 (경로를 더한 뒤)
+GET  https://blog.chan99k.dev/api/chat/status (쿠키 없음) → 401 JSON (로그인 화면이면 /api 에 Access 가 걸린 것)
 GET  https://blog.chan99k.dev/today         → /interview 로 302
-POST /api/admin/interview/sessions (쿠키 없음) → 401
+POST /api/admin/interview/sessions (쿠키 없음) → cloudflareaccess.com 로그인으로 302 (/api/admin/* 를 더한 뒤, 그 전에는 401)
+GET  https://blog.chan99k.dev/api/admin/ops/summary → cloudflareaccess.com 로그인으로 302 (/api/admin/* 를 더한 뒤)
 POST /api/interview/sessions                → 404 (없앤 경로)
 ```
 
-`/`가 열리면서 `/admin`과 `/interview`만 막히는지가 핵심이다. 둘 다 막히면 Access를 도메인·워커 단위로
+`/`가 열리면서 `/admin`, `/interview`, `/write`, `/api/admin` 만 막히는지가 핵심이다. `/` 까지 막히면 Access를 도메인이나 워커 단위로
 건 것이므로 즉시 되돌린다.
 
 마지막으로 두 가지를 1회씩 돈다. 초대 링크: `scripts/mint-invite.mjs`로 발급 → KV 등록 →

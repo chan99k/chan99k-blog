@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { CONSENT_TEXT } from "@interview-domain/chat/Consent";
 import { MAX_HISTORY_TURNS, MAX_QUESTION_CHARS } from "@interview-domain/chat/ChatLimits";
 import { RETENTION_DAYS } from "@interview-domain/chat/Retention";
+import { MAX_SELECTION_PARAGRAPHS } from "@interview-domain/chat/Selection";
 import { createMetadata } from "@/lib/metadata";
 import { CONTACTS } from "@/lib/profile";
 
@@ -96,8 +97,8 @@ export default function PrivacyPage() {
         <h2 id="transfer">4. 국외 이전과 처리 위탁</h2>
         <ul>
           <li>
-            <strong>Anthropic, PBC(미국)</strong>: 질문을 보낼 때마다 그 질문과 이 대화의 앞선 질문과 답(최근 {MAX_HISTORY_TURNS}턴까지)을
-            네트워크로 전송해 답을 만듭니다. 그 뒤의 보관과 이용은 Anthropic 의 조건을 따릅니다.
+            <strong>Anthropic, PBC(미국)</strong>: 질문을 보낼 때마다 그 질문과 질문에 붙인 글의 부분(최대 {MAX_SELECTION_PARAGRAPHS}문단), 이 대화의
+            앞선 질문과 답(최근 {MAX_HISTORY_TURNS}턴까지)을 네트워크로 전송해 답을 만듭니다. 그 뒤의 보관과 이용은 Anthropic 의 조건을 따릅니다.
           </li>
           <li>
             <strong>Cloudflare, Inc.(미국)</strong>: 사이트와 채팅 서버를 운영하고 위 기록을 저장합니다. 저장 위치는
@@ -121,8 +122,8 @@ export default function PrivacyPage() {
           초대 링크에 관한 기록을 보거나 지우고 싶으시면{" "}
           {EMAIL ? <a href={`mailto:${EMAIL}`}>{EMAIL}</a> : "운영자 연락처"}로 받으신 초대 링크(또는 초대한 회사 이름)와
           함께 알려 주세요. 삭제를 요청하시면 링크를 막는 데서 그치지 않고 초대 링크의 기록(회사 이름, 발급과 만료 시각,
-          방문 시각, 동의한 시각)을 지우며, 요청을 받은 날부터 10일 안에 결과를 알려 드립니다. 삭제를 요청하시면 이용 기록과
-          질문 간격, 사용 횟수도 함께 지웁니다. 누가 물었는지 떼어 남긴 답하지 못한 질문은 초대 링크와 이어지지 않아 골라 지울 수 없으며, 위의 기간이 지나면 지워집니다.
+          방문 시각, 동의한 시각)과 이용 기록, 질문 간격, 사용 횟수를 함께 지우며, 요청을 받은 날부터 10일 안에 결과를 알려
+          드립니다. 누가 물었는지 떼어 남긴 답하지 못한 질문은 초대 링크와 이어지지 않아 골라 지울 수 없으며, 위의 기간이 지나면 지워집니다.
         </p>
 
         <h2 id="changes">7. 바뀔 때</h2>
