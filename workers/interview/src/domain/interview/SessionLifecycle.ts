@@ -58,8 +58,8 @@ export type SessionEvent =
  * "started"는 표에 없다 - created와 같은 이유로, 상태가 아직 없을 때만 유효한
  * 특수 이벤트라서 기존 상태를 입력으로 받는 표에는 자리가 없다.
  *
- * exhausted는 오늘 코드에서 open 상태에서만 일어난다 - ConsumeTurnAllowance가
- * 모델을 부르기 전(=아직 open) 턴 허용 여부를 판정하기 때문이다. replying 중에
+ * exhausted는 오늘 코드에서 open 상태에서만 일어난다 - 턴 허용 여부는 모델을 부르기 전(=아직 open)에
+ * 판정하기 때문이다(UsagePolicy.decideUsage). replying 중에
  * 소진 판정이 끼어드는 경로는 없다.
  *
  * concluded는 마무리 턴의 replied 바로 뒤, open에서 적힌다. replying에서 바로 닫지

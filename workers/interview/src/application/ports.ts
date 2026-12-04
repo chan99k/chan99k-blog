@@ -382,9 +382,16 @@ export interface UsageAdmin {
 }
 
 /** 초대 링크마다의 줄(ChatKeyGate) 상태 */
-export interface ChatGateAdmin {
+/**
+ * 줄이 센 사용 턴 수만 읽는다. 남은 턴의 하한이다(UsagePolicy.usedTurns). 초대 확인과 채팅 상태가 쓴다.
+ * 채팅 플래그와 상관없이 줄 DO 바인딩만 있으면 있다. 채팅을 끈 뒤에도 앞서 센 값이 남아 있어서다
+ */
+export interface ChatGateTally {
   /** 줄이 센 사용 턴 수. 상태가 없으면 0 */
   used(keyId: string): Promise<number>;
+}
+
+export interface ChatGateAdmin extends ChatGateTally {
   /** 상태(사용 턴 수, 잠금, 마지막 질문 시각)와 지우기 알람을 모두 지운다 */
   reset(keyId: string): Promise<void>;
 }

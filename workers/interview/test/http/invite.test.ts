@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
+import { durableChatGate } from "../../src/infrastructure/chat/ChatDurableObjects";
 import { sign } from "../../src/infrastructure/crypto/token";
 
 const FUTURE = new Date(Date.now() + 21 * 86400_000).toISOString();
@@ -51,6 +52,29 @@ describe("POST /api/invite/verify", () => {
     expect(body.company).toBe("우아한형제들");
     expect(body.turnsRemaining).toBe(15);
     expect(body.firstVisit).toBe(true);
+  });
+
+  it("남은 턴은 줄(ChatKeyGate)이 센 값을 하한으로 센다. 채팅 상태와 같은 숫자다 (C9K-487)", async () => {
+    // KV 집계는 비어 있고 줄만 두 턴을 셌다(KV 가 방금 쓴 키를 늦게 보이는 상황)
+    const gate = durableChatGate(env.CHAT_GATE!);
+    for (let i = 0; i < 2; i++) {
+      const at = new Date(Date.now() + i * 10_000);
+      const got = await gate.acquire("invite:floor", at);
+      if (!got.ok) throw new Error("줄에 서지 못했다");
+      await gate.release("invite:floor", got.lease, true);
+    }
+    await seed("invite:floor", {
+      consent: { transferAt: new Date().toISOString(), recordsAt: new Date().toISOString() },
+    });
+    const token = await sign("invite:floor", env.TOKEN_SIGNING_SECRET, 3600);
+
+    const verified = (await (await post(token)).json()) as { turnsRemaining: number };
+    expect(verified.turnsRemaining).toBe(13);
+
+    const status = await SELF.fetch("https://example.com/api/chat/status", {
+      headers: { cookie: `trial_token=${token}` },
+    });
+    expect(((await status.json()) as { turnsRemaining: number }).turnsRemaining).toBe(13);
   });
 
   it("최초 방문 시각을 레코드에 기록한다 (회사별 추적)", async () => {

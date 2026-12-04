@@ -1,13 +1,13 @@
 import type { ReviewerKeyRecord } from "../../domain/access/KeyRecord";
-import { isExpired } from "../../domain/access/UsagePolicy";
 import { AppError } from "../../errors";
-import type { InviteTokenReader, KeyStore, UsageCounter } from "../ports";
+import type { ChatGateTally, InviteTokenReader, KeyStore, UsageCounter } from "../ports";
+import { assertInviteOpen, remainingInviteTurns } from "./InviteTurn";
 
 export interface VerifyInviteResult {
   record: ReviewerKeyRecord;
   /** 이번 검증이 이 회사의 첫 방문이었는가 — 추적 로그의 신호 */
   firstVisit: boolean;
-  /** 이번 검증 시점의 잔여 턴 - 0 이하로 내려가지 않는다 */
+  /** 이번 검증 시점의 잔여 턴. 채팅 턴, 채팅 상태와 같은 규칙으로 센다(InviteTurn). 0 아래로 내려가지 않는다 */
   turnsRemaining: number;
 }
 
@@ -18,7 +18,7 @@ export interface VerifyInviteResult {
  * 회수가 불가능하기 때문이다 — 서명 시크릿을 돌리면 전 tier가 한꺼번에 죽는다.
  */
 export async function verifyInvite(
-  deps: { keys: KeyStore; invites: InviteTokenReader; usage: UsageCounter },
+  deps: { keys: KeyStore; invites: InviteTokenReader; usage: UsageCounter; gateTally?: ChatGateTally },
   token: string,
   now: Date,
 ): Promise<VerifyInviteResult> {
@@ -29,10 +29,7 @@ export async function verifyInvite(
   if (!record || record.role !== "reviewer") {
     throw new AppError("INVALID_INVITE", 401, "유효하지 않은 초대 링크입니다");
   }
-  if (record.revoked) throw new AppError("INVITE_REVOKED", 403, "회수된 초대 링크입니다");
-  if (isExpired(record, now)) {
-    throw new AppError("INVITE_EXPIRED", 403, "초대 링크가 만료되었습니다");
-  }
+  assertInviteOpen(record, now);
 
   const firstVisit = !record.firstSeenAt;
   const stamp = now.toISOString();
@@ -42,8 +39,7 @@ export async function verifyInvite(
     lastSeenAt: stamp,
   });
 
-  const used = (await deps.usage.read(record.key)).total;
-  const turnsRemaining = Math.max(0, record.totalLimit - used);
+  const turnsRemaining = await remainingInviteTurns(deps, record);
 
   return { record, firstVisit, turnsRemaining };
 }

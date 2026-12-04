@@ -10,7 +10,6 @@ import type { AppEnv } from "../app";
 import type { Container } from "../container";
 import type { ExpressionStore } from "../../../application/ports";
 import { parseJsonBody } from "../body";
-import { rateLimitMiddleware } from "../rate-limit";
 import { logClassified, logClassifierUnreadable, logReviewSkipped } from "../record-log";
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -54,8 +53,7 @@ function decisionOf(body: { decision?: unknown; text?: unknown }): Decision {
  * `/api/admin/interview/*` 에 authMiddleware 와 ownerOnly 를 건 같은 인스턴스를 받아 경로만 더한다.
  * 그래서 여기 경로는 반드시 `/api/admin/interview/` 로 시작한다. 초대 링크의 쿠키는 ownerOnly 에서 403 이다.
  *
- * 뽑기만 모델을 부른다. 그 경로에만 rateLimitMiddleware 를 건다. owner 는 계량하지 않지만, 모델 호출
- * 앞에 한도 판정이 있다는 구조(ADR-024)를 면접 턴과 같게 둔다. 예산은 유스케이스가 본다.
+ * 뽑기만 모델을 부른다. owner 전용이라 턴을 계량하지 않는다(ADR-036). 모델 호출의 상한인 예산은 유스케이스가 본다.
  */
 export function registerReviewRoutes(interview: Hono<AppEnv>): void {
   interview.get("/api/admin/interview/review", async (c) => {
@@ -64,7 +62,7 @@ export function registerReviewRoutes(interview: Hono<AppEnv>): void {
     return c.json({ pending, unclassified });
   });
 
-  interview.post("/api/admin/interview/review/sessions/:sessionId/classify", rateLimitMiddleware, async (c) => {
+  interview.post("/api/admin/interview/review/sessions/:sessionId/classify", async (c) => {
     const sessionId = validSessionId(c.req.param("sessionId"));
     const result = await classifySession(c.get("container"), {
       keyId: c.get("key"),

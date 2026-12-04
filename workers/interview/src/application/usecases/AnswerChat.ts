@@ -1,13 +1,4 @@
-import { isOwner } from "../../domain/access/KeyRecord";
-import {
-  CHAT_BUDGET_KRW,
-  NO_USAGE,
-  addUsage,
-  costOfUsage,
-  chatCeiling,
-  crossedAlerts,
-  type TokenUsage,
-} from "../../domain/budget/BudgetPolicy";
+import { NO_USAGE, addUsage, costOfUsage, type TokenUsage } from "../../domain/budget/BudgetPolicy";
 import { assembleAnswer, type ChatAnswer } from "../../domain/chat/ChatAnswer";
 import {
   MAX_ANSWER_TOKENS,
@@ -35,8 +26,6 @@ import {
   issueSectionAliases,
   type CiteTarget,
 } from "../../domain/chat/Citation";
-import { canAsk } from "../../domain/chat/Consent";
-import { TURN_RESERVE_KRW } from "../../domain/chat/Estimates";
 import { parseDocName, type PublicBundle, type PublicDoc } from "../../domain/chat/PublicCorpus";
 import {
   checkSelectionShape,
@@ -65,7 +54,7 @@ import type {
   PublicCorpus,
   UsageCounter,
 } from "../ports";
-import { consumeTurnAllowance } from "./ConsumeTurnAllowance";
+import { enterInviteTurn } from "./InviteTurn";
 
 export interface AnswerChatDeps {
   keys: KeyStore;
@@ -135,13 +124,12 @@ const READ_SECTION_SPEC = {
 
 /**
  * 채팅 한 턴(ADR-045, C9K-432). 초대 토큰(쿠키)을 가진 요청만 여기에 온다(라우트의 authMiddleware).
+ * 이 파일은 프롬프트, 도구, 스트리밍만 한다. 정책, 남은 턴, 세 자원(줄, 예산, 턴)은 초대 턴(InviteTurn)이 갖는다.
  *
  * 순서가 비용 방어선이다. 모델을 부르기 전에 끝나는 검사를 모두 앞에 둔다:
- * 질문 규칙(선택 첨부의 문단 수 포함) -> 키 레코드와 동의 -> 초대 링크의 줄(처리 중 1건, 5초 간격)
- * -> 자료(선택 첨부의 문단과 위치 검사 포함) -> 예산 선점(상한 확인과 함께)
- * -> 턴 소비(줄이 센 값을 바닥으로) -> 모델.
- * 턴은 검사를 다 통과한 뒤에 소비한다. 그래서 거절된 요청이 턴을 깎지 않는다(면접 경로의 I3 과 다르다).
- * 줄(ChatGate)에 선 뒤로는 어떤 길로 끝나든 줄을 비운다. 같은 초대 링크의 다음 질문은 그때까지 CHAT_BUSY 다.
+ * 질문 규칙(선택 첨부의 문단 수 포함) -> 초대 턴에 들어가기(키 레코드와 동의, 초대 링크의 줄)
+ * -> 자료(선택 첨부의 문단과 위치 검사 포함) -> secure(예산 선점과 턴 소비) -> 모델.
+ * 줄에 선 뒤로는 어떤 길로 끝나든 turn.complete 나 turn.abandon 이 줄을 비운다.
  *
  * 실패한 턴은 환불한다(ADR-041). 첫 호출이 스트림을 돌려주기 전에 실패하면 턴과 잡아 둔 예산을 모두 되돌린다.
  * 스트림 도중에 실패하면 턴은 되돌리고, 예산은 그때까지 알려진 사용량으로 정산한다(사용량을 모르면 되돌린다).
@@ -156,57 +144,23 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   const shapeProblem = input.selection ? checkSelectionShape(input.selection) : null;
   if (shapeProblem) throw new AppError("VALIDATION_ERROR", 400, selectionMessage(shapeProblem));
 
-  const record = await deps.keys.find(input.key);
-  if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
-  const reviewer = !isOwner(record);
-  if (reviewer && !canAsk(record.consent)) {
-    throw new AppError("CONSENT_REQUIRED", 403, "자유 질문 전에 두 항목의 동의가 필요합니다");
-  }
-
-  const gate = await deps.chatGate.acquire(input.key, input.now);
-  if (!gate.ok) {
-    if (gate.reason === "busy") {
-      throw new AppError("CHAT_BUSY", 429, "앞의 질문에 답하는 중입니다. 답이 끝난 뒤에 보내 주세요");
-    }
-    throw new AppError("TOO_SOON", 429, "질문은 5초에 한 번 보낼 수 있습니다");
-  }
-  const lease = gate.lease;
-  // 줄에 선 뒤 모델 호출 전에 던지면 줄을 비우고 던진다(턴은 아직 쓰지 않았다)
-  const leaveGate = (consumed: boolean) => deps.chatGate.release(input.key, lease, consumed).catch(() => undefined);
+  const side = input.onSideEffectFailure ?? (() => undefined);
+  const turn = await enterInviteTurn(deps, { key: input.key, now: input.now, onSideEffectFailure: side });
 
   let bundle: PublicBundle;
   let selected: { selection: ResolvedSelection; doc: PublicDoc } | null = null;
-  let reservation: string;
-  let allowance: Awaited<ReturnType<typeof consumeTurnAllowance>>;
+  let turnsRemaining: number | null;
   try {
     const loaded = await deps.publicCorpus.bundle();
     if (!loaded) throw new AppError("CHAT_UNAVAILABLE", 503, "답에 쓸 공개 자료가 아직 없습니다");
     bundle = loaded;
     if (input.selection) selected = await loadSelection(deps.publicCorpus, bundle, input.selection);
-
-    const ceiling = chatCeiling(await deps.budget.spent(input.now));
-    const reserved = await deps.chatLedger.tryReserve(TURN_RESERVE_KRW, input.now, ceiling);
-    if (!reserved) {
-      throw new AppError("BUDGET_EXCEEDED", 503, "이번 달 채팅 예산을 다 썼습니다. 검색과 미리 쓴 답은 쓸 수 있습니다");
-    }
-    reservation = reserved;
-
-    try {
-      // 여기서부터 턴이 걸린다. 줄이 센 사용 턴 수를 바닥으로 판정한다(KV 집계가 늦게 보여도 넘지 않게)
-      allowance = await consumeTurnAllowance(deps, input.key, input.now, gate.used);
-    } catch (error) {
-      await deps.chatLedger.release(reservation).catch(() => undefined);
-      throw error;
-    }
+    turnsRemaining = await turn.secure();
   } catch (error) {
-    await leaveGate(false);
+    // 줄에 선 뒤 모델 호출 전에 던지면 줄을 비우고 던진다(턴과 예약은 아직 없거나 secure 가 되돌렸다)
+    await turn.abandon();
     throw error;
   }
-
-  const turnsRemaining = allowance ? allowance.turnsRemaining : null;
-  const refundTurn = async () => {
-    if (allowance) await deps.usage.release(allowance.receipt).catch(() => undefined);
-  };
 
   const table = bundleAliases(bundle);
   const selectionText = selected ? renderSelectionWithAliases(table, selected) : undefined;
@@ -230,29 +184,22 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   try {
     first = await deps.chatModel.call({ ...base, messages, toolChoice: "auto", signal: upstreamSignal });
   } catch (error) {
-    await refundTurn();
-    await deps.chatLedger.release(reservation).catch(() => undefined);
-    await leaveGate(false);
+    // 사용량을 모르니 턴을 환불하고 예약을 되돌린다
+    await turn.abandon();
     throw error;
   }
 
-  const side = input.onSideEffectFailure ?? (() => undefined);
   let usage: TokenUsage = NO_USAGE;
-  let settled = false;
 
   /**
    * 정산 전에 턴이 끝났을 때의 정리. 오류, 방문자의 끊김(스트림 취소), 읽지도 않고 버린 응답이 모두 여기로 온다.
-   * 예전에는 오류만 정리해서, 끊긴 턴은 250원 선점과 턴이 그대로 남았다(PR #44 리뷰 M1)
+   * 예전에는 오류만 정리해서, 끊긴 턴은 250원 선점과 턴이 그대로 남았다(PR #44 리뷰 M1).
+   * 상류를 끊는 것만 여기서 하고, 환불과 정산과 줄 비우기는 초대 턴이 한 번만 한다
    */
   const abandon = async () => {
-    if (settled) return;
-    settled = true;
+    if (turn.finished) return;
     upstream.abort();
-    await refundTurn();
-    const cost = costOfUsage(usage);
-    if (cost > 0) await deps.chatLedger.settle(reservation, cost).catch(() => side("settle"));
-    else await deps.chatLedger.release(reservation).catch(() => undefined);
-    await leaveGate(false);
+    await turn.abandon(costOfUsage(usage));
   };
 
   async function* run(): AsyncIterable<ChatStreamEvent> {
@@ -307,18 +254,15 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
 
       const assembled = assembleAnswer({ raw, table, bundle, question });
       const cost = costOfUsage(usage);
-      // abandon 이 먼저 돌았으면(끊김) 이미 환불하고 정산했다. 여기서 또 정산하면 두 번 센다(PR #44 재리뷰 N3)
-      if (settled) return;
+      // 정산하고 줄을 비운다(기록을 쓰기 전에 비워 다음 질문을 오래 막지 않는다). abandon 이 먼저 돌았으면(끊김)
+      // 이미 환불하고 정산했으니 false 다. 그때는 답을 내보내지 않는다(PR #44 재리뷰 N3).
       // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
-      settled = true;
-      await settleAndAlert(deps, reservation, cost, side);
-      // 줄을 비운다. 기록을 쓰기 전에 비워 다음 질문을 오래 막지 않는다. 턴을 썼으면 줄의 사용 턴 수를 올린다
-      await leaveGate(allowance !== null);
-      if (reviewer) await recordTurn(deps, input, usage, cost, assembled.cited, assembled.unanswered, question, side);
+      if (!(await turn.complete(cost))) return;
+      if (turn.reviewer) await recordTurn(deps, input, usage, cost, assembled.cited, assembled.unanswered, question, side);
 
       yield { type: "answer", answer: assembled.answer, turnsRemaining };
     } finally {
-      // 오류로 던졌거나 소비자가 중간에 멈췄으면(return) 정리한다. 정상으로 끝났으면 settled 라 아무 일도 없다
+      // 오류로 던졌거나 소비자가 중간에 멈췄으면(return) 정리한다. 정상으로 끝났으면 이미 끝난 턴이라 아무 일도 없다
       await abandon();
     }
   }
@@ -373,29 +317,6 @@ async function runTool(
   if (use.name === LIST_SECTIONS_TOOL) return renderSections(doc);
   if (!doc || typeof input?.section !== "string") return renderSection([]);
   return renderSection(issueSectionAliases(table, doc, input.section));
-}
-
-/**
- * 정산하고 알림 비율을 넘었는지 본다. 넘기 전과 뒤의 금액은 장부(전역 Durable Object)가 정산과 함께 돌려준 값이라
- * 동시에 정산한 다른 턴과 겹쳐도 비율을 한 번만 넘는다(PR #44 리뷰 L4, H1).
- */
-async function settleAndAlert(
-  deps: AnswerChatDeps,
-  reservation: string,
-  cost: number,
-  side: NonNullable<AnswerChatInput["onSideEffectFailure"]>,
-) {
-  let before: number;
-  try {
-    ({ beforeKrw: before } = await deps.chatLedger.settle(reservation, cost));
-  } catch {
-    side("settle");
-    return;
-  }
-  for (const ratio of crossedAlerts(CHAT_BUDGET_KRW, before, before + cost)) {
-    const text = `[chat] 이번 달 채팅 예산의 ${Math.round(ratio * 100)}%를 썼습니다 (${Math.round(before + cost)}원 / ${CHAT_BUDGET_KRW}원)`;
-    await deps.notifier.notify({ text }).catch(() => side("alert"));
-  }
 }
 
 async function recordTurn(

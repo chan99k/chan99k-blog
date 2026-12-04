@@ -5,7 +5,6 @@ import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
 import { ownerOnly } from "../owner";
-import { rateLimitMiddleware } from "../rate-limit";
 import { logRecordFailure } from "../record-log";
 import { streamResponse, withoutClosingTail } from "../sse";
 import { parseJsonBody, requireContent } from "../body";
@@ -14,7 +13,8 @@ import { registerReviewRoutes } from "./review";
 
 /**
  * 면접(owner 전용, ADR-045 결정 1). 초대 링크로 받은 쿠키는 ownerOnly 에서 멈춘다.
- * 순서가 방어선이다: 인증 -> owner 확인 -> (턴만) 한도 -> 유스케이스.
+ * 순서가 방어선이다: 인증 -> owner 확인 -> 유스케이스. owner 는 턴을 계량하지 않는다(UsagePolicy, ADR-036).
+ * 모델 호출의 상한은 유스케이스가 보는 전역 월 예산이다.
  * 예전 경로(`/api/interview/*`)는 두지 않는다. app.ts 의 `/api/*` 404 가 받는다.
  */
 const interview = new Hono<AppEnv>();
@@ -58,28 +58,23 @@ interview.post("/api/admin/interview/sessions", async (c) => {
   );
 });
 
-interview.post(
-  "/api/admin/interview/sessions/:id/messages",
-  // owner 는 계량하지 않지만 떼지 않는다. 핸들러가 읽는 turnsRemaining 을 여기서 심고,
-  // 모델 호출 앞에 한도 판정이 있다는 구조(ADR-024)를 경로마다 같게 둔다
-  rateLimitMiddleware,
-  async (c) => {
-    const body = await parseJsonBody<{ content?: unknown }>(c.req);
-    const content = requireContent(body.content);
+interview.post("/api/admin/interview/sessions/:id/messages", async (c) => {
+  const body = await parseJsonBody<{ content?: unknown }>(c.req);
+  const content = requireContent(body.content);
 
-    const { stream, onComplete } = await answerInterviewTurn(c.get("container"), {
-      key: c.get("key"),
-      sessionId: c.req.param("id"),
-      content,
-      now: new Date(),
-      turnsRemaining: c.get("turnsRemaining"),
-      onRecordFailure: logRecordFailure,
-    });
+  const { stream, onComplete } = await answerInterviewTurn(c.get("container"), {
+    key: c.get("key"),
+    sessionId: c.req.param("id"),
+    content,
+    now: new Date(),
+    // owner 전용 경로라 계량하지 않는다. 남은 턴이 없으니 마지막 턴 지시도 붙지 않는다
+    turnsRemaining: null,
+    onRecordFailure: logRecordFailure,
+  });
 
-    const visible = withoutClosingTail(stream);
-    return streamResponse(visible.stream, async (raw) => ({ ...(await onComplete(raw)) }), visible.raw);
-  },
-);
+  const visible = withoutClosingTail(stream);
+  return streamResponse(visible.stream, async (raw) => ({ ...(await onComplete(raw)) }), visible.raw);
+});
 
 // 기록 다시 보기와 지우기. 위의 use 가 건 인증과 owner 확인을 같은 인스턴스에서 그대로 받는다
 registerHistoryRoutes(interview);
