@@ -3170,3 +3170,162 @@ interview-worker ---- Access 서비스 토큰 ----> K3s 쓰기 API (api.chan99k.
 - 보관 기한: 초대 링크의 줄 상태(사용 턴 수, 마지막 질문 시각)는 마지막 질문 90일 뒤에 DO 알람이 지운다(턴 기록과 같은 기간). 채팅 장부의 달별 합계는 초대 링크 이름이 없어 기한 없이 남는다.
 - DO 의 선례는 ADR-042(EgressRelay)다. 이 결정으로 Cloudflare 를 떠날 때 옮길 것(ADR-028 의 이탈 목록)에 채팅 줄과 장부 두 개가 더해진다.
 - 남은 위험: 면접 지출은 KV 라 채팅 상한 계산에 늦게 반영된다. 턴 집계(KV)는 면접과 공유하는 표시용으로 남고, 채팅의 판정은 줄이 센 값을 바닥으로 쓴다.
+
+---
+
+## ADR-047. AI 면접 RAG 벡터 저장소 재검토: Vectorize 유지(A) vs Redis 8 Vector Set(B) vs 지금은 두지 않음(C)
+
+**상태**: 제안 (2026-12-04). 결정은 찬규님. 채택되면 ADR-026의 벡터 저장소 선택과 트리거 조건을 개정한다
+
+**맥락**
+
+Redis 8을 공부하다가(로컬 `redis:8` 컨테이너 8.12.0, `MODULE LIST`에 `vectorset`이 보인다) "Vector Set으로 블로그 AI 챗봇의 RAG를 돌릴 수 있나"라는 질문이 나왔다. ADR-026은 이미 Cloudflare Vectorize를 골랐고 "글 30편 이상"에서 RAG를 켜기로 했다. 글 파일이 57개라 트리거를 넘었다고 보고 이 비교를 시작했으나, 다시 세어 보니 전제가 틀렸다.
+
+```
+2026-12-04 재집계 (content/posts, .md 53 + .mdx 4)
+
+  status      파일   글자 수(code point)
+  published      0          0
+  draft         57    487,840
+  합계          57    487,840   (바이트로는 681,185)
+```
+
+- 처음 받은 "681,185자"는 `wc -c`의 바이트 수였다. 한글이 3바이트라 글자 수와 다르다. 글자 수는 487,840이다.
+- 트리거의 정의는 파일 수가 아니라 **발행 글** 30편이다(ADR-026 후속 재분류, `.claude/rules/prd.yaml` phase_3 entry_criteria, `AI_INTERVIEW_SYSTEM.md` Phase 3). 발행 글은 0편이라 ADR-026의 트리거는 **아직 걸리지 않았다.** ADR-045의 "지금 로컬 발행글은 0편"과도 일치한다.
+- 트리거가 둘로 갈려 있다. ADR-026은 30편이고, ADR-045(2026-12-02, 확정)는 "임베딩 검색"을 기각하면서 "글이 수백 편이 되면 다시 본다"고 적었다. 지금 근거 자료는 목록을 항상 붙이고 본문을 도구로 가져오는 방식이다. 초대 채팅은 CORPUS KV의 `public:` 묶음과 문서를 읽고(`KvPublicCorpus`의 `bundle`, `doc`), 소유자 면접은 `KvCorpusReader`의 `publishedSlugs`, `post`를 쓴다.
+
+그래서 이 ADR은 원래 질문인 A와 B만이 아니라, ADR-045가 이미 고른 C(벡터 저장소 없음)를 같은 표에 놓는다. 언제 켜는지와 무엇으로 켜는지를 따로 고를 수 있게 하려는 것이다.
+
+**선택지**
+
+```
+A. Vectorize (ADR-026 유지)
+   interview-worker --(env 바인딩)--> Vectorize 인덱스
+                    --(env.AI)------> Workers AI 임베딩 (또는 외부 임베딩 API)
+
+B. Redis 8 Vector Set (K3s apps)
+   interview-worker --(Workers VPC 바인딩, 평문 TCP)--> Cloudflare Tunnel
+        --> chan99k-apps (OCI 춘천, 단일 노드 K3s) --> redis:8 파드 (VADD / VSIM FILTER)
+   대안 경로: Worker --(HTTPS)--> K3s의 검색 API 컨테이너 --> Redis
+
+C. 벡터 저장소 없음 (ADR-045 현행)
+   interview-worker --> CORPUS KV: 발행 글 목록을 항상 붙이고, 모델이 도구로 본문을 꺼낸다
+```
+
+**확인한 사실** (2026-12-04, 출처는 이 ADR 끝)
+
+Redis Vector Set [R1-R7]
+
+- `VADD`, `VSIM`, `VSETATTR`는 Redis 8.0.0부터 있다. 문서에 beta 표기는 없다.
+- 색인은 HNSW다. `VADD key [REDUCE dim] (FP32 | VALUES num) vector element [CAS] [NOQUANT | Q8 | BIN] [EF n] [SETATTR attrs] [M n]`. 기본 양자화는 Q8(int8, 원본 대비 4배 작음), 기본 `EF` 200, 기본 `M` 16이다.
+- `VSIM key (ELE | FP32 | VALUES num) ... [WITHSCORES] [WITHATTRIBS] [COUNT n] [EPSILON d] [EF n] [FILTER expr] [FILTER-EF n] [TRUTH] [NOTHREAD]`. 점수는 1(같음)에서 0(반대)이다. `TRUTH`는 HNSW를 건너뛰는 전수 검색이다.
+- `FILTER`는 `VSETATTR`나 `SETATTR`로 붙인 JSON 속성에 대해 `== != > < >= <=`, `and or not`, `in`, 사칙연산, 괄호를 쓴다. 최상위 필드만 되고(`.year`), 속성이 없거나 JSON이 깨진 원소는 오류 없이 불일치로 친다. `FILTER-EF` 기본값은 `COUNT * 100`이고, 드문 조건이면 키우라고 한다.
+- 메모리: 300차원 FP32는 벡터당 1,200바이트, Q8은 300바이트다. 그래프 링크는 노드당 평균 `M*2 + M*0.33`개 포인터에 포인터당 8바이트다.
+- 영속화: HNSW 그래프 구조를 통째로 저장하고 읽어서, 재시작 때 그래프를 다시 짓지 않는다. 300차원 300만 개가 약 15초에 올라온다. 삽입은 기본 단일 스레드이고, 검색은 기본으로 최대 32스레드를 쓴다.
+
+Vectorize [V1-V5]
+
+- 무료 플랜: 월 3,000만 queried vector dimensions, 저장 500만 stored vector dimensions, 인덱스 100개. 유료 플랜은 월 5,000만 queried와 1,000만 stored가 포함되고, 넘으면 queried 100만당 $0.01, stored 1억당 $0.05다. CPU, 메모리, 활성 시간에는 과금하지 않는다.
+- 과금 식은 `(queried vectors + stored vectors) * dimensions`다(문서 예시: 768차원 1만 개에 월 3만 쿼리면 30,720,000).
+- 한도: 벡터당 최대 1,536차원, 인덱스당 2,000만 개, 메타데이터는 벡터당 10KiB, 메타데이터 인덱스는 10개까지다. topK는 값이나 메타데이터를 같이 받으면 50, 아니면 100이다. Worker에서 upsert는 한 번에 1,000개다.
+- 필터: `$eq $ne $in $nin $lt $lte $gt $gte`. 메타데이터 인덱스를 **벡터를 넣기 전에** 만들어야 하고, string, number, boolean만 색인한다. 문자열은 앞 64바이트만 색인한다. 필터를 먼저 적용하고 그 안에서 topK를 뽑는다. 범위 조건은 상한과 하한 조합만 된다.
+- 차원 수와 거리 함수(cosine, euclidean, dot-product)는 인덱스를 만든 뒤 못 바꾼다.
+- 쓰기는 비동기다. WAL에 먼저 쓰고 나중에 색인 파일에 반영하며, 문서가 드는 예시는 "수 분 안에" 보인다는 것뿐이다.
+
+Worker에서 Redis까지 [W1-W3]
+
+- `cloudflare:sockets`의 `connect()`로 TCP를 열 수 있다. 하지만 Cloudflare IP, `localhost`, 사설망 IP로는 못 나간다. 그래서 공개 포트가 없는 K3s의 Redis(infra ADR 0001, 0003)에는 바로 닿지 않는다.
+- **Workers VPC**는 Tunnel 전체에 바인딩해 `env.X.connect("10.0.1.50:6379")`처럼 사설 TCP에 닿는 길을 준다. 문서 예시가 바로 Redis다. 그러나 **beta**이고(beta 동안 모든 플랜 무료), `connect()`는 **평문 TCP만** 된다. Tunnel 바인딩에는 Connectivity Directory Admin 역할이 필요하다.
+- Hyperdrive는 PostgreSQL과 MySQL만 다룬다. Redis용 Cloudflare 관리형 연결은 없다.
+
+임베딩 모델 [E1-E4]
+
+- Claude API에는 임베딩 모델이 없다. Anthropic 문서는 Voyage AI(MongoDB)를 안내한다.
+- Workers AI: `bge-m3`(다국어 설명이 있는 유일한 BGE, 입력 100만 토큰당 $0.012), `qwen3-embedding-0.6b`, `embeddinggemma-300m`(beta, 100개 이상 언어), `embeddinggemma-2`(768차원), 영어 BGE 3종(384, 768, 1024차원). 무료 플랜은 하루 10,000 Neurons다.
+- Voyage: `voyage-4-large`, `voyage-4`, `voyage-4-lite`는 기본 1024차원이고 256, 512, 2048을 고를 수 있다. 이 세 모델은 계정당 첫 2억 토큰이 무료다.
+
+**비교**
+
+| 기준 | A. Vectorize | B. Redis 8 Vector Set (K3s) | C. 없음 (ADR-045) |
+|------|-------------|-----------------------------|------------------|
+| 실행 위치 | Worker 바인딩. 서버 없음 | `chan99k-apps` 단일 노드 K3s의 Redis 파드 | 기존 CORPUS KV |
+| 네트워크와 인증 | 바인딩이라 별도 인증 없음 | Workers VPC(beta, 평문 TCP) + Tunnel, 또는 K3s에 HTTPS 검색 API + Access 서비스 토큰(ADR-044 방식). 평문이면 Redis `AUTH` 비밀번호가 Tunnel 안에서만 보호된다 | 없음 |
+| 선행 조건 | 없음 | Tunnel과 `api.chan99k.dev` 미개통(ADR-044, 2026-11-30 확인). infra ADR 0001의 순서(Compass, 그다음 Tunnel)를 따른다 | 없음 |
+| 운영 부담 | 없음 | 메모리 상한, RDB/AOF 설정, PVC, 백업, 버전 업그레이드, 파드 재시작 시 적재 | 없음 |
+| 가용성 | Cloudflare | 노드 하나에 매인다. ADR-044가 지킨 "K3s가 죽어도 읽기는 Cloudflare에서 유지"를 **채팅 읽기 경로에서 깬다** | Cloudflare |
+| 필터 | 연산자 8개, 메타데이터 인덱스 10개, 문자열 64바이트 색인, 인덱스는 넣기 전에 생성 | 표현식 언어(산술, `in`, 논리). 사전 색인 불필요. 드문 조건은 `FILTER-EF` 조정 | 해당 없음(목록에서 모델이 고름) |
+| 공개 경계 반영 속도 (ADR-045 결정 2) | 비동기라 draft로 내린 글이 "수 분" 더 검색될 수 있다 | `VREM` 즉시 반영 | KV 반영 지연만 있음(ops.md의 KV 지연과 같음) |
+| 비용 | 무료 한도 안(아래 추정) | 0원(무료 VM). 대신 VM 자원과 시간 | 0원. 대신 모델 입력 토큰이 글 수에 비례 |
+| 벤더 종속 | Cloudflare 전용 API(ADR-028이 인정한 종속). ADR-046의 채팅 줄과 장부(DO)로 이탈 목록이 이미 늘어서, 하나 더 느는 것 | 오픈 소스 Redis. 어디로든 옮긴다 | 없음 |
+| 학습과 포트폴리오 | 낮음(관리형 바인딩) | 높음. 지금 공부 중인 Redis 8과 맞물리고, HNSW 파라미터(M, EF, Q8)와 필터를 직접 다룬다 | 낮음 |
+| 이전 경로 | 원본 MDX를 다시 임베딩해 채운다 | 같음 | 해당 없음 |
+
+"벡터는 캐시, 원본은 git"(ADR-028)은 A와 B 모두에 그대로 적용된다. 어느 쪽이든 `npm run deploy`의 CORPUS KV 업로드처럼 **발행된 것만 올리고 나머지는 지우는** 동기화가 필요하고(ADR-045 결정 2, C9K-264), 저장소를 바꾸는 비용은 재임베딩 한 번이다.
+
+**규모 추정** (계산은 문서의 식을 따랐고, 청크 수는 가정이다)
+
+- 가정: 글자 487,840자를 청크당 약 250-1,000자로 자르면 500-2,000개. 위쪽 2,000개, 1024차원으로 잡는다.
+- A: 저장 2,000 x 1,024 = 약 205만 stored dimensions로 무료 500만 안이다. 월 쿼리 Q는 `(Q + 2,000) x 1,024 <= 3,000만`에서 약 27,000회까지 무료다. ADR-024의 턴 한도 규모에서는 남는다.
+- B: 벡터 1,024바이트(Q8) + 링크 약 300바이트(`(16*2 + 16*0.33) x 8`) = 원소당 약 1.3KB에 이름과 속성이 붙는다. 2,000개면 수 MB다. 24GB 노드에서 메모리는 쟁점이 아니고, 쟁점은 경로와 운영이다.
+
+**권고**
+
+**지금은 C를 유지하고, 켤 때가 오면 A로 켠다. B는 프로덕션 경로가 아니라 학습 트랙으로 쓴다.**
+
+1. 트리거가 걸리지 않았다. 발행 글이 0편이고 ADR-045가 수십 편 규모에서 임베딩 검색을 이미 기각했다. 벡터 저장소를 지금 고르는 것은 쓸 데가 없는 인프라를 먼저 짓는 일이다.
+2. 켤 때 A를 권하는 이유는 네트워크 경로다. B는 beta 기능(Workers VPC)과 평문 TCP, 아직 없는 Tunnel, 단일 노드를 채팅 읽기 경로에 끼운다. 채용담당자가 실패 화면을 보는 것이 더 비싼 사고라는 ADR-045 결정 6의 판단과 맞지 않는다. 규모가 작아 A의 비용과 한도는 문제가 되지 않는다.
+3. B의 학습 가치는 프로덕션 밖에서 얻는다. ADR-039의 로컬 런타임은 같은 유스케이스에 어댑터만 바꿔 끼우는 구조라, 검색 포트를 하나 두고 로컬에서는 이미 떠 있는 Redis 컨테이너로, 프로덕션에서는 Vectorize로 구현하면 두 저장소를 같은 질의 세트로 비교할 수 있다. 다만 이것은 포트를 하나 더 만드는 일이라 RAG를 실제로 켤 때 같이 판단한다.
+4. B를 프로덕션에서 다시 볼 조건: Workers VPC가 GA가 되고 TLS를 지원할 때, 또는 K3s에 다른 이유로 HTTPS API가 이미 서 있어서(ADR-044) 검색을 그 뒤에 붙이는 비용이 작아질 때, 또는 Vectorize의 필터 한도(인덱스 10개, 64바이트)에 실제로 걸릴 때.
+
+**찬규님이 정할 것**
+
+| 결정 | 선택지 | 이 ADR의 권고 |
+|------|--------|---------------|
+| RAG를 켜는 조건 | ADR-026의 발행 글 30편 / ADR-045의 수백 편 / 다른 신호(예: 목록 주입 토큰이 턴당 상한을 넘을 때) | ADR-045 쪽으로 통일하되, 측정 가능한 신호를 하나 정한다 |
+| 켤 때의 저장소 | A / B | A |
+| B를 학습 트랙으로 둘지 | 로컬 런타임에 검색 포트와 Redis 어댑터 / 블로그 밖 별도 실습 / 안 함 | RAG를 켤 때 함께 판단 |
+| 임베딩 모델 | 아래 열린 질문 | 정하지 않음 |
+
+**열린 질문: 임베딩 모델** (이 ADR은 정하지 않는다)
+
+| 후보 | 근거 | 걸리는 점 |
+|------|------|----------|
+| Workers AI `bge-m3` | Worker 안에서 끝남, 다국어 설명, 무료 일 10,000 Neurons | 출력 차원과 한국어 지원이 Cloudflare 문서에 적혀 있지 않다 |
+| Workers AI `embeddinggemma-300m` / `-2` | 100개 이상 언어(300m), 768차원(-2) | 300m은 beta. 한국어 품질 미측정 |
+| Workers AI `qwen3-embedding-0.6b` | 같은 가격대 | 차원과 언어가 문서에 없다 |
+| Voyage `voyage-4` 계열 | Anthropic 문서의 안내, 첫 2억 토큰 무료 | 외부 키와 호출 경로가 하나 는다. 2048차원을 고르면 Vectorize 한도(1,536)를 넘는다 |
+
+어느 저장소든 차원은 모델이 정하고, Vectorize는 인덱스를 만든 뒤 차원을 바꿀 수 없다. **모델을 먼저 정하고 인덱스를 만든다.** ADR-026 3인 리뷰가 지적한 "한국어 임베딩 정밀도 미검증"은 아직 그대로다. 정하기 전에 실제 글과 면접 답변 몇 쌍으로 검색 품질을 재 보는 것이 순서다.
+
+**확인하지 못한 것**
+
+- Vector Set이 Redis core에 들어 있는지. 문서는 "data type"이라고만 하고, 로컬 `MODULE LIST`에는 `vectorset`이 모듈로 보인다. 함께 실려 나오는 내장 모듈로 보이지만 문서로 확인하지 못했다.
+- Vector Set의 거리 함수. 문서에서 cosine이라는 명시를 찾지 못했다. 같은 집합의 벡터가 모두 같은 차원이어야 하는지도 명시를 찾지 못했다.
+- Vector Set의 RDB/AOF, 복제에 관한 별도 서술. 성능 문서의 "그래프를 통째로 저장하고 읽는다"만 확인했다.
+- `bge-m3`의 출력 차원(Cloudflare 문서에 없음)과 가격 표기 불일치(가격 페이지 $0.012, 모델 페이지 $0.0118).
+- Vectorize 네임스페이스 한도의 문서 간 불일치(한도 페이지 Free 1,000 / Paid 50,000, 삽입 페이지 1,000).
+- Vectorize에 전체 벡터를 내보내는 기능. list-vectors 페이지 한도(1,000)만 보였다. 원본이 git이라 이전에는 필요 없다.
+- 청크 수, 메모리, 무료 쿼리 횟수는 위의 가정에서 나온 추정이다.
+- K3s 노드와 파드의 실제 상태(tailnet 안이라 이 세션에서 보지 않았다).
+
+**출처** (2026-12-04 열람)
+
+- [R1] https://redis.io/docs/latest/commands/vadd/
+- [R2] https://redis.io/docs/latest/commands/vsim/
+- [R3] https://redis.io/docs/latest/commands/vsetattr/
+- [R4] https://redis.io/docs/latest/develop/data-types/vector-sets/
+- [R5] https://redis.io/docs/latest/develop/data-types/vector-sets/filtered-search/
+- [R6] https://redis.io/docs/latest/develop/data-types/vector-sets/memory/
+- [R7] https://redis.io/docs/latest/develop/data-types/vector-sets/performance/
+- [V1] https://developers.cloudflare.com/vectorize/platform/pricing/
+- [V2] https://developers.cloudflare.com/vectorize/platform/limits/
+- [V3] https://developers.cloudflare.com/vectorize/reference/metadata-filtering/
+- [V4] https://developers.cloudflare.com/vectorize/best-practices/create-indexes/
+- [V5] https://developers.cloudflare.com/vectorize/best-practices/insert-vectors/
+- [W1] https://developers.cloudflare.com/workers/runtime-apis/tcp-sockets/
+- [W2] https://developers.cloudflare.com/workers-vpc/
+- [W3] https://developers.cloudflare.com/workers-vpc/configuration/vpc-networks/
+- [E1] https://platform.claude.com/docs/en/build-with-claude/embeddings
+- [E2] https://developers.cloudflare.com/workers-ai/models/
+- [E3] https://developers.cloudflare.com/workers-ai/platform/pricing/
+- [E4] https://docs.voyageai.com/docs/pricing
