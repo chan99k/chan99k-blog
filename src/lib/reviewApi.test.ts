@@ -10,6 +10,9 @@ import {
   classifySession,
   decideCandidate,
   listReview,
+  listExpressions,
+  refParts,
+  unapproveExpression,
   MAX_APPROVED_CHARS,
   statusLabel,
   type ReviewGroup,
@@ -153,5 +156,37 @@ describe("decideInList (C9K-451)", () => {
     const r = decideInList(list(), "s1", "zzz");
     expect(r.focusKey).toBeNull();
     expect(r.list.pending).toHaveLength(2);
+  });
+});
+
+describe("승인 취소 (C9K-467)", () => {
+  it("목록은 표현 경로를 GET 하고, 워커의 404 는 null(로컬 전용)이다", async () => {
+    const fetch = mockFetch(json(200, { expressions: [] }), json(404, { error: "NOT_FOUND" }));
+    expect(await listExpressions()).toEqual([]);
+    expect(fetch).toHaveBeenCalledWith("/api/admin/interview/review/expressions", { credentials: "include" });
+    expect(await listExpressions()).toBeNull();
+  });
+
+  it("목록의 403 은 던져서 로그인 안내로 이어진다", async () => {
+    mockFetch(json(403, { error: "ACCESS_FORBIDDEN", message: "소유자 전용" }));
+    const error = await listExpressions().catch((e: unknown) => e);
+    expect(needsOwnerLogin(error)).toBe(true);
+  });
+
+  it("취소는 세션 id 와 후보 id 로 나눈 경로에 POST 한다", async () => {
+    const fetch = mockFetch(json(200, { expression: { ref: `${ID}:c2`, status: "draft" } }));
+    const expression = await unapproveExpression(`${ID}:c2`);
+    expect(expression.status).toBe("draft");
+    expect(fetch).toHaveBeenCalledWith(`/api/admin/interview/review/expressions/${ID}/c2/unapprove`, {
+      method: "POST",
+      credentials: "include",
+    });
+  });
+
+  it("ref 모양이 틀리면 요청하지 않는다", async () => {
+    const fetch = mockFetch();
+    expect(refParts("../x:c1")).toBeNull();
+    await expect(unapproveExpression("../x:c1")).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

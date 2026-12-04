@@ -17,8 +17,13 @@ import {
   EXPORT_HINT,
   truncatedNote,
   listReview,
+  listExpressions,
   MAX_APPROVED_CHARS,
+  UNAPPROVE_HINT,
+  UNAPPROVE_LOCAL_ONLY,
+  unapproveExpression,
   type CandidateView,
+  type Expression,
   type ClassifyResult,
   type ReviewGroup,
   type ReviewList,
@@ -66,7 +71,10 @@ export default function ReviewScreen() {
         </header>
 
         {state.phase === "ready" ? (
-          <ReviewBody list={state.data} onChange={setList} loginHref={login} />
+          <>
+            <ReviewBody list={state.data} onChange={setList} loginHref={login} />
+            <ApprovedExpressions loginHref={login} />
+          </>
         ) : (
           <LoadNotice state={state} loginHref={login} subject="승인 화면" />
         )}
@@ -398,6 +406,124 @@ function Unclassified({
           {busy ? "뽑는 중… (30초쯤 걸립니다)" : "이 면접에서 후보 뽑기"}
         </button>
       </div>
+      <ProblemLine problem={problem} loginHref={loginHref} />
+    </li>
+  );
+}
+
+/**
+ * 승인한 표현 (C9K-467). 표현 파일(content/expressions/)을 보여 주고, published 인 것은 승인을 취소할 수 있다.
+ * 취소는 파일을 지우지 않고 status 를 draft 로 내린다. 표현 파일은 git 에 있어 로컬 서버만 이 목록을 준다.
+ * 워커(라이브)에서는 목록이 null 이고 안내 한 줄만 그린다
+ */
+function ApprovedExpressions({ loginHref }: { loginHref: string }) {
+  const [items, setItems] = useState<Expression[] | null | undefined>(undefined);
+  const [problem, setProblem] = useState<Problem | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    listExpressions().then(
+      (list) => live && setItems(list),
+      (e: unknown) => {
+        if (!live) return;
+        setItems(null);
+        setProblem(problemOf(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  function changed(next: Expression) {
+    setItems((all) => all?.map((e) => (e.ref === next.ref ? next : e)) ?? all);
+  }
+
+  return (
+    <section aria-labelledby="review-approved" className="mt-12">
+      <h2 id="review-approved" className="code-label mb-2">
+        {"// 승인한 표현"}
+      </h2>
+      <p className="mb-4 text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+        승인을 취소하면 파일은 남기고 draft 로 내립니다. 다시 published 로 바꾸면 되돌릴 수 있습니다.
+      </p>
+      {items === undefined ? (
+        <p className="text-meta text-[var(--text-muted)]" style={LABEL}>
+          불러오는 중…
+        </p>
+      ) : problem ? (
+        <ProblemLine problem={problem} loginHref={loginHref} />
+      ) : items === null ? (
+        <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+          {UNAPPROVE_LOCAL_ONLY}
+        </p>
+      ) : items.length === 0 ? (
+        <p className="text-body leading-relaxed text-[var(--text-secondary)]" style={BODY}>
+          표현 파일이 없습니다.
+        </p>
+      ) : (
+        <ul className="flex flex-col">
+          {items.map((expression) => (
+            <ApprovedItem key={expression.ref} expression={expression} onChanged={changed} loginHref={loginHref} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ApprovedItem({
+  expression,
+  onChanged,
+  loginHref,
+}: {
+  expression: Expression;
+  onChanged: (next: Expression) => void;
+  loginHref: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+
+  async function cancel() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      onChanged(await unapproveExpression(expression.ref));
+      setDone(true);
+    } catch (e) {
+      setProblem(problemOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <li className="flex flex-col gap-2 border-b border-[var(--border-subtle)] py-4 first:border-t">
+      <p className="text-meta text-[var(--text-muted)]" style={LABEL}>
+        {expression.approvedAt} 승인 / {expression.status}
+      </p>
+      {/* 승인한 문단 그대로다. 서식을 해석하지 않는다 */}
+      <p className="whitespace-pre-wrap leading-relaxed text-[var(--text-primary)]" style={BODY}>
+        {expression.text}
+      </p>
+      {expression.status === "published" ? (
+        <div className="text-meta" style={LABEL}>
+          <button
+            type="button"
+            onClick={() => void cancel()}
+            disabled={busy}
+            className="min-h-11 underline underline-offset-4 disabled:opacity-50"
+          >
+            승인 취소
+          </button>
+        </div>
+      ) : null}
+      {done ? (
+        <p role="status" className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+          {UNAPPROVE_HINT}
+        </p>
+      ) : null}
       <ProblemLine problem={problem} loginHref={loginHref} />
     </li>
   );

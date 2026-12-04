@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { answerPlainText, type ChatAnswer, type HistoryTurn } from "@/lib/chatApi";
 import { focusAfterSourceClose } from "@/lib/citeCard";
 
 /**
@@ -11,14 +12,30 @@ import { focusAfterSourceClose } from "@/lib/citeCard";
  *   있는 것만 그리고 세므로(ChatBar), 사라진 것만 남은 대화는 "대화 이어 보기"도 뜨지 않는다(C9K-407 결정 7)
  * - 같은 질문은 한 번만 쌓는다. 다시 고르면 그 턴을 맨 아래로 옮긴다. 턴 수에는 상한(MAX_MESSAGES)이 있고
  *   읽을 때도 적용한다(저장소를 직접 고쳐 길게 만들어도 화면은 상한만큼만 그린다)
- * - 서버에는 아무것도 보내지 않는다
+ * - 미리 쓴 답의 턴은 서버에 아무것도 보내지 않는다
+ * - 초대 채팅의 턴(kind: "chat", 조각 5)은 이 탭의 메모리에만 둔다. 저장소에 넣지 않아서 새로 고치면 사라진다.
+ *   방문자가 쓴 글자와 모델의 답을 브라우저 저장소에도 남기지 않으려는 선택이다(ADR-045 결정 4 의 취지)
  * - 펴짐과 접힘은 저장하지 않는다. 새로 고치면 접힌 채로 "대화 이어 보기"가 뜬다
  * - 저장소 접근은 모두 try 로 감싼다. 막힌 브라우저에서도 이 탭 안에서는 대화가 이어진다
  */
-export interface ConversationMessage {
+export interface FaqMessage {
+  kind: "faq";
   key: string;
   faqId: string;
 }
+
+/** 초대 채팅의 턴. streaming 동안의 text 는 검증 전 글자라 answer 가 오면 버린다 */
+export interface ChatMessage {
+  kind: "chat";
+  key: string;
+  question: string;
+  phase: "streaming" | "done" | "failed";
+  text: string;
+  answer: ChatAnswer | null;
+  error: string;
+}
+
+export type ConversationMessage = FaqMessage | ChatMessage;
 
 export interface OpenSource {
   messageKey: string;
@@ -53,7 +70,8 @@ const listeners = new Set<() => void>();
 
 function persist(): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state.messages.map((m) => m.faqId)));
+    const ids = state.messages.flatMap((m) => (m.kind === "faq" ? [m.faqId] : []));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
   } catch {
     // 저장하지 못해도 이 탭에서는 계속 쓴다
   }
@@ -70,7 +88,7 @@ function hydrate(): void {
         .filter((id): id is string => typeof id === "string")
         .filter((id, i, all) => all.lastIndexOf(id) === i)
         .slice(-MAX_MESSAGES);
-      const messages = unique.map((faqId) => ({ key: `m${(counter += 1)}`, faqId }));
+      const messages = unique.map<ConversationMessage>((faqId) => ({ kind: "faq", key: `m${(counter += 1)}`, faqId }));
       if (messages.length > 0) state = { ...state, messages };
     }
   } catch {
@@ -110,11 +128,54 @@ export function readConversation(): ConversationState {
  */
 export function askPreset(faqId: string): void {
   getSnapshot();
-  const existing = state.messages.find((m) => m.faqId === faqId);
-  const message = existing ?? { key: `m${(counter += 1)}`, faqId };
-  const messages = [...state.messages.filter((m) => m.faqId !== faqId), message].slice(-MAX_MESSAGES);
+  const isThis = (m: ConversationMessage) => m.kind === "faq" && m.faqId === faqId;
+  const existing = state.messages.find(isThis);
+  const message: ConversationMessage = existing ?? { kind: "faq", key: `m${(counter += 1)}`, faqId };
+  const messages = [...state.messages.filter((m) => !isThis(m)), message].slice(-MAX_MESSAGES);
   emit({ ...state, messages, expanded: true });
   persist();
+}
+
+/** 초대 채팅의 질문 턴을 더하고 대화창을 편다. 답은 흘러오는 대로 appendChat 이 붙인다 */
+export function startChat(question: string): string {
+  getSnapshot();
+  const key = `m${(counter += 1)}`;
+  const message: ChatMessage = { kind: "chat", key, question, phase: "streaming", text: "", answer: null, error: "" };
+  emit({ ...state, messages: [...state.messages, message].slice(-MAX_MESSAGES), expanded: true });
+  return key;
+}
+
+function updateChat(key: string, change: (m: ChatMessage) => ChatMessage): void {
+  getSnapshot();
+  let changed = false;
+  const messages = state.messages.map((m) => {
+    if (m.kind !== "chat" || m.key !== key) return m;
+    changed = true;
+    return change(m);
+  });
+  if (changed) emit({ ...state, messages });
+}
+
+export function appendChat(key: string, chunk: string): void {
+  updateChat(key, (m) => (m.phase === "streaming" ? { ...m, text: m.text + chunk } : m));
+}
+
+export function finishChat(key: string, answer: ChatAnswer): void {
+  updateChat(key, (m) => ({ ...m, phase: "done", text: "", answer }));
+}
+
+/** 흘린 글자는 버린다(검증 전 글자다). 실패 문구만 남긴다 */
+export function failChat(key: string, error: string): void {
+  updateChat(key, (m) => ({ ...m, phase: "failed", text: "", answer: null, error }));
+}
+
+/** 이 턴 앞의 끝난 채팅 턴. 지난 대화로 워커에 보낸다(워커가 6턴, 1200자로 자른다) */
+export function chatHistory(exceptKey: string): HistoryTurn[] {
+  return getSnapshot().messages.flatMap((m) =>
+    m.kind === "chat" && m.key !== exceptKey && m.phase === "done" && m.answer
+      ? [{ question: m.question, answer: answerPlainText(m.answer) }]
+      : [],
+  );
 }
 
 export function setExpanded(expanded: boolean): void {

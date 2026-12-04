@@ -53,6 +53,22 @@ export const SOURCE_KIND_LABEL: Record<FaqSource["kind"], string> = { post: "글
 
 export const HANDWRITTEN_LABEL = "직접 쓴 답변";
 
+/** 모델 답(초대 채팅)의 표시. 프리셋과 같은 부품으로 그리고 이 표시만 다르다(C9K-409 결정 6) */
+export const MODEL_ANSWER_LABEL = "공개된 글로 AI가 만든 답변";
+
+/**
+ * 모델 답의 출처는 글과 프로젝트 말고도 미리 쓴 답, 승인한 표현, 소개를 가리킬 수 있다(워커 Citation.ts 의 SourceKind).
+ * 모르는 종류는 "자료"로 보인다
+ */
+const EXTRA_KIND_LABEL: Record<string, string> = { faq: "미리 쓴 답", expression: "직접 쓴 답변", about: "소개" };
+
+export function sourceKindLabel(kind: string): string {
+  // 자기 속성만 본다. "toString" 같은 상속 속성 이름이 와도 함수가 글자로 나가지 않게 한다
+  if (Object.hasOwn(SOURCE_KIND_LABEL, kind)) return (SOURCE_KIND_LABEL as Record<string, string>)[kind];
+  if (Object.hasOwn(EXTRA_KIND_LABEL, kind)) return EXTRA_KIND_LABEL[kind];
+  return "자료";
+}
+
 // ─────────────────────────────────────────────────────────────
 // 받은 JSON 검사
 // ─────────────────────────────────────────────────────────────
