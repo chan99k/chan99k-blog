@@ -70,12 +70,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            workers/interview/package-lock.json
-      # vite 가 상위의 루트 postcss.config.mjs 를 찾아 @tailwindcss/postcss 를 요구한다.
-      # 루트 의존성이 없으면 워커 테스트가 PostCSS 설정 로드에서 실패한다
-      - run: npm ci
+          cache-dependency-path: workers/interview/package-lock.json
+      # 루트 의존성은 설치하지 않는다. 워커 vitest 는 루트 postcss.config.mjs 탐색을 끊어 두었다
+      # (workers/interview/vitest.config.ts 의 css.postcss, C9K-464)
       - run: npm ci
         working-directory: workers/interview
       - run: npm test
