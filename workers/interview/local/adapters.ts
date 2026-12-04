@@ -253,9 +253,13 @@ export function fileExpressionStore(repoRoot: string): ExpressionStore {
     },
     setStatus: async (ref, status) => {
       // ref 는 파일 하나에만 있어야 한다. 손으로 복사해 둘이 됐으면 둘 다 바꾼다. 하나라도 published 로 남으면 공개된다
-      for (const f of await readAll()) {
-        if (f.expression?.ref !== ref) continue;
-        const next = withStatus(f.raw, status);
+      const targets = (await readAll()).filter((f) => f.expression?.ref === ref);
+      const writes = targets.map((f) => ({ f, next: withStatus(f.raw, status) }));
+      // 읽은 파일을 고쳐 쓰지 못하면 조용히 넘기지 않는다. 넘기면 응답은 바뀌었다고 하는데 파일은 그대로다(PR #61 리뷰 중간 1).
+      // 하나라도 못 쓰면 아무것도 쓰지 않고 500 으로 올린다
+      const stuck = writes.filter((w) => w.next === null).map((w) => path.basename(w.f.file));
+      if (stuck.length > 0) throw new Error(`표현 파일의 status 를 고쳐 쓰지 못했습니다: ${stuck.join(", ")}`);
+      for (const { f, next } of writes) {
         if (next !== null && next !== f.raw) await writeFile(f.file, next, "utf8");
       }
     },

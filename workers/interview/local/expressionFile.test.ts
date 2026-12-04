@@ -58,6 +58,31 @@ describe("velite 가 받는 다른 모양 (C9K-469 L-d)", () => {
   });
 });
 
+describe("줄바꿈이 섞인 파일 (PR #61 리뷰 중간 1)", () => {
+  // 첫 줄만 CRLF 이고 나머지가 LF 인 파일, 첫 줄이 LF 이고 일부만 CRLF 인 파일
+  const mixedA = `---\r\nref: "${SID}:c1"\napprovedAt: 2026-12-03\nstatus: published\n---\n\n본문\n`;
+  const mixedB = `---\nref: "${SID}:c1"\r\napprovedAt: 2026-12-03\nstatus: published\r\n---\n\n본문\n`;
+
+  it("읽히는 파일은 고쳐 쓸 수도 있고, 각 줄의 줄바꿈을 지킨다", () => {
+    for (const raw of [mixedA, mixedB]) {
+      expect(readExpressionFile(raw)?.status).toBe("published");
+      const next = withStatus(raw, "draft");
+      expect(next).toBe(raw.replace("status: published", "status: draft"));
+      expect(readExpressionFile(next!)?.status).toBe("draft");
+    }
+  });
+
+  it("status 줄이 없으면 닫는 줄 앞에 그 앞 줄의 줄바꿈으로 넣는다", () => {
+    const raw = `---\r\nref: "${SID}:c1"\r\napprovedAt: 2026-12-03\n---\n본문\n`;
+    expect(withStatus(raw, "draft")).toBe(`---\r\nref: "${SID}:c1"\r\napprovedAt: 2026-12-03\nstatus: draft\n---\n본문\n`);
+  });
+
+  it("frontmatter 가 없거나 닫히지 않으면 null 이다", () => {
+    expect(withStatus("본문만 있는 파일", "draft")).toBeNull();
+    expect(withStatus("---\nref: x\n", "draft")).toBeNull();
+  });
+});
+
 describe("withStatus", () => {
   it("status 줄만 바꾸고 나머지 바이트는 그대로 둔다", () => {
     expect(withStatus(fileOf("c1", "published"), "draft")).toBe(fileOf("c1", "draft"));
@@ -160,6 +185,17 @@ describe("fileExpressionStore 와 승인 취소", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it("줄바꿈이 섞인 파일도 승인 취소 뒤 다시 읽으면 draft 다 (PR #61 리뷰 중간 1)", async () => {
+    const raw = `---\r\nref: "${SID}:c1"\napprovedAt: 2026-12-03\nstatus: published\n---\n\n본문\n`;
+    const repo = await repoWith({ [`${SID}-c1.md`]: raw });
+    const expressions = fileExpressionStore(repo);
+    const result = await unapproveExpression({ keys, expressions }, { keyId: OWNER_KEY, sessionId: SID, candidateId: "c1" });
+    expect(result.status).toBe("draft");
+    const after = await readFile(path.join(repo, "content", "expressions", `${SID}-c1.md`), "utf8");
+    expect(readExpressionFile(after)?.status).toBe("draft");
+    expect((await expressions.find(`${SID}:c1`))?.status).toBe("draft");
   });
 
   it("디렉터리가 없으면 빈 목록이다", async () => {

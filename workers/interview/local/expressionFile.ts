@@ -42,24 +42,24 @@ export function readExpressionFile(raw: string): Expression | null {
 }
 
 /**
- * frontmatter 의 status 줄만 바꾼 본문. 나머지 바이트(BOM, 줄바꿈, ref, approvedAt, 본문)는 그대로 둔다. git diff 에
- * status 한 줄만 보이게 하려고 직렬화기(serializeFrontmatter)로 다시 쓰지 않는다. 줄바꿈은 첫 줄의 것을 따른다
- * (CRLF 파일에 LF 줄을 섞지 않는다, C9K-469 L-d).
- * status 줄이 없으면(velite 기본값 draft) 닫는 구분선 앞에 넣는다. frontmatter 가 없으면 null 이다
+ * frontmatter 의 status 줄만 바꾼 본문. 나머지 바이트(BOM, 각 줄의 줄바꿈, ref, approvedAt, 본문)는 그대로 둔다. git diff 에
+ * status 한 줄만 보이게 하려고 직렬화기(serializeFrontmatter)로 다시 쓰지 않는다.
+ *
+ * 닫는 구분선은 readExpressionFile 과 같은 관용도로 찾는다(`---` 로 시작하는 첫 줄, 줄바꿈은 LF 든 CRLF 든). 읽기는
+ * 되는데 쓰기가 null 이면 승인 취소가 published 를 남기기 때문이다(PR #61 리뷰 중간 1). 줄바꿈은 줄마다 원래 것을 지킨다.
+ * status 줄이 없으면(velite 기본값 draft) 닫는 구분선 앞에 넣고, 그 앞 줄의 줄바꿈을 쓴다. frontmatter 가 없으면 null 이다
  */
 export function withStatus(raw: string, status: ExpressionStatus): string | null {
   const bom = raw.startsWith(BOM) ? BOM : "";
-  const text = raw.slice(bom.length);
-  const eol = text.startsWith("---\r\n") ? "\r\n" : text.startsWith("---\n") ? "\n" : null;
-  if (eol === null) return null;
-  const open = 3 + eol.length;
-  const end = text.indexOf(`${eol}---`, open - eol.length);
-  if (end === -1) return null;
-  const block = end < open ? "" : text.slice(open, end);
-  const rest = text.slice(end);
-  const lines = block === "" ? [] : block.split(eol);
-  const at = lines.findIndex((line) => /^status\s*:/.test(line));
-  if (at === -1) lines.push(`status: ${status}`);
-  else lines[at] = `status: ${status}`;
-  return `${bom}---${eol}${lines.join(eol)}${rest}`;
+  // 줄과 그 줄의 줄바꿈을 짝으로 나눈다. 마지막 조각은 줄바꿈이 없을 수 있다
+  const parts = raw.slice(bom.length).split(/(\r?\n)/);
+  const lines: { text: string; eol: string }[] = [];
+  for (let i = 0; i < parts.length; i += 2) lines.push({ text: parts[i], eol: parts[i + 1] ?? "" });
+  if (lines.length < 2 || lines[0].text !== "---" || lines[0].eol === "") return null;
+  const close = lines.findIndex((line, i) => i > 0 && line.text.startsWith("---"));
+  if (close === -1) return null;
+  const at = lines.findIndex((line, i) => i > 0 && i < close && /^status\s*:/.test(line.text));
+  if (at !== -1) lines[at] = { text: `status: ${status}`, eol: lines[at].eol };
+  else lines.splice(close, 0, { text: `status: ${status}`, eol: lines[close - 1].eol });
+  return bom + lines.map((line) => line.text + line.eol).join("");
 }
