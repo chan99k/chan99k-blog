@@ -6,6 +6,7 @@ import type {
   CorpusReader,
   DrillSelector,
   DrillStore,
+  ExpressionStore,
   InviteTokenReader,
   KeyStore,
   Notifier,
@@ -16,8 +17,10 @@ import type {
   UsageCounter,
 } from "../src/application/ports";
 import type { KeyRecord } from "../src/domain/access/KeyRecord";
+import type { Expression } from "../src/domain/interview/Expression";
 import type { Session } from "../src/domain/interview/Session";
 import type { PostEvent } from "../src/domain/post/PostLifecycle";
+import { readExpressionFile, withStatus } from "./expressionFile";
 import { parseFrontmatter, serializeFrontmatter } from "./frontmatter";
 
 /**
@@ -209,6 +212,39 @@ export function filePostStore(repoRoot: string): PostStore {
       await writeFile(targetPath, serializeFrontmatter(record.frontmatter, record.body), "utf8");
       // category가 바뀌어 경로가 옮겨진 경우에만 옛 파일을 지운다(이동).
       if (existingPath && existingPath !== targetPath) await unlink(existingPath);
+    },
+  };
+}
+
+/**
+ * 승인한 표현 파일(C9K-467). `content/expressions/*.md` 를 읽고 status 줄만 바꾼다. 파일을 만들거나
+ * 지우지 않는다. 쓰는 대상은 그 디렉터리를 읽어 찾은 파일뿐이라, 요청의 값으로 경로를 만들지 않는다.
+ * 읽지 못하는 파일은 목록에서 뺀다. velite 빌드(--strict)가 그 파일을 따로 막는다.
+ */
+export function fileExpressionStore(repoRoot: string): ExpressionStore {
+  const dir = path.join(repoRoot, "content", "expressions");
+
+  async function readAll(): Promise<{ file: string; raw: string; expression: Expression | null }[]> {
+    const names = await readdir(dir).catch(() => [] as string[]);
+    const out = [];
+    for (const name of names.filter((n) => n.endsWith(".md")).sort()) {
+      const file = path.join(dir, name);
+      const raw = await readFile(file, "utf8");
+      out.push({ file, raw, expression: readExpressionFile(raw) });
+    }
+    return out;
+  }
+
+  return {
+    list: async () => (await readAll()).flatMap((f) => (f.expression ? [f.expression] : [])),
+    find: async (ref) => (await readAll()).find((f) => f.expression?.ref === ref)?.expression ?? null,
+    setStatus: async (ref, status) => {
+      // ref 는 파일 하나에만 있어야 한다. 손으로 복사해 둘이 됐으면 둘 다 바꾼다. 하나라도 published 로 남으면 공개된다
+      for (const f of await readAll()) {
+        if (f.expression?.ref !== ref) continue;
+        const next = withStatus(f.raw, status);
+        if (next !== null && next !== f.raw) await writeFile(f.file, next, "utf8");
+      }
     },
   };
 }

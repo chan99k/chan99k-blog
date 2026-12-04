@@ -3,6 +3,10 @@ import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { budgetPrefix } from "../../src/infrastructure/kv/KvBudgetLedger";
 import { candidateKey } from "../../src/infrastructure/kv/KvCandidateStore";
+import type { ExpressionStore } from "../../src/application/ports";
+import type { Expression } from "../../src/domain/interview/Expression";
+import { createApp } from "../../src/interfaces/http/app";
+import { containerFor } from "../../src/interfaces/http/container";
 import { CLASSIFY_COST_TURNS, MONTHLY_BUDGET_KRW, COST_PER_TURN_KRW } from "../../src/domain/budget/BudgetPolicy";
 
 const ME = "owner:review@example.com";
@@ -83,6 +87,8 @@ const ROUTES: [string, string][] = [
   ["GET", "/review"],
   ["POST", `/review/sessions/${UNKNOWN_ID}/classify`],
   ["POST", `/review/sessions/${UNKNOWN_ID}/candidates/c1`],
+  ["GET", "/review/expressions"],
+  ["POST", `/review/expressions/${UNKNOWN_ID}/c1/unapprove`],
 ];
 
 describe("승인 API 의 인증 게이팅 (ADR-036, ADR-045 결정 1)", () => {
@@ -222,5 +228,78 @@ describe("뽑기, 승인, 다시 보기, 지우기", () => {
   it("없는 세션의 후보는 404 다", async () => {
     expect((await decide(UNKNOWN_ID, "c1", { decision: "discard" })).status).toBe(404);
     expect((await classify(UNKNOWN_ID)).status).toBe(404);
+  });
+});
+
+describe("승인 취소 (C9K-467)", () => {
+  const REF = `${UNKNOWN_ID}:c1`;
+
+  /** 표현 파일 저장소를 꽂은 앱. 로컬 서버가 하는 일을 워커 어댑터 위에서 흉내 낸다 */
+  function appWithExpressions() {
+    const files = new Map<string, Expression>([
+      [REF, { ref: REF, approvedAt: "2026-12-03", status: "published", text: "덤프로 원인을 찾았습니다." }],
+    ]);
+    const writes: string[] = [];
+    const expressions: ExpressionStore = {
+      list: async () => [...files.values()],
+      find: async (ref) => files.get(ref) ?? null,
+      setStatus: async (ref, status) => {
+        writes.push(`${ref}=${status}`);
+        const found = files.get(ref);
+        if (found) files.set(ref, { ...found, status });
+      },
+    };
+    const app = createApp({
+      resolve: (e) => ({ ...containerFor(e), expressions }),
+      fallback: (c) => c.notFound(),
+    });
+    const call = (method: string, path: string, as: string | null) =>
+      app.request(`${BASE}${path}`, { method, headers: as ? { cookie: as } : {} }, env);
+    return { files, writes, call };
+  }
+
+  it("소유자가 취소하면 표현이 남은 채 draft 로 바뀐다", async () => {
+    const { files, call } = appWithExpressions();
+    const res = await call("POST", `/review/expressions/${UNKNOWN_ID}/c1/unapprove`, cookie);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { expression: Expression }).expression.status).toBe("draft");
+    expect(files.get(REF)?.status).toBe("draft");
+    const listed = await call("GET", "/review/expressions", cookie);
+    expect(((await listed.json()) as { expressions: Expression[] }).expressions.map((e) => e.status)).toEqual(["draft"]);
+  });
+
+  it.each([
+    ["쿠키 없음", null, 401],
+    ["초대 링크의 쿠키", "reviewer", 403],
+  ])("%s 이면 거부하고 파일을 건드리지 않는다", async (_label, who, status) => {
+    const { files, writes, call } = appWithExpressions();
+    const as = who === "reviewer" ? reviewerCookie : null;
+    expect((await call("POST", `/review/expressions/${UNKNOWN_ID}/c1/unapprove`, as)).status).toBe(status);
+    expect((await call("GET", "/review/expressions", as)).status).toBe(status);
+    expect(writes).toEqual([]);
+    expect(files.get(REF)?.status).toBe("published");
+  });
+
+  it("위조한 토큰이면 401 이고 파일을 건드리지 않는다", async () => {
+    const { writes, call } = appWithExpressions();
+    const forged = `trial_token=${await sign(ME, "wrong-secret")}`;
+    expect((await call("POST", `/review/expressions/${UNKNOWN_ID}/c1/unapprove`, forged)).status).toBe(401);
+    expect(writes).toEqual([]);
+  });
+
+  it("없는 표현은 404, 모양이 틀린 id 는 400 이다", async () => {
+    const { writes, call } = appWithExpressions();
+    const missing = await call("POST", `/review/expressions/${UNKNOWN_ID}/c2/unapprove`, cookie);
+    expect(missing.status).toBe(404);
+    expect(((await missing.json()) as { error: string }).error).toBe("EXPRESSION_NOT_FOUND");
+    expect((await call("POST", `/review/expressions/${UNKNOWN_ID}/x1/unapprove`, cookie)).status).toBe(400);
+    expect((await call("POST", "/review/expressions/not-a-uuid/c1/unapprove", cookie)).status).toBe(400);
+    expect(writes).toEqual([]);
+  });
+
+  it("워커(표현 저장소 없음)에서는 소유자에게도 404 다. 표현 파일은 git 에 있어 워커가 쓸 곳이 없다", async () => {
+    expect((await SELF.fetch(`${BASE}/review/expressions`, { headers: { cookie } })).status).toBe(404);
+    const res = await SELF.fetch(`${BASE}/review/expressions/${UNKNOWN_ID}/c1/unapprove`, { method: "POST", headers: { cookie } });
+    expect(res.status).toBe(404);
   });
 });

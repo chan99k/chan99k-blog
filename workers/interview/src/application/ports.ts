@@ -11,6 +11,7 @@ import type {
   StoredReport,
 } from "../domain/interview/SessionRecord";
 import type { CandidateCounts, CandidateSet } from "../domain/interview/Candidate";
+import type { Expression, ExpressionStatus } from "../domain/interview/Expression";
 import type { PostEvent } from "../domain/post/PostLifecycle";
 import type { TokenUsage } from "../domain/budget/BudgetPolicy";
 import type { DocRef, PublicBundle, PublicDoc } from "../domain/chat/PublicCorpus";
@@ -278,6 +279,17 @@ export interface PostStore {
   list(): Promise<PostRecord[]>;
   find(slug: string): Promise<PostRecord | null>;
   save(record: PostRecord): Promise<void>;
+}
+
+/**
+ * 승인한 표현 파일(C9K-467). 저작 어드민의 PostStore 와 같이 **로컬 전용**이다: 정본이 git 의 파일이라
+ * 워커 컨테이너(containerFor)는 채우지 않고, 로컬 서버(local/server.ts)만 파일 어댑터를 꽂는다.
+ * 본문은 바꾸지 않는다. 바꾸는 것은 status 하나뿐이라 save 가 아니라 setStatus 다
+ */
+export interface ExpressionStore {
+  list(): Promise<Expression[]>;
+  find(ref: string): Promise<Expression | null>;
+  setStatus(ref: string, status: ExpressionStatus): Promise<void>;
 }
 
 /**

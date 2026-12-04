@@ -1,0 +1,108 @@
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { unapproveExpression } from "../src/application/usecases/UnapproveExpression";
+import type { KeyStore } from "../src/application/ports";
+import { fileExpressionStore, OWNER_KEY } from "./adapters";
+import { readExpressionFile, withStatus } from "./expressionFile";
+
+const SID = "11111111-1111-4111-8111-111111111111";
+// scripts/expressions-plan.mjs 의 expressionFile 이 만드는 모양 그대로다
+const fileOf = (candidateId: string, status: string) =>
+  `---\nref: "${SID}:${candidateId}"\napprovedAt: 2026-12-03\nstatus: ${status}\n---\n\n덤프로 원인을 찾고 캐시 크기를 줄였습니다.\n`;
+
+describe("readExpressionFile", () => {
+  it("내보내기 스크립트가 만든 파일을 읽는다", () => {
+    expect(readExpressionFile(fileOf("c1", "published"))).toEqual({
+      ref: `${SID}:c1`,
+      approvedAt: "2026-12-03",
+      status: "published",
+      text: "덤프로 원인을 찾고 캐시 크기를 줄였습니다.",
+    });
+  });
+
+  it("status 가 없으면 velite 처럼 draft 로 읽고, 모르는 값이나 깨진 파일은 null 이다", () => {
+    expect(readExpressionFile(fileOf("c1", "published").replace("status: published\n", ""))?.status).toBe("draft");
+    expect(readExpressionFile(fileOf("c1", "archived"))).toBeNull();
+    expect(readExpressionFile("본문만 있는 파일")).toBeNull();
+    expect(readExpressionFile(fileOf("c1", "published").replace(`${SID}:c1`, "../x"))).toBeNull();
+  });
+});
+
+describe("withStatus", () => {
+  it("status 줄만 바꾸고 나머지 바이트는 그대로 둔다", () => {
+    expect(withStatus(fileOf("c1", "published"), "draft")).toBe(fileOf("c1", "draft"));
+  });
+
+  it("status 줄이 없으면 frontmatter 끝에 넣는다", () => {
+    const without = fileOf("c1", "published").replace("status: published\n", "");
+    expect(withStatus(without, "draft")).toBe(fileOf("c1", "draft"));
+  });
+
+  it("본문에 status: 로 시작하는 줄이 있어도 frontmatter 만 바꾼다", () => {
+    const raw = `${fileOf("c1", "published")}status: published\n`;
+    expect(withStatus(raw, "draft")).toBe(`${fileOf("c1", "draft")}status: published\n`);
+  });
+});
+
+describe("fileExpressionStore 와 승인 취소", () => {
+  let root: string | null = null;
+  afterEach(async () => {
+    if (root) await rm(root, { recursive: true, force: true });
+    root = null;
+  });
+
+  async function repoWith(files: Record<string, string>): Promise<string> {
+    root = await mkdtemp(path.join(tmpdir(), "expr-"));
+    const dir = path.join(root, "content", "expressions");
+    await mkdir(dir, { recursive: true });
+    for (const [name, body] of Object.entries(files)) await writeFile(path.join(dir, name), body, "utf8");
+    return root;
+  }
+
+  const keys: KeyStore = {
+    find: async (key) => (key === OWNER_KEY ? { role: "owner", key, tier: "sonnet" } : null),
+    save: async () => undefined,
+  };
+
+  it("취소 뒤에도 파일이 남아 있고 status 가 draft 다. 다른 파일은 그대로다", async () => {
+    const repo = await repoWith({
+      [`${SID}-c1.md`]: fileOf("c1", "published"),
+      [`${SID}-c2.md`]: fileOf("c2", "published"),
+    });
+    const expressions = fileExpressionStore(repo);
+    const result = await unapproveExpression({ keys, expressions }, { keyId: OWNER_KEY, sessionId: SID, candidateId: "c1" });
+    expect(result.status).toBe("draft");
+
+    const dir = path.join(repo, "content", "expressions");
+    expect((await readdir(dir)).sort()).toEqual([`${SID}-c1.md`, `${SID}-c2.md`]);
+    expect(await readFile(path.join(dir, `${SID}-c1.md`), "utf8")).toBe(fileOf("c1", "draft"));
+    expect(await readFile(path.join(dir, `${SID}-c2.md`), "utf8")).toBe(fileOf("c2", "published"));
+    expect((await expressions.list()).map((e) => [e.ref, e.status])).toEqual([
+      [`${SID}:c1`, "draft"],
+      [`${SID}:c2`, "published"],
+    ]);
+  });
+
+  it("소유자가 아니면 파일을 바꾸지 않는다", async () => {
+    const repo = await repoWith({ [`${SID}-c1.md`]: fileOf("c1", "published") });
+    const expressions = fileExpressionStore(repo);
+    const e = await unapproveExpression({ keys, expressions }, { keyId: "rev:acme", sessionId: SID, candidateId: "c1" }).catch((x) => x);
+    expect(e.code).toBe("ACCESS_FORBIDDEN");
+    expect(await readFile(path.join(repo, "content", "expressions", `${SID}-c1.md`), "utf8")).toBe(fileOf("c1", "published"));
+  });
+
+  it("같은 ref 의 파일이 둘이면 둘 다 draft 로 내린다", async () => {
+    const repo = await repoWith({ "a.md": fileOf("c1", "published"), "b.md": fileOf("c1", "published") });
+    await fileExpressionStore(repo).setStatus(`${SID}:c1`, "draft");
+    const dir = path.join(repo, "content", "expressions");
+    expect(await readFile(path.join(dir, "a.md"), "utf8")).toBe(fileOf("c1", "draft"));
+    expect(await readFile(path.join(dir, "b.md"), "utf8")).toBe(fileOf("c1", "draft"));
+  });
+
+  it("디렉터리가 없으면 빈 목록이다", async () => {
+    root = await mkdtemp(path.join(tmpdir(), "expr-"));
+    expect(await fileExpressionStore(root).list()).toEqual([]);
+  });
+});
