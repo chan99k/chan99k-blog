@@ -79,7 +79,7 @@ export default function ShellNav({ view, chatBar }: { view: PanelView | null; ch
   useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
 
   // 겹쳐서 고정한 패널은 Esc 와 바깥 클릭으로 접는다. 자리를 차지한(docked) 패널은 접지 않는다
-  useDismiss(mode === "overlay" && here.pinned, clearFloating, [panelRef, navRef]);
+  useDismiss(mode === "overlay" && here.pinned, clearFloating, [panelRef, navRef], { aboveChat: true });
 
   const hasPanel = view !== null;
   useEffect(() => {

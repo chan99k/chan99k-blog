@@ -13,6 +13,7 @@ paths:
 
 - frontmatter 스키마의 SSOT는 **`velite.config.ts`** — WRITING.md·이 문서와 어긋나면
   velite가 맞고, 문서를 고친다
+- 빌드는 `velite build --strict` 로 돈다. frontmatter 스키마 오류(타입, 범위 모두)는 문서를 조용히 빼지 않고 빌드를 exit 1 로 멈춘다. velite 0.3.1 은 config 의 `strict: true` 를 무시하므로 CLI 플래그가 유일한 길이다
 - 카테고리 허용값은 `velite.config.ts`의 `CATEGORIES`가 정한다. 코드 사본 4곳의 동기화는
   `src/lib/categories-sync.test.ts`가 검사한다
 - 파일 위치: `content/posts/{category}/{slug}.md` 또는 `.mdx` (`.md`는 순수 마크다운,
@@ -51,7 +52,7 @@ paths:
   `status`(기본 draft), `updatedAt`. 본문이 미리 쓴 답이다. 스키마는 `velite.config.ts` 가 SSOT
 - **FAQ 의 실제 내용은 소유자가 쓴다.** AI 는 예시를 draft 로만 넣고 발행하지 않는다
 - 출처는 본문의 링크다: `[글자](/blog/<slug>#<문단 id 나 섹션 id>)`, `/projects/<slug>#...` 도 같다.
-  빌드가 문단 id 로 풀고, 없는 글이나 발행 전 글을 가리키면 `velite build` 가 실패한다.
+  빌드가 문단 id 로 풀고, 없는 글이나 발행 전 글을 가리키면 `npm run velite` 가 실패한다.
   가리킨 글이 `updatedAt` 보다 나중에 고쳐졌으면 경고한다
 - 문단 id 는 `p-<섹션 id>-<순번>` 이다(`src/lib/paragraphs.ts`). 글을 고치면 id 가 밀릴 수 있으므로
   FAQ 를 쓴 뒤 글을 고쳤다면 링크가 아직 같은 문단을 가리키는지 본다

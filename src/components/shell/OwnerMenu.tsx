@@ -17,7 +17,7 @@ export default function OwnerMenu() {
   const owner = useOwnerHint();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  useDismiss(open, () => setOpen(false), [rootRef]);
+  useDismiss(open, () => setOpen(false), [rootRef], { aboveChat: true });
 
   if (!owner) return null;
 

@@ -155,7 +155,7 @@ LIMIT 5;
 
 ```bash
 # 터미널 명령
-npx velite build
+npm run velite   # velite build --strict. 플래그 없는 velite build 는 스키마 오류에도 exit 0
 ```
 ````
 
@@ -227,7 +227,7 @@ Velite가 빌드 시 자동으로 계산한다.
 
 ```bash
 # 스키마 검증 + 빌드
-npx velite build
+npm run velite   # velite build --strict. 플래그 없는 velite build 는 스키마 오류에도 exit 0
 
 # 오류 예시
 content/posts/spring/my-post.mdx

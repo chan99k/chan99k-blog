@@ -21,7 +21,7 @@
 
 ```bash
 npm run deploy         # 가드 -> npm run build -> wrangler deploy -> CORPUS KV 업로드
-npm run deploy:check   # 가드만 (빌드, 배포 없음)
+npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사 포함
 ```
 
 - `git push`로는 프로덕션이 바뀌지 않는다. 라이브를 바꾸려면 `npm run deploy`를 명시적으로 친다
@@ -57,12 +57,18 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
   빌드 입력은 `.gitignore` 에 넣지 않는다). `predeploy` 훅은 npm 이 가드보다 먼저 실행해 가드가
   보호할 수 없으므로 테스트가 존재 자체를 실패로 잡는다. 거부되면 커밋하거나 되돌린다.
   가드 로직은 `scripts/deploy.mjs`, 테스트는 `scripts/deploy.test.mjs`
+- 가드는 `git fetch origin main` 뒤 HEAD 와 `origin/main` 을 비교해 뒤처짐, 갈라짐, 로컬이 앞섬(push 안 한 커밋),
+  fetch 실패에서 멈춘다(C9K-462, 2026-12-03 에 30커밋 뒤처진 채 배포한 사고). 뒤처졌으면
+  `git pull --ff-only origin main`. 의도적으로 다른 커밋을 내보낼 때만 `npm run deploy -- --allow-unsynced`
+  (경고가 출력에 남는다)
 - `npm run deploy`는 배포 뒤에 CORPUS KV 업로드까지 이어서 실행한다(ADR-045 결정 2).
   발행된 글만 올리고 나머지 `posts:` 키는 지운다. 채팅의 공개 자료(`public:` 접두사, 조각 5)도 같은
   기준으로 올리고 지운다. 항상 붙는 묶음이 상한(약 2만 토큰)을 넘으면 KV 에 쓰기 전에 멈춘다. 예전에는 업로드를 따로 실행해야 해서
   draft로 내린 글이 면접관 자료에 남는 일이 있었다(C9K-264, 2026-12-01에 2편 확인)
 - 업로드만 실패하면 페이지는 이미 라이브에 나가 있고 근거 자료는 이전 상태다. 안내문이
   출력하는 명령(`cd workers/interview && node scripts/upload-corpus.mjs`)으로 업로드만 다시 실행한다
+- 테스트는 GitHub Actions(`.github/workflows/test.yml`)에서 push(main)와 PR 마다 돈다. 배포를 막지는 않으니
+  배포 전에 main 의 체크가 초록인지 본다
 - Pages 프로젝트(`chan99k-blog`)는 남겨둔다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
 
 ## 커밋 메시지

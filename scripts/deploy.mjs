@@ -8,7 +8,8 @@
  *
  * 사용:
  *   npm run deploy            가드 -> npm run build -> wrangler deploy -> CORPUS KV 업로드
- *   node scripts/deploy.mjs --check   가드만 돌린다 (빌드, 배포 없음)
+ *   node scripts/deploy.mjs --check   가드만 돌린다 (빌드, 배포 없음). 원격 동기 검사도 같이 한다
+ *   npm run deploy -- --allow-unsynced   원격 동기 검사를 건너뛴다 (의도적으로 다른 커밋을 내보낼 때만)
  *
  * 가드는 빌드 입력(BUILD_INPUT_PREFIXES) 아래의 변경만 본다. 규칙 문서나 지도 같은
  * 배포물이 아닌 파일, 배포와 무관한 스크립트와 *.test.mjs 의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
@@ -66,6 +67,56 @@ export function findDirtyPaths(porcelain) {
   return dirty
 }
 
+const FETCH_REFSPEC = '+refs/heads/main:refs/remotes/origin/main'
+
+/** 원격 동기 검사를 건너뛰는 플래그. 건너뛴 사실은 출력에 남긴다. */
+export const ALLOW_UNSYNCED_FLAG = '--allow-unsynced'
+
+/**
+ * 로컬 HEAD 와 origin/main 의 관계를 본다(C9K-462). 2026-12-03 에 로컬 main 이 원격보다 30커밋
+ * 뒤처진 채 배포해 옛 코드가 라이브에 나갔다. 미커밋 검사만으로는 커밋된 상태가 원격과 같은지 모른다.
+ * git 호출을 주입받아 테스트가 실제 원격 없이 각 경우를 검사한다.
+ * git(args) 는 `{ status, stdout }` 을 돌려준다(spawnSync 와 같은 모양).
+ * - synced: 같은 커밋
+ * - behind: 원격에 로컬에 없는 커밋만 있다 (git pull --ff-only)
+ * - diverged: 양쪽에 서로 없는 커밋이 있다
+ * - ahead: 로컬에만 push 안 한 커밋이 있다. 막는다: 라이브가 원격 어디에도 없는 코드가 되고,
+ *   다른 기기나 세션에서 배포하면 그 변경이 조용히 사라진다. 의도했다면 push 하거나 우회 플래그를 쓴다.
+ * - error: fetch 나 비교가 실패했다. 기본은 막는다.
+ * @returns {{state: 'synced'|'behind'|'ahead'|'diverged'|'error', ahead?: number, behind?: number, reason?: string}}
+ */
+export function checkRemoteSync(git) {
+  // refspec 을 명시한다. 없으면 remote.origin.fetch 가 기본값일 때만 origin/main 이 갱신되어 낡은 ref 와 비교한다.
+  const fetched = git(['fetch', 'origin', FETCH_REFSPEC])
+  if (fetched.status !== 0) {
+    return { state: 'error', reason: `git fetch origin main 실패 (exit ${fetched.status ?? 'signal'}). 네트워크나 인증을 확인하세요${fetched.stderr?.trim() ? `\n  git: ${fetched.stderr.trim()}` : ''}` }
+  }
+  const counts = git(['rev-list', '--left-right', '--count', 'HEAD...origin/main'])
+  const m = counts.status === 0 ? /^(\d+)\s+(\d+)\s*$/.exec(counts.stdout ?? '') : null
+  if (!m) return { state: 'error', reason: 'HEAD 와 origin/main 을 비교하지 못했습니다 (git rev-list 실패)' }
+  const ahead = Number(m[1])
+  const behind = Number(m[2])
+  const state = ahead === 0 && behind === 0 ? 'synced' : behind === 0 ? 'ahead' : ahead === 0 ? 'behind' : 'diverged'
+  return { state, ahead, behind }
+}
+
+/** 동기 검사 결과를 사람이 읽는 안내문으로. synced 면 null. */
+export function syncMessage(result) {
+  const bypass = `의도적으로 다른 커밋을 내보낼 때만: npm run deploy -- ${ALLOW_UNSYNCED_FLAG}`
+  switch (result.state) {
+    case 'synced':
+      return null
+    case 'behind':
+      return [`로컬이 origin/main 보다 ${result.behind}커밋 뒤처져 있어 배포하지 않습니다 (옛 코드가 나갑니다).`, '', '  git pull --ff-only origin main', '', bypass].join('\n')
+    case 'diverged':
+      return [`로컬과 origin/main 이 갈라졌습니다 (로컬 +${result.ahead}, 원격 +${result.behind}). 배포하지 않습니다.`, '', '  git pull --ff-only origin main   (실패하면 먼저 로컬 커밋을 정리하세요)', '', bypass].join('\n')
+    case 'ahead':
+      return [`로컬에 push 하지 않은 커밋이 ${result.ahead}개 있어 배포하지 않습니다 (원격에 없는 코드가 라이브에 나갑니다).`, '', '  push 승인을 받은 뒤 GIT_PUSH_OK=1 git push origin main (git.md)', '', bypass].join('\n')
+    default:
+      return [`원격 동기 상태를 확인하지 못해 배포하지 않습니다: ${result.reason}`, '', bypass].join('\n')
+  }
+}
+
 /**
  * 가드를 통과한 뒤 실행하는 단계. 순서가 계약이다: 빌드가 .velite 를 만들어야 업로드가
  * 발행글 목록을 읽을 수 있고, 업로드는 페이지가 나간 뒤에 실행한다.
@@ -118,6 +169,11 @@ function execStep(step) {
   return spawnSync(step.cmd, step.args, { stdio: 'inherit', cwd: step.cwd }).status
 }
 
+function execGit(args) {
+  const r = spawnSync('git', args, { encoding: 'utf-8' })
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr }
+}
+
 function main() {
   const status = spawnSync('git', ['status', '--porcelain'], { encoding: 'utf-8' })
   if (status.status !== 0) {
@@ -131,8 +187,20 @@ function main() {
     console.error('\n커밋하거나 되돌린 뒤 다시 실행하세요. (git.md: 배포는 워킹트리를 그대로 내보낸다)')
     process.exit(1)
   }
+  const skipSync = process.argv.includes(ALLOW_UNSYNCED_FLAG)
+  if (skipSync) {
+    console.warn(`경고: ${ALLOW_UNSYNCED_FLAG} 로 원격 동기 검사를 건너뜁니다. 로컬 HEAD 가 origin/main 과 다를 수 있습니다.`)
+  } else {
+    const message = syncMessage(checkRemoteSync(execGit))
+    if (message) {
+      console.error(`${message}\n`)
+      process.exit(1)
+    }
+  }
   if (process.argv.includes('--check')) {
-    console.log('가드 통과: 빌드 입력이 깨끗합니다. (--check 이므로 빌드, 배포는 하지 않음)')
+    console.log(skipSync
+      ? `가드 통과: 빌드 입력이 깨끗합니다. 원격 동기 검사는 ${ALLOW_UNSYNCED_FLAG} 로 건너뛰었습니다. (--check 이므로 빌드, 배포는 하지 않음)`
+      : '가드 통과: 빌드 입력이 깨끗하고 origin/main 과 같습니다. (--check 이므로 빌드, 배포는 하지 않음)')
     return
   }
   const result = runSteps(DEPLOY_STEPS, execStep)
