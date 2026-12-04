@@ -19,6 +19,8 @@ export default defineWorkersConfig({
             ACCESS_TEAM_DOMAIN: "test-team.cloudflareaccess.com",
             ACCESS_AUD: "test-aud-tag",
             OWNER_EMAIL: "me@example.com",
+            // 채팅 경로 테스트가 켠 상태를 쓴다. 꺼진 상태는 test/http/chat.test.ts 가 env 를 바꿔 따로 본다
+            CHAT_ENABLED: "true",
           },
         },
       },

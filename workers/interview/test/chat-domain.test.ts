@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assembleAnswer, isValidAnswer, type ChatAnswer } from "../src/domain/chat/ChatAnswer";
-import { MIN_INTERVAL_MS, checkQuestion, isTooSoon, trimHistory } from "../src/domain/chat/ChatLimits";
+import { MIN_INTERVAL_MS, checkQuestion, trimHistory } from "../src/domain/chat/ChatLimits";
+import { GATE_LEASE_MS, acquired, gateRefusal, released } from "../src/domain/chat/ChatGate";
 import { escapeVisitorText, renderBundle, renderSections, renderUserTurn } from "../src/domain/chat/ChatPrompt";
 import {
   bundleAliases,
@@ -11,7 +12,7 @@ import {
 } from "../src/domain/chat/Citation";
 import { canAsk, withConsent } from "../src/domain/chat/Consent";
 import { uncheckedNumbers } from "../src/domain/chat/NumberCheck";
-import { dayOf, inviteRecordRetainUntil, retainUntil } from "../src/domain/chat/Retention";
+import { dayOf, inviteRecordRetainUntil, isoWeekOf, retainUntil } from "../src/domain/chat/Retention";
 import { BUNDLE, RETRY_DOC } from "./fixtures/chat";
 import { looksPersonal, toUnansweredRecord } from "../src/domain/chat/Unanswered";
 
@@ -141,13 +142,37 @@ describe("한도", () => {
     expect(trimmed[0].answer.length).toBe(1200);
   });
 
-  it("같은 초대 링크는 5초에 한 번 (경계값)", () => {
-    const last = "2026-12-03T00:00:00.000Z";
-    const at = (ms: number) => new Date(Date.parse(last) + ms);
-    expect(isTooSoon(last, at(MIN_INTERVAL_MS - 1))).toBe(true);
-    expect(isTooSoon(last, at(MIN_INTERVAL_MS))).toBe(false);
-    expect(isTooSoon(null, at(0))).toBe(false);
-    expect(isTooSoon("깨진 값", at(0))).toBe(false);
+});
+
+describe("초대 링크의 줄 (PR #44 리뷰 H1)", () => {
+  const T = 1_000_000;
+
+  it("처리 중인 턴이 있으면 busy 다. 간격보다 먼저 본다", () => {
+    const s = acquired({ used: 0 }, "l1", T);
+    expect(gateRefusal(s, T + 1)).toBe("busy");
+    expect(gateRefusal(s, T + MIN_INTERVAL_MS + 1)).toBe("busy");
+  });
+
+  it("잠금을 풀면 5초 간격만 남는다 (경계값)", () => {
+    const s = released(acquired({ used: 0 }, "l1", T), "l1", true);
+    expect(gateRefusal(s, T + MIN_INTERVAL_MS - 1)).toBe("too_soon");
+    expect(gateRefusal(s, T + MIN_INTERVAL_MS)).toBeNull();
+    expect(s.used).toBe(1);
+  });
+
+  it("환불한 턴(consumed=false)은 사용 턴 수를 올리지 않는다", () => {
+    expect(released(acquired({ used: 3 }, "l1", T), "l1", false).used).toBe(3);
+  });
+
+  it("워커가 죽어 풀지 못한 잠금은 수명이 지나면 풀린다", () => {
+    const s = acquired({ used: 0 }, "l1", T);
+    expect(gateRefusal(s, T + GATE_LEASE_MS - 1)).toBe("busy");
+    expect(gateRefusal(s, T + GATE_LEASE_MS)).toBeNull();
+  });
+
+  it("다른 잠금으로 풀려고 하면 아무 일도 없다(늦게 온 옛 턴이 새 턴의 잠금을 풀지 못한다)", () => {
+    const s = acquired({ used: 0 }, "new", T);
+    expect(released(s, "old", true)).toEqual(s);
   });
 });
 
@@ -160,6 +185,16 @@ describe("보관 기간", () => {
     const now = new Date("2026-12-03T00:00:00Z");
     expect(inviteRecordRetainUntil("2026-12-24T00:00:00Z", now).toISOString()).toBe("2027-03-24T00:00:00.000Z");
     expect(inviteRecordRetainUntil("모름", now).toISOString()).toBe("2027-03-03T00:00:00.000Z");
+  });
+
+  it("답하지 못한 질문의 날짜는 서울 기준 ISO 주다", () => {
+    expect(isoWeekOf(new Date("2026-12-03T00:00:00Z"))).toBe("2026-W49");
+    // 서울로 월요일 0시가 지나면 다음 주다
+    expect(isoWeekOf(new Date("2026-12-06T14:59:59Z"))).toBe("2026-W49");
+    expect(isoWeekOf(new Date("2026-12-06T15:00:00Z"))).toBe("2026-W50");
+    // 해가 바뀌는 주: 2027-01-01 은 금요일이라 2026 년의 53번째 주다
+    expect(isoWeekOf(new Date("2027-01-01T03:00:00Z"))).toBe("2026-W53");
+    expect(isoWeekOf(new Date("2027-01-04T03:00:00Z"))).toBe("2027-W01");
   });
 
   it("기록의 날짜는 서울 기준 일 단위다", () => {
@@ -177,12 +212,12 @@ describe("답하지 못한 질문의 필터", () => {
     "hr(at)example.com",
   ])("연락처 모양이 있으면 저장하지 않는다: %s", (q) => {
     expect(looksPersonal(q)).toBe(true);
-    expect(toUnansweredRecord(q, "2026-12-03")).toBeNull();
+    expect(toUnansweredRecord(q, "2026-W49")).toBeNull();
   });
 
-  it("문장과 날짜만 남기고 줄바꿈을 한 칸으로 줄인다", () => {
-    expect(toUnansweredRecord("  팀 규모는\n\n몇 명이었나요?  ", "2026-12-03")).toEqual({
-      date: "2026-12-03",
+  it("문장과 주 단위 날짜만 남기고 줄바꿈을 한 칸으로 줄인다", () => {
+    expect(toUnansweredRecord("  팀 규모는\n\n몇 명이었나요?  ", "2026-W49")).toEqual({
+      week: "2026-W49",
       text: "팀 규모는 몇 명이었나요?",
     });
   });
@@ -192,7 +227,7 @@ describe("답하지 못한 질문의 필터", () => {
   });
 
   it("500자까지만 남긴다", () => {
-    expect(toUnansweredRecord("가".repeat(700), "2026-12-03")?.text.length).toBe(500);
+    expect(toUnansweredRecord("가".repeat(700), "2026-W49")?.text.length).toBe(500);
   });
 });
 

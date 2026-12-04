@@ -7,8 +7,9 @@ import {
   MONTHLY_BUDGET_KRW,
   costOfUsage,
   crossedAlerts,
+  canReserve,
+  chatCeiling,
   isBudgetExhausted,
-  isChatBudgetExhausted,
 } from "../src/domain/budget/BudgetPolicy";
 import { budgetPrefix, kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
 
@@ -87,16 +88,17 @@ describe("budget (계층4)", () => {
 
 describe("채팅 몫과 실제 토큰 비용 (ADR-045 결정 6)", () => {
   it("채팅 몫은 잡아 둘 금액까지 더해 10,000원을 넘으면 막는다 (경계값)", () => {
-    expect(isChatBudgetExhausted(9750, 0, 250)).toBe(false);
-    expect(isChatBudgetExhausted(9751, 0, 250)).toBe(true);
+    expect(canReserve(9750, 250, chatCeiling(0))).toBe(true);
+    expect(canReserve(9751, 250, chatCeiling(0))).toBe(false);
   });
 
   it("면접이 몫을 다 써도 채팅 몫은 남는다 (채팅 몫을 먼저 지킨다)", () => {
-    expect(isChatBudgetExhausted(0, INTERVIEW_BUDGET_KRW, 250)).toBe(false);
+    expect(chatCeiling(INTERVIEW_BUDGET_KRW)).toBe(CHAT_BUDGET_KRW);
   });
 
-  it("두 몫의 합이 월 상한을 넘으면 채팅도 막는다", () => {
-    expect(isChatBudgetExhausted(9000, 6000, 250)).toBe(true);
+  it("면접이 몫을 넘겨 쓰면 그만큼 채팅 상한이 줄어 합계 15,000원을 지킨다", () => {
+    expect(chatCeiling(6000)).toBe(9000);
+    expect(chatCeiling(20000)).toBe(0);
   });
 
   it("비용은 실제 토큰 수에 단가를 곱한 값이다 (입력 2달러, 출력 10달러, 1,400원 가정)", () => {

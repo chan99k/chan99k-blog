@@ -1,6 +1,8 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sign } from "../../src/infrastructure/crypto/token";
+import { createApp } from "../../src/interfaces/http/app";
+import { containerFor } from "../../src/interfaces/http/container";
 import { BUNDLE, RETRY_DOC } from "../fixtures/chat";
 
 /**
@@ -47,6 +49,10 @@ async function clear(prefix: string, ns: KVNamespace) {
   await Promise.all(keys.map((k: { name: string }) => ns.delete(k.name)));
 }
 
+/** 이번 달 채팅 몫 지출(원). 장부 DO 를 직접 읽는다 */
+const chatSpent = () =>
+  env.CHAT_BUDGET!.get(env.CHAT_BUDGET!.idFromName("chat-budget")).spent(new Date().toISOString().slice(0, 7), Date.now());
+
 const cookieFor = async (key: string) => `trial_token=${await sign(key, env.TOKEN_SIGNING_SECRET)}`;
 
 const ask = (headers: Record<string, string>, question = "무슨 역할이었나요?") =>
@@ -80,7 +86,8 @@ beforeEach(async () => {
   await env.CORPUS.put("public:doc:post:retry", JSON.stringify(RETRY_DOC));
   await seed(KEY, { transferAt: "2026-12-01T00:00:00Z", recordsAt: "2026-12-01T00:00:00Z" });
   await seed(NO_CONSENT);
-  for (const p of [`turn:${KEY}:`, `chat-last:`, "chat-budget:"]) await clear(p, env.COUNTERS);
+  // 줄과 장부(Durable Object)의 상태는 테스트마다 격리 저장소가 되돌린다
+  await clear(`turn:${KEY}:`, env.COUNTERS);
   for (const p of ["chat-turn:", "unanswered:"]) await clear(p, env.DRILLS);
 });
 
@@ -127,7 +134,7 @@ describe("인증 게이팅: 토큰 없는 자유 질문은 모델을 부르지 �
     expect(res.status).toBe(429);
     expect(((await res.json()) as { message: string }).message).toContain("만료");
     expect(modelCalls).toBe(0);
-    expect((await env.COUNTERS.list({ prefix: "chat-budget:" })).keys).toHaveLength(0);
+    expect(await chatSpent()).toBe(0);
   });
 
   it("동의하지 않은 초대는 403 이고 턴을 쓰지 않는다", async () => {
@@ -198,11 +205,20 @@ describe("POST /api/chat/ask", () => {
     expect(JSON.parse(stored)).toMatchObject({ answered: true, cites: [{ kind: "faq", slug: "role", pid: "faq-role" }] });
   });
 
-  it("실제 토큰으로 채팅 몫에 정산한다(면접 몫과 다른 접두사)", async () => {
+  it("실제 토큰으로 채팅 몫 장부에 정산한다(면접 장부와 따로)", async () => {
     await (await ask({ cookie: await cookieFor(KEY) })).text();
-    const { keys } = await env.COUNTERS.list({ prefix: "chat-budget:" });
     // 입력 1,200 x 2달러 + 출력 30 x 10달러 = 0.0027달러 = 3.78원
-    expect(keys.map((k: { name: string }) => k.name.split(":").at(-1))).toEqual(["378"]);
+    expect(await chatSpent()).toBe(3.78);
+  });
+
+  it("같은 초대 링크로 동시에 5개를 보내면 1개만 모델에 닿는다", async () => {
+    const cookie = await cookieFor(KEY);
+    const responses = await Promise.all(Array.from({ length: 5 }, () => ask({ cookie })));
+    const statuses = responses.map((r) => r.status).sort();
+    await Promise.all(responses.map((r) => r.text()));
+    expect(statuses).toEqual([200, 429, 429, 429, 429]);
+    expect(modelCalls).toBe(1);
+    expect((await env.COUNTERS.list({ prefix: `turn:${KEY}:` })).keys).toHaveLength(1);
   });
 
   it("5초 안의 두 번째 질문은 429 이고 모델을 부르지 않는다", async () => {
@@ -225,7 +241,7 @@ describe("POST /api/chat/ask", () => {
     expect(frames.at(-1).type).toBe("error");
     expect(frames.some((f) => f.type === "answer")).toBe(false);
     expect((await env.COUNTERS.list({ prefix: `turn:${KEY}:` })).keys).toHaveLength(0);
-    expect((await env.COUNTERS.list({ prefix: "chat-budget:" })).keys).toHaveLength(0);
+    expect(await chatSpent()).toBe(0);
     expect((await env.DRILLS.list({ prefix: `chat-turn:${KEY}:` })).keys).toHaveLength(0);
   });
 
@@ -235,7 +251,14 @@ describe("POST /api/chat/ask", () => {
     expect(res.status).toBe(502);
     await res.text();
     expect((await env.COUNTERS.list({ prefix: `turn:${KEY}:` })).keys).toHaveLength(0);
-    expect((await env.COUNTERS.list({ prefix: "chat-budget:" })).keys).toHaveLength(0);
+    expect(await chatSpent()).toBe(0);
+  });
+
+  it("실패한 뒤에는 줄이 비어 5초 뒤 같은 초대 링크로 다시 물을 수 있다", async () => {
+    failNext = true;
+    await (await ask({ cookie: await cookieFor(KEY) })).text();
+    const gate = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(KEY));
+    expect(await gate.acquire(Date.now() + 5000)).toMatchObject({ ok: true, used: 0 });
   });
 
   it("형식이 틀린 본문은 400 이다", async () => {
@@ -246,5 +269,36 @@ describe("POST /api/chat/ask", () => {
     });
     expect(res.status).toBe(400);
     expect(modelCalls).toBe(0);
+  });
+});
+
+describe("기능 플래그 CHAT_ENABLED (2026-12-04 소유자 결정: 화면 전에는 닫는다)", () => {
+  const appWith = (flag: string | undefined) => {
+    const app = createApp({ resolve: containerFor, fallback: (c) => c.notFound() });
+    return (path: string, init: RequestInit) => app.request(path, init, { ...env, CHAT_ENABLED: flag });
+  };
+
+  it.each([undefined, "false", "1"])("CHAT_ENABLED=%s 이면 자유 질문과 동의는 404 이고 모델을 부르지 않는다", async (flag) => {
+    const req = appWith(flag);
+    const cookie = await cookieFor(KEY);
+    const askRes = await req("/api/chat/ask", { method: "POST", headers: { ...json, cookie }, body: JSON.stringify({ question: "q" }) });
+    const consentRes = await req("/api/chat/consent", { method: "POST", headers: { ...json, cookie }, body: JSON.stringify({ transfer: true }) });
+    expect([askRes.status, consentRes.status]).toEqual([404, 404]);
+    expect(modelCalls).toBe(0);
+  });
+
+  it("꺼져 있으면 상태는 enabled:false 만 알린다", async () => {
+    const res = await appWith("false")("/api/chat/status", { headers: { cookie: await cookieFor(KEY) } });
+    expect(await res.json()).toEqual({ enabled: false });
+  });
+
+  it("꺼져 있어도 익명은 401 이다(꺼짐 여부를 알리지 않는다)", async () => {
+    const res = await appWith("false")("/api/chat/status", {});
+    expect(res.status).toBe(401);
+  });
+
+  it("켜져 있으면 상태에 enabled:true 가 붙는다", async () => {
+    const res = await appWith("true")("/api/chat/status", { headers: { cookie: await cookieFor(KEY) } });
+    expect(await res.json()).toMatchObject({ enabled: true, canAsk: true, turnsRemaining: 15 });
   });
 });

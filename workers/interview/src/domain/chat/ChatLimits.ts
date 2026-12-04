@@ -11,7 +11,7 @@ export const MAX_HISTORY_TURNS = 6;
 export const MAX_HISTORY_ANSWER_CHARS = 1200;
 /** 답의 출력 토큰 상한(모델 호출 한 번마다) */
 export const MAX_ANSWER_TOKENS = 600;
-/** 같은 초대 링크의 질문 사이 최소 간격 */
+/** 같은 초대 링크의 질문 사이 최소 간격. 판정은 ChatGate.ts(초대 링크마다의 Durable Object)가 한다 */
 export const MIN_INTERVAL_MS = 5000;
 /** 한 턴에서 모델이 섹션을 가져올 수 있는 횟수. 이 횟수를 쓰면 마지막 호출은 도구 없이 답만 낸다 */
 export const MAX_TOOL_ROUNDS = 2;
@@ -47,16 +47,4 @@ export function trimHistory(history: readonly HistoryTurn[]): HistoryTurn[] {
       question: [...t.question.trim()].slice(0, MAX_QUESTION_CHARS).join(""),
       answer: [...t.answer.trim()].slice(0, MAX_HISTORY_ANSWER_CHARS).join(""),
     }));
-}
-
-/**
- * 직전 질문에서 MIN_INTERVAL_MS 가 지나지 않았는가. 직전 기록이 없거나 읽을 수 없으면 막지 않는다.
- * 시계가 거꾸로 간 경우(last 가 미래)도 막지 않는다. 막는 쪽으로 넘어지면 회복할 길이 없다.
- */
-export function isTooSoon(lastAskedAt: string | null, now: Date): boolean {
-  if (!lastAskedAt) return false;
-  const last = Date.parse(lastAskedAt);
-  if (!Number.isFinite(last)) return false;
-  const elapsed = now.getTime() - last;
-  return elapsed >= 0 && elapsed < MIN_INTERVAL_MS;
 }

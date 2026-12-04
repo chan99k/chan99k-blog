@@ -1,0 +1,131 @@
+import { DurableObject } from "cloudflare:workers";
+import type { ChatGate, ChatLedger } from "../../application/ports";
+import { canReserve } from "../../domain/budget/BudgetPolicy";
+import { acquired, gateRefusal, released, type GateState } from "../../domain/chat/ChatGate";
+
+/**
+ * 채팅의 동시성 대책(PR #44 리뷰 H1, 2026-12-04 소유자 결정 A안). Durable Object 두 종류다.
+ *
+ * - ChatKeyGate: 초대 링크(keyId)마다 하나. 처리 중인 턴 하나, 5초 간격, 사용 턴 수를 한곳에서 판정한다
+ * - ChatBudget: 전역에 하나. 채팅 몫의 월 지출(정산한 금액과 잡아 둔 금액)을 한곳에서 센다
+ *
+ * DO 의 메서드는 저장소를 읽고 판정하고 쓰는 사이에 바깥 I/O 가 없다. DO 의 입력 게이트가 그사이 다른 요청의
+ * 끼어듦을 막으므로 "확인하고 쓰기"가 원자적이다. 판정 규칙은 도메인(ChatGate.ts, BudgetPolicy.ts)에 있고 여기는 저장만 한다.
+ *
+ * 벤더 종속(ADR-028): 동시성을 DO 에 맡기면 Cloudflare 를 떠날 때 같은 일을 하는 잠금(DB 행 잠금 등)이 필요해진다.
+ * 상태는 작고(초대 링크마다 숫자 몇 개, 달마다 합계 하나) 포트(ChatGate, ChatLedger) 뒤에 있어 어댑터만 바꾸면 된다.
+ */
+export class ChatKeyGate extends DurableObject {
+  async acquire(nowMs: number): Promise<{ ok: true; lease: string; used: number } | { ok: false; reason: "busy" | "too_soon" }> {
+    const state = (await this.ctx.storage.get<GateState>("gate")) ?? { used: 0 };
+    const refusal = gateRefusal(state, nowMs);
+    if (refusal) return { ok: false, reason: refusal };
+    const lease = crypto.randomUUID();
+    await this.ctx.storage.put("gate", acquired(state, lease, nowMs));
+    return { ok: true, lease, used: state.used };
+  }
+
+  async release(lease: string, consumed: boolean): Promise<void> {
+    const state = await this.ctx.storage.get<GateState>("gate");
+    if (!state) return;
+    await this.ctx.storage.put("gate", released(state, lease, consumed));
+  }
+}
+
+interface MonthLedger {
+  /** 정산한 금액의 합(원) */
+  committed: number;
+  /** 잡아 둔 금액. 영수증 id -> 금액과 잡은 시각(epoch ms) */
+  held: Record<string, { cost: number; at: number }>;
+}
+
+/**
+ * 잡아 둔 금액의 수명. 워커가 턴 도중에 죽어 정산도 환불도 못 하면 이 시간이 지난 선점은 지출에서 뺀다.
+ * 잠금 수명(GATE_LEASE_MS, 2분)보다 길게 잡아, 살아 있는 턴의 선점이 먼저 사라지지 않게 한다
+ */
+const HOLD_TTL_MS = 10 * 60_000;
+
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
+export class ChatBudget extends DurableObject {
+  private async month(key: string, nowMs: number): Promise<MonthLedger> {
+    const ledger = (await this.ctx.storage.get<MonthLedger>(key)) ?? { committed: 0, held: {} };
+    for (const [id, h] of Object.entries(ledger.held)) if (nowMs - h.at > HOLD_TTL_MS) delete ledger.held[id];
+    return ledger;
+  }
+
+  private static spentOf(ledger: MonthLedger, except?: string): number {
+    const held = Object.entries(ledger.held).reduce((n, [id, h]) => (id === except ? n : n + h.cost), 0);
+    return round2(ledger.committed + held);
+  }
+
+  async tryReserve(monthKey: string, cost: number, ceiling: number, nowMs: number): Promise<string | null> {
+    const ledger = await this.month(monthKey, nowMs);
+    if (!canReserve(ChatBudget.spentOf(ledger), cost, ceiling)) return null;
+    const id = crypto.randomUUID();
+    ledger.held[id] = { cost, at: nowMs };
+    await this.ctx.storage.put(monthKey, ledger);
+    return id;
+  }
+
+  async settle(monthKey: string, id: string, cost: number, nowMs: number): Promise<{ beforeKrw: number; afterKrw: number }> {
+    const ledger = await this.month(monthKey, nowMs);
+    const beforeKrw = ChatBudget.spentOf(ledger, id);
+    delete ledger.held[id];
+    ledger.committed = round2(ledger.committed + Math.max(0, cost));
+    await this.ctx.storage.put(monthKey, ledger);
+    return { beforeKrw, afterKrw: round2(beforeKrw + Math.max(0, cost)) };
+  }
+
+  async release(monthKey: string, id: string, nowMs: number): Promise<void> {
+    const ledger = await this.month(monthKey, nowMs);
+    if (!(id in ledger.held)) return;
+    delete ledger.held[id];
+    await this.ctx.storage.put(monthKey, ledger);
+  }
+
+  async spent(monthKey: string, nowMs: number): Promise<number> {
+    return ChatBudget.spentOf(await this.month(monthKey, nowMs));
+  }
+}
+
+/** 장부 DO 의 이름. 하나만 쓴다(전역 합계라 쪼개면 원자성이 깨진다) */
+const BUDGET_NAME = "chat-budget";
+
+const monthOf = (now: Date) => now.toISOString().slice(0, 7);
+
+/** 초대 링크마다의 줄. DO 이름이 곧 keyId 다 */
+export function durableChatGate(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGate {
+  const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
+  return {
+    acquire: (keyId, now) => stub(keyId).acquire(now.getTime()),
+    release: (keyId, lease, consumed) => stub(keyId).release(lease, consumed),
+  };
+}
+
+/**
+ * 채팅 몫 장부. 영수증은 `<YYYY-MM>:<id>` 라서 달이 바뀐 뒤의 정산과 환불도 잡은 달의 장부로 간다.
+ * 달마다의 합계는 기한 없이 남는다(초대 링크 이름 없음). ADR-045 결정 4 의 "월 단위 합계는 계속 보관"이 이것이다
+ */
+export function durableChatLedger(namespace: DurableObjectNamespace<ChatBudget>): ChatLedger {
+  const stub = () => namespace.get(namespace.idFromName(BUDGET_NAME));
+  const split = (receipt: string) => {
+    const i = receipt.indexOf(":");
+    return { month: receipt.slice(0, i), id: receipt.slice(i + 1) };
+  };
+  return {
+    tryReserve: async (cost, now, ceiling) => {
+      const month = monthOf(now);
+      const id = await stub().tryReserve(month, cost, ceiling, now.getTime());
+      return id ? `${month}:${id}` : null;
+    },
+    settle: (receipt, cost) => {
+      const { month, id } = split(receipt);
+      return stub().settle(month, id, cost, Date.now());
+    },
+    release: (receipt) => {
+      const { month, id } = split(receipt);
+      return stub().release(month, id, Date.now());
+    },
+  };
+}

@@ -7,6 +7,7 @@ import type { Env } from "./types";
 // Durable Object 클래스는 엔트리에서 내보내야 런타임이 찾는다.
 // 어댑터를 고르는 곳이 엔트리뿐이라는 규칙(ADR-035)과도 어긋나지 않는다.
 export { EgressRelay } from "./infrastructure/egress/EgressRelay";
+export { ChatBudget, ChatKeyGate } from "./infrastructure/chat/ChatDurableObjects";
 
 /**
  * Workers 엔트리. 어댑터를 KV·Claude HTTP로 고정하고, 미매칭 경로를 정적 자산에 넘긴다.

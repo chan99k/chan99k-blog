@@ -2,46 +2,98 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
 import { eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
-import { chatBudgetPrefix, kvChatLedger } from "../src/infrastructure/kv/KvChatLedger";
+import { durableChatGate, durableChatLedger } from "../src/infrastructure/chat/ChatDurableObjects";
+import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
-import { budgetPrefix, kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
+import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
 import { BUNDLE, RETRY_DOC } from "./fixtures/chat";
 
-const NOW = new Date("2026-12-03T00:00:00Z");
 
-describe("KvChatLedger: 채팅 몫 장부", () => {
-  beforeEach(async () => {
-    for (const prefix of [chatBudgetPrefix(NOW), budgetPrefix(NOW)]) {
-      const { keys } = await env.COUNTERS.list({ prefix });
-      await Promise.all(keys.map((k: { name: string }) => env.COUNTERS.delete(k.name)));
-    }
+describe("ChatBudget(Durable Object): 채팅 몫 장부", () => {
+  // 테스트마다 다른 달을 써서 전역 장부의 상태가 섞이지 않게 한다
+  let n = 0;
+  const nextNow = () => {
+    const i = n++;
+    return new Date(Date.UTC(2030 + Math.floor(i / 12), i % 12, 3));
+  };
+
+  it("상한 안에서만 잡는다 (경계값)", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    expect(await ledger.tryReserve(250, now, 500)).not.toBeNull();
+    expect(await ledger.tryReserve(250, now, 500)).not.toBeNull();
+    expect(await ledger.tryReserve(0.01, now, 500)).toBeNull();
   });
 
-  it("잡아 둔 금액은 지출에 들어가고, 정산하면 실제 금액으로 바뀐다", async () => {
-    const ledger = kvChatLedger(env.COUNTERS);
-    const r = await ledger.reserve(250, NOW);
-    expect(await ledger.spent(NOW)).toBe(250);
-    await ledger.settle(r, 3.78, NOW);
-    expect(await ledger.spent(NOW)).toBe(3.78);
+  it("정산은 잡아 둔 금액을 실제 금액으로 바꾸고, 이 턴을 뺀 전후 금액을 돌려준다", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    const other = await ledger.tryReserve(250, now, 10000);
+    const mine = (await ledger.tryReserve(250, now, 10000))!;
+    expect(await ledger.settle(mine, 3.78)).toEqual({ beforeKrw: 250, afterKrw: 253.78 });
+    await ledger.release(other!);
+    // 이제 남은 것은 정산한 3.78원뿐이라 상한 3.78 에서 더 잡지 못한다
+    expect(await ledger.tryReserve(0.01, now, 3.78)).toBeNull();
+    expect(await ledger.tryReserve(0, now, 3.78)).not.toBeNull();
   });
 
   it("환불하면 잡아 둔 금액이 사라진다. 두 번 환불해도 조용하다", async () => {
-    const ledger = kvChatLedger(env.COUNTERS);
-    const r = await ledger.reserve(250, NOW);
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    const r = (await ledger.tryReserve(250, now, 250))!;
     await ledger.release(r);
     await ledger.release(r);
-    expect(await ledger.spent(NOW)).toBe(0);
+    expect(await ledger.tryReserve(250, now, 250)).not.toBeNull();
   });
 
-  it("동시에 잡아도 금액이 유실되지 않는다", async () => {
-    const ledger = kvChatLedger(env.COUNTERS);
-    await Promise.all(Array.from({ length: 10 }, () => ledger.reserve(1.5, NOW)));
-    expect(await ledger.spent(NOW)).toBe(15);
+  it("동시에 잡아도 상한을 넘지 않는다(10개 중 4개만)", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    const results = await Promise.all(Array.from({ length: 10 }, () => ledger.tryReserve(250, now, 1000)));
+    expect(results.filter((r) => r !== null)).toHaveLength(4);
   });
 
-  it("면접 장부와 섞이지 않는다", async () => {
-    await kvChatLedger(env.COUNTERS).reserve(250, NOW);
-    expect(await kvBudgetLedger(env.COUNTERS).spent(NOW)).toBe(0);
+  it("면접 장부(KV)와 섞이지 않는다", async () => {
+    const now = nextNow();
+    await durableChatLedger(env.CHAT_BUDGET!).tryReserve(250, now, 10000);
+    expect(await kvBudgetLedger(env.COUNTERS).spent(now)).toBe(0);
+  });
+});
+
+describe("ChatKeyGate(Durable Object): 초대 링크의 줄", () => {
+  const gate = () => durableChatGate(env.CHAT_GATE!);
+  const T = new Date("2030-01-01T00:00:00Z");
+  const at = (ms: number) => new Date(T.getTime() + ms);
+
+  it("동시에 10개를 세우면 1개만 받는다", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    const results = await Promise.all(Array.from({ length: 10 }, () => gate().acquire(key, T)));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.reason === "busy")).toHaveLength(9);
+  });
+
+  it("풀면 5초 뒤에 다시 받고, 쓴 턴을 센다", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    const first = await gate().acquire(key, T);
+    if (!first.ok) throw new Error("첫 줄을 받지 못했다");
+    expect(first.used).toBe(0);
+    await gate().release(key, first.lease, true);
+    expect(await gate().acquire(key, at(4999))).toEqual({ ok: false, reason: "too_soon" });
+    const second = await gate().acquire(key, at(5000));
+    expect(second).toMatchObject({ ok: true, used: 1 });
+  });
+
+  it("풀지 않은 잠금은 수명이 지나면 풀린다", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    await gate().acquire(key, T);
+    expect(await gate().acquire(key, at(GATE_LEASE_MS - 1))).toEqual({ ok: false, reason: "busy" });
+    expect(await gate().acquire(key, at(GATE_LEASE_MS))).toMatchObject({ ok: true });
+  });
+
+  it("초대 링크가 다르면 줄도 다르다", async () => {
+    const a = await gate().acquire(`invite:gate-${crypto.randomUUID()}`, T);
+    const b = await gate().acquire(`invite:gate-${crypto.randomUUID()}`, T);
+    expect([a.ok, b.ok]).toEqual([true, true]);
   });
 });
 

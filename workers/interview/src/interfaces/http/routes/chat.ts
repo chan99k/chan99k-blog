@@ -21,12 +21,27 @@ const chat = new Hono<AppEnv>();
 /** 지난 대화의 형식 상한. 업무 한도(6턴)는 유스케이스가 자르고, 여기서는 터무니없이 큰 본문만 막는다 */
 const MAX_HISTORY_ITEMS = 50;
 
-chat.use("/api/chat/*", authMiddleware, async (c, next) => {
+chat.use("/api/chat/*", authMiddleware);
+
+/**
+ * 채팅이 꺼져 있으면(기능 플래그 CHAT_ENABLED, container.ts 의 chatPortsFor) 자유 질문과 동의를 404 로 끝낸다.
+ * 인증 뒤에 둔다. 익명에게는 꺼짐 여부도 알리지 않고 401 이다
+ */
+chat.use("/api/chat/ask", async (c, next) => {
+  if (!c.get("container").chat) return c.notFound();
+  await next();
+});
+chat.use("/api/chat/consent", async (c, next) => {
   if (!c.get("container").chat) return c.notFound();
   await next();
 });
 
-chat.get("/api/chat/status", async (c) => c.json(await readChatStatus(c.get("container"), c.get("key"))));
+/** 꺼져 있으면 enabled:false 만 알린다. 화면은 이것을 보고 질문 줄을 안내만 하는 상태로 둔다 */
+chat.get("/api/chat/status", async (c) => {
+  const container = c.get("container");
+  if (!container.chat) return c.json({ enabled: false });
+  return c.json({ enabled: true, ...(await readChatStatus(container, c.get("key"))) });
+});
 
 chat.post("/api/chat/consent", async (c) => {
   const body = await parseJsonBody<{ transfer?: unknown; records?: unknown }>(c.req);

@@ -1,6 +1,7 @@
 /**
  * 답하지 못한 질문(ADR-045 결정 4). 방문자가 쓴 글자가 서버에 남는 유일한 길이다.
- * 누가 물었는지 떼고 문장과 날짜만 500자까지 남긴다. 전화번호나 이메일 모양이 있으면 아예 남기지 않는다.
+ * 누가 물었는지 떼고 문장과 주 단위 날짜(ISO 주)만 500자까지 남긴다. 전화번호나 이메일 모양이 있으면 아예 남기지 않는다.
+ * 날짜를 주 단위로 낮춘 이유는 Retention.ts 의 isoWeekOf 에 있다.
  */
 import { MAX_QUESTION_CHARS } from "./ChatLimits";
 
@@ -19,8 +20,8 @@ export function looksPersonal(text: string): boolean {
 }
 
 export interface UnansweredQuestion {
-  /** 일 단위 날짜(서울) */
-  date: string;
+  /** ISO 주(서울). 예: 2026-W49. 일 단위 날짜와 초대 링크는 담지 않는다 */
+  week: string;
   text: string;
 }
 
@@ -28,10 +29,10 @@ export interface UnansweredQuestion {
  * 저장할 기록을 만든다. 남기면 안 되는 질문이면 null.
  * 줄바꿈과 연속 공백은 한 칸으로 줄인다(문장만 남긴다). 질문 상한이 500자라 자를 일은 보통 없지만 지킨다.
  */
-export function toUnansweredRecord(question: string, date: string): UnansweredQuestion | null {
+export function toUnansweredRecord(question: string, week: string): UnansweredQuestion | null {
   const text = [...question.replace(/\s+/g, " ").trim()]
     .slice(0, Math.min(MAX_UNANSWERED_CHARS, MAX_QUESTION_CHARS))
     .join("");
   if (text === "" || looksPersonal(text)) return null;
-  return { date, text };
+  return { week, text };
 }

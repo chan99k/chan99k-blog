@@ -2,6 +2,7 @@ import type {
   AccessVerifier,
   BudgetLedger,
   CandidateStore,
+  ChatGate,
   ChatLedger,
   ChatModel,
   ChatRecordStore,
@@ -20,13 +21,13 @@ import type {
   UsageCounter,
 } from "../../application/ports";
 import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
+import { durableChatGate, durableChatLedger } from "../../infrastructure/chat/ChatDurableObjects";
 import { claudeChatModel } from "../../infrastructure/claude/ClaudeChatModel";
 import { claudeInterviewerModel } from "../../infrastructure/claude/ClaudeInterviewerModel";
 import { cyclicDrillSelector } from "../../infrastructure/drill/CyclicDrillSelector";
 import { hmacInviteTokenReader } from "../../infrastructure/crypto/InviteToken";
 import { relayFetch } from "../../infrastructure/egress/EgressRelay";
 import { kvBudgetLedger } from "../../infrastructure/kv/KvBudgetLedger";
-import { kvChatLedger } from "../../infrastructure/kv/KvChatLedger";
 import { kvChatRecordStore } from "../../infrastructure/kv/KvChatRecordStore";
 import { kvPublicCorpus } from "../../infrastructure/kv/KvPublicCorpus";
 import { kvCandidateStore } from "../../infrastructure/kv/KvCandidateStore";
@@ -68,8 +69,9 @@ export interface Container {
   posts?: PostStore;
   postEvents?: PostEventLog;
   /**
-   * 초대 채팅(ADR-045, 조각 5). 면접과 다른 도메인 묶음이다. 로컬 연습 런타임(local/server.ts)은 채우지 않아
-   * 그쪽에서는 routes/chat.ts 가 404 로 끝난다. 연습 런타임은 면접 연습용이고 방문자를 받지 않는다.
+   * 초대 채팅(ADR-045, 조각 5). 면접과 다른 도메인 묶음이다. 비어 있으면 채팅이 꺼진 것이다: 기능 플래그
+   * CHAT_ENABLED 가 "true" 가 아니거나, 줄과 장부의 Durable Object 바인딩이 없다. 그때 routes/chat.ts 는
+   * 자유 질문과 동의를 404 로 끝내고 모델을 부르지 않는다. 로컬 연습 런타임(local/server.ts)도 채우지 않는다.
    */
   chat?: ChatPorts;
 }
@@ -77,6 +79,7 @@ export interface Container {
 export interface ChatPorts {
   publicCorpus: PublicCorpus;
   chatLedger: ChatLedger;
+  chatGate: ChatGate;
   chatModel: ChatModel;
   chatRecords: ChatRecordStore;
 }
@@ -108,14 +111,21 @@ export function containerFor(env: Env): Container {
     notifier: env.SLACK_DRILL_WEBHOOK_URL
       ? slackNotifier(env.SLACK_DRILL_WEBHOOK_URL)
       : unconfiguredNotifier,
-    chat: {
-      // 공개 자료는 public: 접두사만 읽는다. 면접의 posts:, persona: 와 같은 네임스페이스다
-      publicCorpus: kvPublicCorpus(env.CORPUS),
-      chatLedger: kvChatLedger(env.COUNTERS),
-      // 면접과 같은 경로(Gateway, EgressRelay)로 나간다
-      chatModel: claudeChatModel(env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL, relayFetch(env.EGRESS)),
-      chatRecords: kvChatRecordStore(env.DRILLS, env.COUNTERS),
-    },
+    chat: chatPortsFor(env),
+  };
+}
+
+/** 채팅이 켜져 있을 때만 포트를 만든다. 플래그와 바인딩이 모두 있어야 한다 */
+function chatPortsFor(env: Env): ChatPorts | undefined {
+  if (env.CHAT_ENABLED !== "true" || !env.CHAT_GATE || !env.CHAT_BUDGET) return undefined;
+  return {
+    // 공개 자료는 public: 접두사만 읽는다. 면접의 posts:, persona: 와 같은 네임스페이스다
+    publicCorpus: kvPublicCorpus(env.CORPUS),
+    chatLedger: durableChatLedger(env.CHAT_BUDGET),
+    chatGate: durableChatGate(env.CHAT_GATE),
+    // 면접과 같은 경로(Gateway, EgressRelay)로 나간다
+    chatModel: claudeChatModel(env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL, relayFetch(env.EGRESS)),
+    chatRecords: kvChatRecordStore(env.DRILLS),
   };
 }
 

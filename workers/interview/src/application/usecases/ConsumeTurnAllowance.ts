@@ -28,6 +28,11 @@ export async function consumeTurnAllowance(
   deps: { keys: KeyStore; usage: UsageCounter },
   key: string,
   now: Date,
+  /**
+   * 사용량의 바닥. KV 집계는 늦게 보일 수 있어서, 채팅은 초대 링크마다의 Durable Object 가 센 값을 넘긴다.
+   * 판정은 둘 가운데 큰 쪽으로 한다. 면접은 넘기지 않는다(0)
+   */
+  usedFloor = 0,
 ): Promise<{ receipt: TurnReceipt; turnsRemaining: number } | null> {
   const record = await deps.keys.find(key);
   if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
@@ -39,7 +44,8 @@ export async function consumeTurnAllowance(
     return null;
   }
 
-  const snapshot = await deps.usage.read(key);
+  const read = await deps.usage.read(key);
+  const snapshot = { total: Math.max(read.total, usedFloor) };
   const decision = decideUsage(record, snapshot, now);
   if (!decision.allowed) throw new AppError("RATE_LIMITED", 429, DENIAL_MESSAGE[decision.reason]);
 

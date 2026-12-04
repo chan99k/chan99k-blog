@@ -15,16 +15,17 @@ export function isBudgetExhausted(spentKrw: number): boolean {
 }
 
 /**
- * 채팅 몫이 찼는가. 이번 턴에 미리 잡을 금액(reserve)을 더해 넘으면 찼다고 본다. 두 몫의 합이 월 상한을
- * 넘는 경우도 막는다. 몫이 나뉘어 있어 보통은 걸리지 않지만, 면접 쪽이 정산 지연으로 몫을 넘겼을 때의 방어다.
+ * 채팅 몫이 이번 달에 쓸 수 있는 상한. 채팅 몫과, 월 상한에서 면접이 쓴 만큼을 뺀 것 가운데 작은 쪽이다.
+ * 채팅 장부(Durable Object)는 이 값 안에서만 선점을 허락한다. 면접 장부는 아직 KV 라서 면접 지출은 읽는 순간의
+ * 값이다(그사이 면접이 쓴 만큼은 늦게 반영된다. PR 본문의 남은 위험)
  */
-export function isChatBudgetExhausted(
-  chatSpentKrw: number,
-  interviewSpentKrw: number,
-  reserveKrw: number,
-): boolean {
-  if (chatSpentKrw + reserveKrw > CHAT_BUDGET_KRW) return true;
-  return chatSpentKrw + interviewSpentKrw + reserveKrw > MONTHLY_BUDGET_KRW;
+export function chatCeiling(interviewSpentKrw: number): number {
+  return Math.max(0, Math.min(CHAT_BUDGET_KRW, MONTHLY_BUDGET_KRW - interviewSpentKrw));
+}
+
+/** 선점할 수 있는가. 잡아 둔 금액을 포함한 지출에 이번 금액을 더해 상한을 넘지 않아야 한다 */
+export function canReserve(spentKrw: number, costKrw: number, ceilingKrw: number): boolean {
+  return spentKrw + costKrw <= ceilingKrw;
 }
 
 /** 모델이 알려 준 토큰 수. 캐시 둘은 Anthropic 응답의 cache_read_input_tokens, cache_creation_input_tokens 다 */

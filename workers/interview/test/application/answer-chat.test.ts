@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type {
   BudgetLedger,
+  ChatGate,
   ChatLedger,
   ChatModel,
   ChatModelEvent,
@@ -14,7 +15,8 @@ import type {
 import { answerChat, type ChatStreamEvent } from "../../src/application/usecases/AnswerChat";
 import { readChatStatus, recordChatConsent } from "../../src/application/usecases/ChatConsent";
 import type { KeyRecord, ReviewerKeyRecord } from "../../src/domain/access/KeyRecord";
-import { CHAT_BUDGET_KRW } from "../../src/domain/budget/BudgetPolicy";
+import { CHAT_BUDGET_KRW, canReserve } from "../../src/domain/budget/BudgetPolicy";
+import { acquired, gateRefusal, released, type GateState } from "../../src/domain/chat/ChatGate";
 import type { ChatTurnRecord } from "../../src/domain/chat/ChatRecord";
 import { TURN_RESERVE_KRW } from "../../src/domain/chat/Estimates";
 import type { UnansweredQuestion } from "../../src/domain/chat/Unanswered";
@@ -54,6 +56,8 @@ function world(opts: {
   bundle?: typeof BUNDLE | null;
   used?: number;
   midStreamFailure?: boolean;
+  gateUsed?: number;
+  busy?: boolean;
 } = {}) {
   const records = new Map<string, KeyRecord>();
   const record = opts.record === undefined ? reviewer() : opts.record;
@@ -81,18 +85,44 @@ function world(opts: {
   const ledgerEntries = new Map<string, number>();
   let seq = 0;
   if (opts.chatSpent) ledgerEntries.set("seed", opts.chatSpent);
+  const total = (except?: string) =>
+    [...ledgerEntries.entries()].reduce((a, [k, v]) => (k === except ? a : a + v), 0);
+  const ceilings: number[] = [];
   const chatLedger: ChatLedger = {
-    spent: async () => [...ledgerEntries.values()].reduce((a, b) => a + b, 0),
-    reserve: async (cost) => {
+    tryReserve: async (cost, _now, ceiling) => {
+      ceilings.push(ceiling);
+      if (!canReserve(total(), cost, ceiling)) return null;
       const r = `res${++seq}`;
       ledgerEntries.set(r, cost);
       return r;
     },
     settle: async (r, cost) => {
+      const beforeKrw = total(r);
       ledgerEntries.delete(r);
       ledgerEntries.set(`act${++seq}`, cost);
+      return { beforeKrw, afterKrw: beforeKrw + cost };
     },
     release: async (r) => void ledgerEntries.delete(r),
+  };
+
+  // 줄은 도메인 규칙(ChatGate.ts)을 그대로 쓰는 메모리 구현이다. DO 어댑터는 test/chat-adapters.test.ts 가 본다
+  let gateState: GateState = { used: opts.gateUsed ?? 0, ...(opts.lastAskedAt ? { lastAskedAt: Date.parse(opts.lastAskedAt) } : {}) };
+  if (opts.busy) gateState = acquired(gateState, "someone-else", NOW.getTime());
+  const releases: { lease: string; consumed: boolean }[] = [];
+  let leaseSeq = 0;
+  const chatGate: ChatGate = {
+    acquire: async (_k, now) => {
+      const refusal = gateRefusal(gateState, now.getTime());
+      if (refusal) return { ok: false, reason: refusal };
+      const lease = `lease${++leaseSeq}`;
+      const used = gateState.used;
+      gateState = acquired(gateState, lease, now.getTime());
+      return { ok: true, lease, used };
+    },
+    release: async (_k, lease, consumed) => {
+      releases.push({ lease, consumed });
+      gateState = released(gateState, lease, consumed);
+    },
   };
   const budget: BudgetLedger = { spent: async () => opts.interviewSpent ?? 0, accrue: async () => undefined };
 
@@ -126,10 +156,7 @@ function world(opts: {
 
   const turns: ChatTurnRecord[] = [];
   const unanswered: UnansweredQuestion[] = [];
-  let lastAsked = opts.lastAskedAt ?? null;
   const chatRecords: ChatRecordStore = {
-    lastAskedAt: async () => lastAsked,
-    markAsked: async (_k, now) => void (lastAsked = now.toISOString()),
     saveTurn: async (r) => void turns.push(r),
     saveUnanswered: async (q) => void unanswered.push(q),
   };
@@ -137,7 +164,10 @@ function world(opts: {
   const notifier: Notifier = { notify: async (m) => void alerts.push(m.text) };
 
   return {
-    deps: { keys, usage, budget, chatLedger, publicCorpus, chatModel, chatRecords, notifier },
+    deps: { keys, usage, budget, chatLedger, chatGate, publicCorpus, chatModel, chatRecords, notifier },
+    gate: () => gateState,
+    releases,
+    ceilings,
     calls,
     signals,
     docReads,
@@ -174,6 +204,9 @@ describe("answerChat: 모델을 부르기 전에 끝나는 거절 (턴과 예산
     ["동의 없음", { record: reviewer({ consent: undefined }) }, "CONSENT_REQUIRED", 403],
     ["한 항목만 동의", { record: reviewer({ consent: { transferAt: "x" } }) }, "CONSENT_REQUIRED", 403],
     ["5초 안의 두 번째 질문", { lastAskedAt: new Date(NOW.getTime() - 4999).toISOString() }, "TOO_SOON", 429],
+    ["같은 초대 링크의 질문이 처리 중", { busy: true }, "CHAT_BUSY", 429],
+    ["줄이 센 사용 턴이 한도에 닿음(KV 집계가 늦어도)", { gateUsed: 15 }, "RATE_LIMITED", 429],
+    ["면접이 월 상한을 다 씀(합계 15,000원)", { interviewSpent: 15000 }, "BUDGET_EXCEEDED", 503],
     ["채팅 몫 소진", { chatSpent: CHAT_BUDGET_KRW - TURN_RESERVE_KRW + 1 }, "BUDGET_EXCEEDED", 503],
     ["공개 자료 없음", { bundle: null }, "CHAT_UNAVAILABLE", 503],
     ["턴 소진", { used: 15 }, "RATE_LIMITED", 429],
@@ -186,6 +219,9 @@ describe("answerChat: 모델을 부르기 전에 끝나는 거절 (턴과 예산
     expect(w.calls).toHaveLength(0);
     expect(w.used()).toBe(before);
     expect(w.ledger().filter(([k]) => k !== "seed")).toEqual([]);
+    // 줄에 섰다가 거절됐으면 줄을 비웠다(턴은 쓰지 않았다). 남의 잠금(busy 경우)은 그대로다
+    expect(w.gate().lease ?? "").not.toMatch(/^lease/);
+    expect(w.releases.every((x) => !x.consumed)).toBe(true);
   });
 
   it.each([
@@ -335,8 +371,19 @@ describe("answerChat: 답하지 못한 질문", () => {
   it("문장과 날짜만 남긴다", async () => {
     const w = world({ rounds: [[{ type: "text", text: "<unanswered/>" }]] });
     await drain((await ask(w, "팀은 몇 명이었나요?")).events);
-    expect(w.unanswered).toEqual([{ date: "2026-12-03", text: "팀은 몇 명이었나요?" }]);
+    expect(w.unanswered).toEqual([{ week: "2026-W49", text: "팀은 몇 명이었나요?" }]);
     expect(w.turns[0].answered).toBe(false);
+  });
+
+  it("미응답 기록에는 초대 링크와 일 단위 날짜가 없다(턴 기록과 날짜로 짝짓기 어렵게)", async () => {
+    const w = world({ rounds: [[{ type: "text", text: "<unanswered/>" }]] });
+    await drain((await ask(w, "팀은 몇 명이었나요?")).events);
+    const stored = JSON.stringify(w.unanswered);
+    expect(stored).not.toContain(KEY);
+    expect(stored).not.toContain("2026-12-03");
+    // 턴 기록은 일 단위 날짜를 갖지만 질문 문장이 없다. 둘을 잇는 값은 주 단위뿐이다
+    expect(w.turns[0].date).toBe("2026-12-03");
+    expect(JSON.stringify(w.turns)).not.toContain("팀은");
   });
 
   it("연락처 모양이 있으면 남기지 않는다", async () => {
@@ -410,6 +457,63 @@ describe("answerChat: 방문자가 끊은 턴 (PR #44 리뷰 M1)", () => {
     await abandon();
     expect(w.used()).toBe(1);
     expect(w.ledger()).toHaveLength(1);
+  });
+});
+
+describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
+  it("같은 초대 링크로 동시에 5개를 보내면 1개만 모델에 닿고 나머지는 CHAT_BUSY 다", async () => {
+    const w = world();
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => ask(w)));
+    const ok = results.filter((r) => r.status === "fulfilled");
+    const refused = results.filter((r) => r.status === "rejected").map((r) => (r as PromiseRejectedResult).reason.code);
+    expect(ok).toHaveLength(1);
+    expect(refused).toEqual(["CHAT_BUSY", "CHAT_BUSY", "CHAT_BUSY", "CHAT_BUSY"]);
+    expect(w.calls).toHaveLength(1);
+    expect(w.used()).toBe(1);
+    await drain((ok[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof ask>>>).value.events);
+  });
+
+  it("끝난 턴은 줄을 비우고 사용 턴 수를 올린다. 5초 뒤에는 다시 받는다", async () => {
+    const w = world({ rounds: [[{ type: "text", text: "a [[b1]]" }], [{ type: "text", text: "b [[b1]]" }]] });
+    await drain((await ask(w)).events);
+    expect(w.gate()).toMatchObject({ used: 1 });
+    expect(w.gate().lease).toBeUndefined();
+    const later = new Date(NOW.getTime() + 5000);
+    await drain((await answerChat(w.deps, { key: KEY, question: "다음", history: [], now: later })).events);
+    expect(w.gate().used).toBe(2);
+  });
+
+  it("처리 중 모델이 실패하면 줄을 비우고 턴을 세지 않는다", async () => {
+    const w = world({ rounds: [new AppError("CLAUDE_API_ERROR", 502, "x")] });
+    await rejection(ask(w));
+    expect(w.gate().lease).toBeUndefined();
+    expect(w.gate().used).toBe(0);
+    expect(w.releases).toEqual([{ lease: "lease1", consumed: false }]);
+  });
+
+  it("스트림 도중 실패와 끊김 뒤에도 줄이 비고 턴을 세지 않는다", async () => {
+    const failing = world({ rounds: [[usageOf(10, 0)]], midStreamFailure: true });
+    await expect(drain((await ask(failing)).events)).rejects.toThrow();
+    expect(failing.gate().lease).toBeUndefined();
+    expect(failing.gate().used).toBe(0);
+
+    const cut = world();
+    await (await ask(cut)).abandon();
+    expect(cut.gate().lease).toBeUndefined();
+    expect(cut.gate().used).toBe(0);
+  });
+
+  it("owner 도 같은 줄을 선다(동시에 보내면 하나만 닿는다)", async () => {
+    const w = world({ record: { role: "owner", key: KEY, tier: "sonnet" } });
+    const results = await Promise.allSettled([ask(w), ask(w)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(w.calls).toHaveLength(1);
+  });
+
+  it("채팅 상한은 면접 지출을 뺀 값으로 장부에 넘긴다", async () => {
+    const w = world({ interviewSpent: 6000 });
+    await drain((await ask(w)).events);
+    expect(w.ceilings).toEqual([9000]);
   });
 });
 

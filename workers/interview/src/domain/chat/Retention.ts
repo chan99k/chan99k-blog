@@ -20,7 +20,25 @@ export function inviteRecordRetainUntil(expiresAt: string, now: Date): Date {
   return retainUntil(Number.isFinite(expiry) ? new Date(expiry) : now);
 }
 
+const SEOUL_OFFSET_MS = 9 * 3_600_000;
+
 /** 기록에 남기는 날짜. 일 단위이고 서울 시각 기준이다(승인 표현의 approvedAt 과 같은 기준) */
 export function dayOf(now: Date): string {
-  return new Date(now.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+  return new Date(now.getTime() + SEOUL_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * ISO 주(서울 시각 기준). 예: 2026-W49. 답하지 못한 질문의 날짜를 이 단위로 낮춘다(2026-12-04 소유자 결정, 리뷰 L1).
+ * 턴 기록은 초대 링크와 일 단위 날짜, answered 를 가지므로, 미응답 질문에 일 단위 날짜가 있으면 그날 answered:false 인
+ * 턴이 하나뿐인 초대 링크와 짝이 지어져 "누가 물었는지"가 되살아난다. 주 단위면 같은 주의 미응답 턴들 가운데 하나로만 좁혀진다.
+ * 그 주의 미응답 턴이 한 초대 링크에서만 나왔다면 여전히 짝이 지어진다(남은 위험, PR 본문)
+ */
+export function isoWeekOf(now: Date): string {
+  const local = new Date(now.getTime() + SEOUL_OFFSET_MS);
+  const d = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()));
+  const weekday = d.getUTCDay() || 7; // 월요일 1 ... 일요일 7
+  d.setUTCDate(d.getUTCDate() + 4 - weekday); // 그 주의 목요일이 속한 해가 ISO 주의 해다
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  const week = Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
 }
