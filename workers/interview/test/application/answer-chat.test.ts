@@ -412,7 +412,7 @@ describe("answerChat: 답하지 못한 질문", () => {
     const w = world({ rounds: [[{ type: "text", text: "<unanswered/>" }]] });
     await drain((await ask(w)).events);
     expect(w.untils.turn?.toISOString()).toBe("2027-03-03T03:00:00.000Z");
-    expect(w.untils.unanswered?.toISOString()).toBe("2027-02-27T15:00:00.000Z");
+    expect(w.untils.unanswered?.toISOString()).toBe("2027-02-27T14:59:59.000Z");
     expect(w.untils.unanswered?.getTime()).not.toBe(w.untils.turn?.getTime());
   });
 

@@ -31,7 +31,6 @@ export function dayOf(now: Date): string {
  * 그 ISO 주(서울)가 시작한 시각. 그 주 월요일 0시(서울)다. 답하지 못한 질문의 보관 기한은 이 시각부터 센다.
  * 저장 시각부터 세면 KV 의 기한(초 단위)이 같은 턴의 턴 기록과 같아져 둘이 다시 짝지어진다(PR #44 재리뷰 N1).
  * 주 끝이 아니라 주 시작부터 세는 이유는 최대 보관을 90일 안에 두려는 것이다(2026-12-04 소유자 결정).
- * 월요일 0시 첫 1초 안에 들어온 질문만 턴 기록과 기한(초)이 같아진다
  */
 export function isoWeekStartOf(now: Date): Date {
   const local = new Date(now.getTime() + SEOUL_OFFSET_MS);
@@ -40,9 +39,14 @@ export function isoWeekStartOf(now: Date): Date {
   return new Date(mondayLocal - SEOUL_OFFSET_MS);
 }
 
-/** 답하지 못한 질문의 보관 기한. 그 주가 시작한 때부터 90일이다. 같은 주의 질문은 모두 같은 기한을 갖고, 90일을 넘지 않는다 */
+/**
+ * 답하지 못한 질문의 보관 기한. 그 주가 시작한 때부터 90일에서 1초를 뺀 시각이다. 같은 주의 질문은 모두 같은 기한을
+ * 갖고, 90일을 넘지 않는다.
+ * 1초를 빼는 이유: 같은 턴의 턴 기록 기한(저장 시각을 초로 내린 값 + 90일)은 그 주 시작 + 90일 이상이라, 미응답 기한과
+ * 초 단위로 같아지지 않는다. 같아지는 것은 앞 주 일요일 23:59:59 의 턴뿐인데, 그 턴은 주 라벨이 달라 짝지어지지 않는다
+ */
 export function unansweredRetainUntil(now: Date): Date {
-  return retainUntil(isoWeekStartOf(now));
+  return new Date(retainUntil(isoWeekStartOf(now)).getTime() - 1000);
 }
 
 /**

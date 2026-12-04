@@ -222,7 +222,18 @@ describe("보관 기간", () => {
     const a = unansweredRetainUntil(new Date("2026-11-30T01:00:00Z"));
     const b = unansweredRetainUntil(new Date("2026-12-06T14:59:59Z"));
     expect(a.toISOString()).toBe(b.toISOString());
-    expect(a.toISOString()).toBe("2027-02-27T15:00:00.000Z");
+    expect(a.toISOString()).toBe("2027-02-27T14:59:59.000Z");
+  });
+
+  it("월요일 0시 정각에 저장해도 미응답 기한(초)이 같은 턴의 턴 기록 기한(초)과 다르다", () => {
+    const monday = new Date("2026-12-06T15:00:00Z"); // 서울 2026-12-07(월) 0시
+    const sec = (d: Date) => Math.floor(d.getTime() / 1000);
+    expect(sec(unansweredRetainUntil(monday))).not.toBe(sec(retainUntil(monday)));
+    expect(sec(unansweredRetainUntil(monday))).toBe(sec(retainUntil(monday)) - 1);
+    // 같아지는 것은 앞 주 일요일 23:59:59 의 턴뿐이고, 그 턴은 주 라벨이 다르다
+    const sunday = new Date("2026-12-06T14:59:59Z");
+    expect(sec(retainUntil(sunday))).toBe(sec(unansweredRetainUntil(monday)));
+    expect(isoWeekOf(sunday)).not.toBe(isoWeekOf(monday));
   });
 
   it("답하지 못한 질문은 저장한 때부터 90일을 넘게 남지 않는다", () => {
