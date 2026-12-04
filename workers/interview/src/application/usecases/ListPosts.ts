@@ -1,4 +1,4 @@
-import { adoptableStatus, currentState, type PostState } from "../../domain/post/PostLifecycle";
+import { adoptableStatus, resolveState, type PostState } from "../../domain/post/PostLifecycle";
 import type { PostEventLog, PostStore } from "../ports";
 
 export interface PostListItem {
@@ -12,6 +12,8 @@ export interface PostListItem {
   updatedAt: string;
   /** 이벤트 로그를 다시 접을 수 없을 때만 true. 이때 state 는 frontmatter.status 로 대신한다 */
   eventsBroken?: true;
+  /** 이벤트 로그와 frontmatter status 가 어긋날 때만 true. state 는 frontmatter 를 따른다(ReadPost 와 같은 규칙) */
+  stateMismatch?: true;
 }
 
 /** 어드민 목록 화면. 본문은 싣지 않는다 - 목록은 메타만 본다 */
@@ -25,8 +27,11 @@ export async function listPosts(deps: {
     // 깨진 로그(잘린 줄, 규칙 밖 순서) 하나가 목록 전체를 실패시키지 않게 글 단위로 가둔다
     let state: PostState = adoptableStatus(record.frontmatter.status);
     let eventsBroken: true | undefined;
+    let stateMismatch: true | undefined;
     try {
-      state = currentState(await deps.postEvents.read(record.slug), record.frontmatter.status);
+      const resolved = resolveState(await deps.postEvents.read(record.slug), record.frontmatter.status);
+      state = resolved.state;
+      if (resolved.mismatch) stateMismatch = true;
     } catch {
       eventsBroken = true;
     }
@@ -38,6 +43,7 @@ export async function listPosts(deps: {
       state,
       updatedAt: record.frontmatter.updatedAt ?? record.frontmatter.publishedAt,
       ...(eventsBroken ? { eventsBroken } : {}),
+      ...(stateMismatch ? { stateMismatch } : {}),
     });
   }
   return items;

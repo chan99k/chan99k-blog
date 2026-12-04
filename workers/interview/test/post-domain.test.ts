@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
-  currentState,
   decide,
+  PostReplayError,
+  resolveState,
   frontmatterStatus,
   nextState,
   POST_STATES,
@@ -175,11 +176,25 @@ describe("이관 글 기점(adoptedFrom, C9K-366)", () => {
     });
   });
 
-  it("currentState 는 로그가 없으면 frontmatter 를, 있으면 replay 결과를 쓴다", () => {
-    expect(currentState([], "published")).toBe("published");
-    expect(currentState([], "draft")).toBe("draft");
-    // status 키가 없는 파일은 velite 기본값(draft)을 따른다
-    expect(currentState([], undefined)).toBe("draft");
-    expect(currentState([ev("created", "01"), ev("submitted", "02")], "published")).toBe("review");
+  it("resolveState: 로그가 없으면 frontmatter 가 단계다 (status 키가 없으면 velite 기본값 draft)", () => {
+    expect(resolveState([], "published")).toEqual({ state: "published", mismatch: false });
+    expect(resolveState([], "draft")).toEqual({ state: "draft", mismatch: false });
+    expect(resolveState([], undefined)).toEqual({ state: "draft", mismatch: false });
+  });
+
+  it("resolveState: 로그와 frontmatter 가 맞으면 로그의 세부 단계를 쓴다 (파일 draft + 로그 review 는 어긋남이 아니다)", () => {
+    expect(resolveState([ev("created", "01"), ev("submitted", "02")], "draft")).toEqual({ state: "review", mismatch: false });
+    expect(resolveState([ev("created", "01"), ev("archived", "02")], undefined)).toEqual({ state: "archived", mismatch: false });
+  });
+
+  it("resolveState: 어긋나면 frontmatter 를 따르고 mismatch 를 세운다", () => {
+    const published = [ev("created", "01"), ev("submitted", "02"), ev("published", "03")];
+    expect(resolveState(published, "draft")).toEqual({ state: "draft", mismatch: true });
+    expect(resolveState([ev("created", "01"), ev("submitted", "02")], "published")).toEqual({ state: "published", mismatch: true });
+  });
+
+  it("replay: adoptedFrom 이 draft|published 밖이면 PostReplayError", () => {
+    expect(() => replay([ev("created", "01", { adoptedFrom: "review" })])).toThrow(PostReplayError);
+    expect(() => replay([ev("created", "01", { adoptedFrom: 1 })])).toThrow(PostReplayError);
   });
 });

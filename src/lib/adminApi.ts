@@ -74,6 +74,8 @@ export interface PostListItem {
   status: PostFrontmatterStatus;
   state: PostState;
   updatedAt: string;
+  /** 이벤트 기록과 frontmatter status 가 어긋날 때만 true. state 는 frontmatter 를 따른다 */
+  stateMismatch?: true;
 }
 
 export type PostEventType =
@@ -100,6 +102,8 @@ export interface ReadPostResult {
   record: PostRecord;
   state: PostState;
   events: PostEvent[];
+  /** 이벤트 기록과 frontmatter status 가 어긋날 때만 true. 이 글의 저장과 전이는 409(POST_STATE_MISMATCH)다 */
+  stateMismatch?: true;
 }
 
 /** create, edit은 저장(saveDraft)의 일이다. 전이는 나머지 여섯 명령뿐이다 */
@@ -181,6 +185,11 @@ export function isUnauthorized(error: unknown): boolean {
 /** 127.0.0.1:8788이 아닌 오리진(:3000 직접 접속 등)에서 호출된 경우 */
 export function isNotLocalServer(error: unknown): boolean {
   return error instanceof ApiError && error.code === "NOT_LOCAL_SERVER";
+}
+
+/** 이벤트 기록과 frontmatter status 가 어긋나 저장, 전이가 거절된 경우(C9K-366) */
+export function isStateMismatch(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "POST_STATE_MISMATCH";
 }
 
 /** 포스트를 찾지 못한 경우 */

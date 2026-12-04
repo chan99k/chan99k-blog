@@ -1,4 +1,11 @@
-import { adoptableStatus, currentState, decide, frontmatterStatus, type PostEvent } from "../../domain/post/PostLifecycle";
+import {
+  adoptableStatus,
+  decide,
+  frontmatterStatus,
+  resolveState,
+  type PostEvent,
+  type PostState,
+} from "../../domain/post/PostLifecycle";
 import { AppError } from "../../errors";
 import type { PostEventLog, PostFrontmatter, PostRecord, PostStore } from "../ports";
 
@@ -27,6 +34,29 @@ export function requirePostSlug(slug: string): void {
   if (!SLUG.test(slug)) {
     throw new AppError("VALIDATION_ERROR", 400, "slug는 소문자, 숫자, 하이픈만 허용합니다");
   }
+}
+
+/**
+ * 쓰기(저장, 전이) 전에 부른다. 이벤트 로그와 frontmatter 의 status 가 어긋나면 아무것도 쓰기 전에
+ * 409 로 멈춘다(C9K-366, 소유자 결정 2026-12-04: frontmatter 우선, 어긋나면 409). 그대로 진행하면
+ * 저장 한 번이 로그 쪽 상태로 파일을 다시 써서, 손으로 내린 status 가 조용히 되살아난다.
+ * 로그가 깨졌으면(PostReplayError) 그대로 올린다.
+ */
+export function requireConsistentState(
+  slug: string,
+  events: readonly PostEvent[],
+  status: PostRecord["frontmatter"]["status"] | undefined,
+): PostState {
+  const resolved = resolveState(events, status);
+  if (resolved.mismatch) {
+    throw new AppError(
+      "POST_STATE_MISMATCH",
+      409,
+      `이벤트 기록과 frontmatter 의 status(${adoptableStatus(status)})가 다릅니다. 상태의 정본은 frontmatter 입니다. ` +
+        `content/.events/${slug}.jsonl 을 지우면 현재 frontmatter 상태로 다시 기록을 시작합니다.`,
+    );
+  }
+  return resolved.state;
 }
 
 /**
@@ -149,8 +179,8 @@ export async function savePostDraft(
     for (const event of decision.events) await deps.postEvents.append(input.slug, event);
     frontmatter.status = frontmatterStatus("draft");
   } else {
-    const events = await adoptLegacyPost(deps.postEvents, existingRecord, existingEvents, at);
-    const current = currentState(events, existingRecord.frontmatter.status);
+    const current = requireConsistentState(input.slug, existingEvents, existingRecord.frontmatter.status);
+    await adoptLegacyPost(deps.postEvents, existingRecord, existingEvents, at);
     const fields = changedFields(
       { frontmatter: existingRecord.frontmatter, body: existingRecord.body },
       { frontmatter, body: input.body },

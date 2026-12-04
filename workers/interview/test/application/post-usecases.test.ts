@@ -505,3 +505,130 @@ describe("이벤트 로그가 없는 기존 글 (C9K-366)", () => {
     }
   });
 });
+
+describe("이벤트 로그와 frontmatter 가 어긋난 글 (frontmatter 정본, 어긋나면 409)", () => {
+  /** 로그는 published 까지 갔는데 파일 status 를 손으로 draft 로 내린 글 */
+  async function seedHandDemoted(posts: PostStore, postEvents: PostEventLog & { all: (s: string) => PostEvent[] }) {
+    await seedLegacy(posts, "demoted", "draft");
+    await transitionPost(depsFor(posts, postEvents), { slug: "demoted", event: "submit", now: NOW });
+    await transitionPost(depsFor(posts, postEvents), { slug: "demoted", event: "publish", now: NOW });
+    const record = (await posts.find("demoted"))!;
+    await posts.save({ ...record, frontmatter: { ...record.frontmatter, status: "draft" } });
+    return { logBefore: [...postEvents.all("demoted")], fileBefore: structuredClone((await posts.find("demoted"))!) };
+  }
+
+  it("읽기는 409 를 내지 않고 frontmatter(draft)와 stateMismatch 를 목록과 상세에 똑같이 싣는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedHandDemoted(posts, postEvents);
+
+    const [item] = await listPosts(depsFor(posts, postEvents));
+    const detail = await readPost(depsFor(posts, postEvents), { slug: "demoted" });
+    expect(item.state).toBe("draft");
+    expect(item.stateMismatch).toBe(true);
+    expect(detail.state).toBe("draft");
+    expect(detail.stateMismatch).toBe(true);
+  });
+
+  it("맞는 글에는 stateMismatch 키 자체가 없다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "ok", "published");
+    await transitionPost(depsFor(posts, postEvents), { slug: "ok", event: "unpublish", now: NOW });
+
+    const [item] = await listPosts(depsFor(posts, postEvents));
+    const detail = await readPost(depsFor(posts, postEvents), { slug: "ok" });
+    expect("stateMismatch" in item).toBe(false);
+    expect("stateMismatch" in detail).toBe(false);
+  });
+
+  it("저장은 409 POST_STATE_MISMATCH 이고 파일과 로그를 그대로 둔다 (status 가 published 로 되살아나지 않는다)", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const { logBefore, fileBefore } = await seedHandDemoted(posts, postEvents);
+
+    const later = new Date(NOW.getTime() + 60_000);
+    const err = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "demoted",
+      category: "infra",
+      title: "고친 제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "고친 본문",
+      now: later,
+    }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: "POST_STATE_MISMATCH", status: 409 });
+    expect((err as AppError).message).toContain("content/.events/demoted.jsonl");
+    expect(await posts.find("demoted")).toEqual(fileBefore);
+    expect(postEvents.all("demoted")).toEqual(logBefore);
+  });
+
+  it("전이도 409 POST_STATE_MISMATCH 이고 로그와 파일을 그대로 둔다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const { logBefore, fileBefore } = await seedHandDemoted(posts, postEvents);
+
+    // 로그 기준(published)으로도, 파일 기준(draft)으로도 허용되는 전이가 각각 있지만 둘 다 막힌다
+    for (const event of ["unpublish", "submit"] as const) {
+      await expect(
+        transitionPost(depsFor(posts, postEvents), { slug: "demoted", event, now: NOW }),
+      ).rejects.toMatchObject({ code: "POST_STATE_MISMATCH", status: 409 });
+    }
+    expect(postEvents.all("demoted")).toEqual(logBefore);
+    expect(await posts.find("demoted")).toEqual(fileBefore);
+  });
+
+  it("이벤트는 썼는데 파일 저장이 실패하면, 다음 쓰기에서 조용히 승격되지 않고 409 로 드러난다", async () => {
+    const inner = memoryPostStore();
+    let failNextSave = false;
+    const posts: PostStore = {
+      list: inner.list,
+      find: inner.find,
+      save: async (record) => {
+        if (failNextSave) {
+          failNextSave = false;
+          throw new Error("디스크 쓰기 실패");
+        }
+        await inner.save(record);
+      },
+    };
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(inner, "half", "draft");
+    await transitionPost(depsFor(posts, postEvents), { slug: "half", event: "submit", now: NOW });
+
+    failNextSave = true;
+    await expect(
+      transitionPost(depsFor(posts, postEvents), { slug: "half", event: "publish", now: NOW }),
+    ).rejects.toThrow("디스크 쓰기 실패");
+    // 로그에는 published 가 남았지만 파일은 draft 다
+    expect(postEvents.all("half").map((e) => e.type)).toEqual(["created", "submitted", "published"]);
+    expect((await inner.find("half"))!.frontmatter.status).toBe("draft");
+
+    // 읽기는 파일(draft)을 보여 주며 어긋남을 알리고, 저장은 published 로 다시 쓰지 않는다
+    expect(await readPost(depsFor(posts, postEvents), { slug: "half" })).toMatchObject({ state: "draft", stateMismatch: true });
+    await expect(
+      savePostDraft(depsFor(posts, postEvents), {
+        slug: "half",
+        category: "infra",
+        title: "이관 half",
+        summary: "요약",
+        tags: ["a"],
+        body: "본문",
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "POST_STATE_MISMATCH", status: 409 });
+    expect((await inner.find("half"))!.frontmatter.status).toBe("draft");
+  });
+
+  it("로그 파일을 지우면(빈 로그) 현재 frontmatter 상태로 다시 기록을 시작한다", async () => {
+    const posts = memoryPostStore();
+    const fresh = memoryPostEventLog();
+    await seedHandDemoted(posts, memoryPostEventLog());
+
+    const result = await transitionPost(depsFor(posts, fresh), { slug: "demoted", event: "submit", now: NOW });
+    expect(result.state).toBe("review");
+    expect(fresh.all("demoted")[0]).toMatchObject({ type: "created", adoptedFrom: "draft" });
+  });
+});

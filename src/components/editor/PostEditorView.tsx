@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ApiError,
+  isStateMismatch,
   readPost,
   saveDraft,
   transitionPost,
@@ -17,6 +18,11 @@ import { isValidSlug, slugify } from "./slug";
 import TagInput from "./TagInput";
 import MarkdownToolbar, { handleTabIndent } from "./MarkdownToolbar";
 import { StateActionsBar, EventHistorySection } from "./StatePanel";
+
+/** 읽기에서 어긋남을 알았을 때의 안내. 저장, 전이가 409 로 돌려주는 서버 문구와 같은 뜻이다(SavePostDraft.ts) */
+const MISMATCH_NOTICE = (slug: string) =>
+  `이벤트 기록과 frontmatter 의 status 가 다릅니다. 상태의 정본은 frontmatter 입니다. ` +
+  `content/.events/${slug}.jsonl 을 지우면 현재 frontmatter 상태로 다시 기록을 시작합니다.`;
 import ErrorNotice from "./ErrorNotice";
 
 const AUTOSAVE_DELAY_MS = 1500;
@@ -55,6 +61,9 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   const [saved, setSaved] = useState(!isNew);
   const [state, setState] = useState<PostState>("draft");
   const [events, setEvents] = useState<PostEvent[]>([]);
+  // 이벤트 기록과 frontmatter status 가 어긋난 글. 서버가 저장과 전이를 409 로 막으므로 자동 저장을 멈추고
+  // 안내를 띄운다 - 멈추지 않으면 입력이 멈출 때마다 같은 409 를 다시 받는다(C9K-366)
+  const [mismatchMessage, setMismatchMessage] = useState<string | null>(null);
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -109,6 +118,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         setBaseline(JSON.stringify(loaded));
         setState(result.state);
         setEvents(result.events);
+        if (result.stateMismatch) setMismatchMessage(MISMATCH_NOTICE(result.record.slug));
         setSaved(true);
         // 저장 라벨의 초기값 — frontmatter.updatedAt이 있으면 그걸, 없으면 이벤트
         // 이력의 마지막 시각을 쓴다. 새 글을 처음 저장한 직후에는 router.replace로
@@ -185,7 +195,12 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
     } catch (e) {
       setSaveStatus("error");
-      setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
+      if (isStateMismatch(e)) {
+        setMismatchMessage(e instanceof ApiError ? e.message : MISMATCH_NOTICE(slug));
+        setSaveMessage("이벤트 기록과 frontmatter 상태가 다릅니다");
+      } else {
+        setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
+      }
     } finally {
       savingRef.current = false;
       if (queuedRef.current) {
@@ -198,13 +213,13 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   // 자동 저장 — 입력이 멈춘 뒤 한 번만. 저장 직후 반영되는 state 변화(saved, dirty)는
   // 이 effect를 다시 돌리지 않도록 의존성에서 뺀다(그러면 저장 완료가 또 저장을 부른다)
   useEffect(() => {
-    if (!dirty || loading || readOnly) return;
+    if (!dirty || loading || readOnly || mismatchMessage) return;
     const timer = window.setTimeout(() => {
       doSave();
     }, AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dirty, loading, snapshot, readOnly, saveTick]);
+  }, [dirty, loading, snapshot, readOnly, saveTick, mismatchMessage]);
 
   // Cmd+S / Ctrl+S — 디바운스를 기다리지 않고 바로 저장
   useEffect(() => {
@@ -238,6 +253,10 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       setEvents(fresh.events);
       window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
     } catch (e) {
+      if (isStateMismatch(e) && e instanceof ApiError) {
+        setMismatchMessage(e.message);
+        return;
+      }
       window.alert(e instanceof ApiError ? e.message : "전이 중 오류가 발생했습니다.");
     } finally {
       setPendingCommand(null);
@@ -272,7 +291,23 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         <SaveStatusLabel status={saveStatus} message={saveMessage} lastSavedAt={lastSavedAt} />
       </div>
 
-      <StateActionsBar state={state} saved={saved} pendingCommand={pendingCommand} onTransition={handleTransition} />
+      <StateActionsBar
+        state={state}
+        saved={saved}
+        pendingCommand={pendingCommand}
+        onTransition={handleTransition}
+        blockedReason={mismatchMessage ? "기록이 어긋나 상태를 바꿀 수 없습니다" : null}
+      />
+
+      {mismatchMessage && (
+        <p
+          role="alert"
+          className="rounded-[var(--radius-md)] border p-3 text-meta"
+          style={{ borderColor: "var(--accent)", color: "var(--text-primary)" }}
+        >
+          {mismatchMessage} 자동 저장을 멈췄습니다. 정리한 뒤 새로고침해 주세요.
+        </p>
+      )}
 
       {/* 보관된 글은 복구하기 전까지 고칠 수 없다(전이표에 archived 의 edited 칸이 없다) */}
       <fieldset disabled={readOnly} className="contents">

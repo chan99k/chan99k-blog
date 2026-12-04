@@ -108,6 +108,9 @@ export function replay(events: readonly PostEvent[]): PostSnapshot {
     throw new PostReplayError("첫 이벤트는 created여야 합니다");
   }
 
+  if (first.adoptedFrom !== undefined && first.adoptedFrom !== "draft" && first.adoptedFrom !== "published") {
+    throw new PostReplayError("created의 adoptedFrom은 draft 또는 published여야 합니다");
+  }
   let state: PostState = first.adoptedFrom ?? "draft";
   let updatedAt = first.at;
   let publishedAt: string | undefined;
@@ -200,17 +203,37 @@ export function frontmatterStatus(state: PostState): "draft" | "published" {
   return state === "published" ? "published" : "draft";
 }
 
+export interface ResolvedState {
+  /** 화면과 전이 판단에 쓰는 단계 */
+  state: PostState;
+  /**
+   * 이벤트 로그가 말하는 status 와 frontmatter 의 status 가 다르다. 손으로 status 를 고쳤거나,
+   * 이벤트는 썼는데 파일 저장이 실패한 경우다. 이때 state 는 frontmatter 를 따른다
+   */
+  mismatch: boolean;
+}
+
 /**
  * 글의 현재 단계를 구하는 유일한 규칙. 목록, 상세, 전이, 저장이 모두 이 함수로 읽는다(C9K-366).
- * 이벤트가 있으면 replay 결과가 SSOT다. 이벤트가 하나도 없는 글(이관 글 등)은 frontmatter 의
- * status 를 그대로 현재 단계로 본다 - 이런 글은 첫 저장이나 첫 전이 때 adoptedFrom 을 실은
- * created 로 로그에 들어온다. 로그가 깨졌으면 replay 가 던진 PostReplayError 를 그대로 올린다.
+ *
+ * 상태의 정본은 frontmatter 의 status 다(ADR-044 결정 1). 이벤트 로그는 기록이고, frontmatter 로
+ * 표현할 수 없는 세부 단계(review, archived)를 알려 줄 때만 쓴다. 그래서:
+ * - 로그가 없으면(이관 글 등) frontmatter status 가 곧 단계다. 첫 저장이나 첫 전이 때
+ *   adoptedFrom 을 실은 created 로 로그에 들어온다
+ * - 로그가 있고 frontmatterStatus(replay 결과)가 frontmatter 와 같으면 replay 의 세부 단계를 쓴다
+ *   (파일 draft + 로그 review 는 어긋남이 아니다)
+ * - 다르면 frontmatter 를 따르고 mismatch 를 세운다. 읽기는 이 표시로 경고하고, 쓰기는 거절한다
+ * 로그가 깨졌으면 replay 가 던진 PostReplayError 를 그대로 올린다.
  */
-export function currentState(
+export function resolveState(
   events: readonly PostEvent[],
   frontmatter: AdoptableStatus | undefined,
-): PostState {
-  return events.length > 0 ? replay(events).state : adoptableStatus(frontmatter);
+): ResolvedState {
+  const fileStatus = adoptableStatus(frontmatter);
+  if (events.length === 0) return { state: fileStatus, mismatch: false };
+  const logged = replay(events).state;
+  if (frontmatterStatus(logged) !== fileStatus) return { state: fileStatus, mismatch: true };
+  return { state: logged, mismatch: false };
 }
 
 /**

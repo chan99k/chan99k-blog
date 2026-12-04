@@ -1,5 +1,4 @@
 import {
-  currentState,
   decide,
   frontmatterStatus,
   nextState,
@@ -9,7 +8,7 @@ import {
 } from "../../domain/post/PostLifecycle";
 import { AppError } from "../../errors";
 import type { PostEventLog, PostStore } from "../ports";
-import { adoptLegacyPost, requirePostSlug } from "./SavePostDraft";
+import { adoptLegacyPost, requireConsistentState, requirePostSlug } from "./SavePostDraft";
 
 /** create, edit은 SavePostDraft의 일이다. 전이는 나머지 여섯 명령뿐이다 */
 export type TransitionCommand = Exclude<PostCommand["type"], "create" | "edit">;
@@ -40,8 +39,9 @@ export async function transitionPost(
 
   const at = input.now.toISOString();
   const events = await deps.postEvents.read(input.slug);
-  // 로그가 없는 글(이관 글)은 frontmatter.status 가 현재 단계다(C9K-366). 거절하지 않고 그 상태로 판단한다
-  const current = currentState(events, record.frontmatter.status);
+  // 로그가 없는 글(이관 글)은 frontmatter.status 가 현재 단계다(C9K-366). 거절하지 않고 그 상태로 판단한다.
+  // 로그와 frontmatter 가 어긋나면 아무것도 쓰기 전에 409 다(frontmatter 정본, ADR-044 결정 1)
+  const current = requireConsistentState(input.slug, events, record.frontmatter.status);
 
   const command = { type: input.event, at } as PostCommand;
   const decision = decide(current, command);

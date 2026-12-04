@@ -9,6 +9,8 @@ type StateActionsProps = {
   saved: boolean;
   pendingCommand: TransitionCommand | null;
   onTransition: (command: TransitionCommand) => void;
+  /** 값이 있으면 전이 버튼 대신 이 안내를 보인다(이벤트 기록과 frontmatter 가 어긋난 글 등) */
+  blockedReason?: string | null;
 };
 
 /**
@@ -18,7 +20,7 @@ type StateActionsProps = {
  * 보였다(2회차 리뷰 지적). 가장 자주 누르는 조작(검토 요청/발행/보관/복구)이라
  * 맨 위로 올리고, 자주 보지 않는 이벤트 이력만 아래 접이식으로 남긴다.
  */
-export function StateActionsBar({ state, saved, pendingCommand, onTransition }: StateActionsProps) {
+export function StateActionsBar({ state, saved, pendingCommand, onTransition, blockedReason }: StateActionsProps) {
   const actions = allowedTransitions(state);
 
   function handleClick(command: TransitionCommand) {
@@ -36,7 +38,11 @@ export function StateActionsBar({ state, saved, pendingCommand, onTransition }: 
         {STATE_LABELS[state]}
       </span>
 
-      {!saved ? (
+      {blockedReason ? (
+        <span className="text-meta" style={{ color: "var(--text-muted)" }}>
+          {blockedReason}
+        </span>
+      ) : !saved ? (
         <span className="text-meta" style={{ color: "var(--text-muted)" }}>
           저장 후 상태를 바꿀 수 있습니다.
         </span>
