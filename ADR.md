@@ -1021,7 +1021,12 @@ T-7.4 QA Lighthouse 측정에서 `@fontsource/pretendard` CSS import가 render-b
 
 ## ADR-027. DB 호스팅 — GCP e2-micro PostgreSQL, Phase 2 면접 구현 시 셋업
 
-**상태**: 확정 (2026-06-11)
+> **부분 개정 (2026-12-04 표시, ADR-044, ADR-045).** Phase 2 면접은 DB 없이 구현됐다.
+> ADR-044 가 글 정본을 git 파일로 정하고 DB 정본을 기각했으며, 쓰기 API 는 OCI K3s 의
+> 상태 비저장 컨테이너다(GCP e2-micro 가 아니다). 면접 세션 기록은 KV 에 둔다(ADR-045 결정 10).
+> 아래 표에서 "DB 필요"로 분류한 조회수, 모범 답안, Leitner Box 를 어디에 둘지는 다시 정하지 않았다.
+
+**상태**: 확정 (2026-06-11), 개정 ADR-044, ADR-045
 
 **맥락**
 
@@ -1305,7 +1310,7 @@ blog.chan99k.dev
 | SSG 유지 | output:'export'인 한 호스팅은 어디든 가능. 가장 비용이 큰 "프론트엔드 이전"이 사실상 무비용. | CF Pages |
 | Worker 로직 경량 유지 | Worker에 복잡한 비즈니스 로직을 넣지 않음. 키 검증 + rate limit + API 프록시만. | CF Workers |
 | 벡터는 캐시, 원본은 git | 임베딩의 원본 = MDX 파일 (git에 있음). Vectorize가 사라져도 파이프라인 재실행으로 복구. | Vectorize |
-| DB는 CF 밖 | ADR-027에서 DB를 GCP PostgreSQL에 배치. 가장 이전이 어려운 관계형 데이터가 CF에 종속되지 않음. | 데이터 독립성 |
+| DB는 CF 밖 | ADR-027에서 DB를 GCP PostgreSQL에 배치. 가장 이전이 어려운 관계형 데이터가 CF에 종속되지 않음. (2026-12-04 주: ADR-044 이후 블로그는 DB 를 두지 않아 이 전략이 지킬 대상이 없다. Cloudflare 밖에 남는 것은 git 원본과 K3s 의 상태 없는 쓰기 API 다.) | 데이터 독립성 |
 
 **근거**
 
@@ -1589,7 +1594,12 @@ Worker 분기 로직:
 
 ## ADR-026. AI 면접 RAG 아키텍처 — Cloudflare Vectorize + 4-phase 면접 플로우
 
-**상태**: 확정 (2026-06-11)
+> **부분 개정 (2026-12-02, ADR-045).** 지금은 벡터 저장소를 두지 않는다. ADR-045 가 임베딩 검색을
+> 기각했고, 근거 자료는 CORPUS KV 의 목록을 항상 붙이고 본문을 도구로 가져온다.
+> 다시 켜는 시점은 이 ADR 의 "발행 글 30편"과 ADR-045 의 "글이 수백 편"으로 갈려 있고,
+> 무엇으로 켤지(Vectorize, Redis Vector Set)와 함께 ADR-047(제안)이 다룬다.
+
+**상태**: 확정 (2026-06-11), 개정 ADR-045
 
 **맥락**
 
