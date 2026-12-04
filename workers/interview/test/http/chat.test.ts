@@ -272,6 +272,31 @@ describe("POST /api/chat/ask", () => {
   });
 });
 
+describe("끊김 뒤 정리를 런타임에 맡긴다 (PR #44 재리뷰, executionCtx.waitUntil)", () => {
+  it("방문자가 스트림을 끊으면 abandon 의 Promise 를 waitUntil 에 넘긴다", async () => {
+    const handed: Promise<unknown>[] = [];
+    const ctx = {
+      waitUntil: (p: Promise<unknown>) => void handed.push(p),
+      passThroughOnException: () => undefined,
+      props: {},
+    } as unknown as ExecutionContext;
+    const app = createApp({ resolve: containerFor, fallback: (c) => c.notFound() });
+    const res = await app.request(
+      "/api/chat/ask",
+      { method: "POST", headers: { ...json, cookie: await cookieFor(KEY) }, body: JSON.stringify({ question: "q" }) },
+      env,
+      ctx,
+    );
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(handed).toHaveLength(1);
+    expect(handed[0]).toBeInstanceOf(Promise);
+    await handed[0];
+  });
+});
+
 describe("기능 플래그 CHAT_ENABLED (2026-12-04 소유자 결정: 화면 전에는 닫는다)", () => {
   const appWith = (flag: string | undefined) => {
     const app = createApp({ resolve: containerFor, fallback: (c) => c.notFound() });

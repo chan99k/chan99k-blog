@@ -408,11 +408,11 @@ describe("answerChat: 답하지 못한 질문", () => {
     expect(JSON.stringify(w.turns)).not.toContain("팀은");
   });
 
-  it("미응답 기록의 기한은 주 경계(+90일)라 같은 턴의 턴 기록과 기한이 다르다 (PR #44 재리뷰 N1)", async () => {
+  it("미응답 기록의 기한은 주 시작(+90일)이라 같은 턴의 턴 기록과 기한이 다르다 (PR #44 재리뷰 N1)", async () => {
     const w = world({ rounds: [[{ type: "text", text: "<unanswered/>" }]] });
     await drain((await ask(w)).events);
     expect(w.untils.turn?.toISOString()).toBe("2027-03-03T03:00:00.000Z");
-    expect(w.untils.unanswered?.toISOString()).toBe("2027-03-06T15:00:00.000Z");
+    expect(w.untils.unanswered?.toISOString()).toBe("2027-02-27T15:00:00.000Z");
     expect(w.untils.unanswered?.getTime()).not.toBe(w.untils.turn?.getTime());
   });
 

@@ -15,7 +15,7 @@ import { uncheckedNumbers } from "../src/domain/chat/NumberCheck";
 import {
   dayOf,
   inviteRecordRetainUntil,
-  isoWeekEndOf,
+  isoWeekStartOf,
   isoWeekOf,
   retainUntil,
   unansweredRetainUntil,
@@ -212,17 +212,24 @@ describe("보관 기간", () => {
     expect(isoWeekOf(new Date("2027-01-04T03:00:00Z"))).toBe("2027-W01");
   });
 
-  it("답하지 못한 질문의 기한은 그 주가 끝난 뒤(다음 월요일 0시, 서울) 90일이다", () => {
-    // 2026-12-03(목)의 주는 2026-12-07(월) 0시 서울 = 2026-12-06T15:00Z 에 끝난다
-    expect(isoWeekEndOf(new Date("2026-12-03T05:00:00Z")).toISOString()).toBe("2026-12-06T15:00:00.000Z");
-    // 서울로 일요일 23시 59분이면 같은 주, 월요일 0시면 다음 주
-    expect(isoWeekEndOf(new Date("2026-12-06T14:59:00Z")).toISOString()).toBe("2026-12-06T15:00:00.000Z");
-    expect(isoWeekEndOf(new Date("2026-12-06T15:00:00Z")).toISOString()).toBe("2026-12-13T15:00:00.000Z");
+  it("답하지 못한 질문의 기한은 그 주가 시작한 때(월요일 0시, 서울)부터 90일이다", () => {
+    // 2026-12-03(목)의 주는 2026-11-30(월) 0시 서울 = 2026-11-29T15:00Z 에 시작한다
+    expect(isoWeekStartOf(new Date("2026-12-03T05:00:00Z")).toISOString()).toBe("2026-11-29T15:00:00.000Z");
+    // 경계: 서울로 일요일 23시 59분이면 그 주, 월요일 0시 정각이면 새 주의 시작 자신이다
+    expect(isoWeekStartOf(new Date("2026-12-06T14:59:00Z")).toISOString()).toBe("2026-11-29T15:00:00.000Z");
+    expect(isoWeekStartOf(new Date("2026-12-06T15:00:00Z")).toISOString()).toBe("2026-12-06T15:00:00.000Z");
     // 같은 주의 질문은 모두 같은 기한이다(저장 시각이 드러나지 않는다)
     const a = unansweredRetainUntil(new Date("2026-11-30T01:00:00Z"));
-    const b = unansweredRetainUntil(new Date("2026-12-05T20:00:00Z"));
+    const b = unansweredRetainUntil(new Date("2026-12-06T14:59:59Z"));
     expect(a.toISOString()).toBe(b.toISOString());
-    expect(a.toISOString()).toBe("2027-03-06T15:00:00.000Z");
+    expect(a.toISOString()).toBe("2027-02-27T15:00:00.000Z");
+  });
+
+  it("답하지 못한 질문은 저장한 때부터 90일을 넘게 남지 않는다", () => {
+    for (const at of ["2026-11-29T15:00:00Z", "2026-12-02T09:30:00Z", "2026-12-06T14:59:59Z"]) {
+      const now = new Date(at);
+      expect(unansweredRetainUntil(now).getTime()).toBeLessThanOrEqual(retainUntil(now).getTime());
+    }
   });
 
   it("기록의 날짜는 서울 기준 일 단위다", () => {
