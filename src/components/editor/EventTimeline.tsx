@@ -50,6 +50,11 @@ export default function EventTimeline({ events }: { events: PostEvent[] }) {
             {EVENT_LABELS[event.type]}
           </span>
           <span style={{ color: "var(--text-secondary)" }}>{formatAt(event.at)}</span>
+          {event.type === "created" && event.adoptedFrom && (
+            <span style={{ color: "var(--text-muted)" }}>
+              (기존 글, {event.adoptedFrom === "published" ? "발행" : "초안"} 상태에서 기록 시작)
+            </span>
+          )}
           {event.type === "edited" && event.fields && event.fields.length > 0 && (
             <span style={{ color: "var(--text-muted)" }}>({event.fields.join(", ")})</span>
           )}

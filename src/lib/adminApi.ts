@@ -92,6 +92,8 @@ export interface PostEvent {
   actor: "owner";
   /** edited 이벤트에만 있다 - 바뀐 필드 이름만, 값은 싣지 않는다 */
   fields?: string[];
+  /** created 에만 있을 수 있다. 로그 없이 있던 글을 이 상태로 처음 기록했다는 뜻(C9K-366) */
+  adoptedFrom?: PostFrontmatterStatus;
 }
 
 export interface ReadPostResult {

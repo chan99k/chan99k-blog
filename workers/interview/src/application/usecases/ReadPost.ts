@@ -1,4 +1,4 @@
-import { replay, type PostEvent, type PostState } from "../../domain/post/PostLifecycle";
+import { currentState, type PostEvent, type PostState } from "../../domain/post/PostLifecycle";
 import { AppError } from "../../errors";
 import type { PostEventLog, PostRecord, PostStore } from "../ports";
 import { requirePostSlug } from "./SavePostDraft";
@@ -19,6 +19,7 @@ export async function readPost(
   if (!record) throw new AppError("POST_NOT_FOUND", 404, "포스트를 찾을 수 없습니다");
 
   const events = await deps.postEvents.read(input.slug);
-  const state = events.length > 0 ? replay(events).state : "draft";
+  // 목록(ListPosts)과 같은 규칙으로 읽는다. 로그가 없는 글은 frontmatter.status 가 현재 단계다
+  const state = currentState(events, record.frontmatter.status);
   return { record, state, events };
 }

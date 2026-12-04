@@ -33,9 +33,17 @@ interface PostEventBase {
   actor: "owner";
 }
 
+/**
+ * 이벤트 로그 없이 frontmatter 만 있던 글(이관 글 등)을 로그에 처음 들일 때의 기점 상태.
+ * frontmatter 의 status 는 draft|published 둘뿐이라 이 둘만 받는다.
+ * created 에 이 값이 있으면 "새로 쓴 글"이 아니라 "이미 이 상태로 있던 글을 기록하기 시작했다"는 뜻이고,
+ * replay 는 draft 대신 이 상태에서 접기 시작한다. 없으면 draft(새 글)다.
+ */
+export type AdoptableStatus = "draft" | "published";
+
 /** edited만 본문을 싣지 않는다 - 리뷰어 입력을 영구 로그에 남기지 않는다는 ADR-038 취지를 여기도 따른다 */
 export type PostEvent =
-  | (PostEventBase & { type: "created" })
+  | (PostEventBase & { type: "created"; adoptedFrom?: AdoptableStatus })
   | (PostEventBase & { type: "edited"; fields: string[] })
   | (PostEventBase & { type: "submitted" })
   | (PostEventBase & { type: "returned" })
@@ -100,7 +108,7 @@ export function replay(events: readonly PostEvent[]): PostSnapshot {
     throw new PostReplayError("첫 이벤트는 created여야 합니다");
   }
 
-  let state: PostState = "draft";
+  let state: PostState = first.adoptedFrom ?? "draft";
   let updatedAt = first.at;
   let publishedAt: string | undefined;
 
@@ -122,7 +130,7 @@ export function replay(events: readonly PostEvent[]): PostSnapshot {
 
 /** edit 명령에 실릴 필드 - 본문을 싣지 않으므로 "무엇이 바뀌었는지"만 전달한다 */
 export type PostCommand =
-  | { type: "create"; at: string }
+  | { type: "create"; at: string; adoptedFrom?: AdoptableStatus }
   | { type: "edit"; at: string; fields: string[] }
   | { type: "submit"; at: string }
   | { type: "return"; at: string }
@@ -156,7 +164,10 @@ export function decide(current: PostState | null, command: PostCommand): DecideR
     if (current !== null) {
       return { ok: false, error: "이미 생성된 포스트입니다" };
     }
-    return { ok: true, events: [{ type: "created", at: command.at, actor: "owner" }] };
+    const created: PostEvent = command.adoptedFrom
+      ? { type: "created", at: command.at, actor: "owner", adoptedFrom: command.adoptedFrom }
+      : { type: "created", at: command.at, actor: "owner" };
+    return { ok: true, events: [created] };
   }
 
   if (current === null) {
@@ -187,4 +198,25 @@ export function decide(current: PostState | null, command: PostCommand): DecideR
  */
 export function frontmatterStatus(state: PostState): "draft" | "published" {
   return state === "published" ? "published" : "draft";
+}
+
+/**
+ * 글의 현재 단계를 구하는 유일한 규칙. 목록, 상세, 전이, 저장이 모두 이 함수로 읽는다(C9K-366).
+ * 이벤트가 있으면 replay 결과가 SSOT다. 이벤트가 하나도 없는 글(이관 글 등)은 frontmatter 의
+ * status 를 그대로 현재 단계로 본다 - 이런 글은 첫 저장이나 첫 전이 때 adoptedFrom 을 실은
+ * created 로 로그에 들어온다. 로그가 깨졌으면 replay 가 던진 PostReplayError 를 그대로 올린다.
+ */
+export function currentState(
+  events: readonly PostEvent[],
+  frontmatter: AdoptableStatus | undefined,
+): PostState {
+  return events.length > 0 ? replay(events).state : adoptableStatus(frontmatter);
+}
+
+/**
+ * 파일에서 읽은 frontmatter.status 를 기점 상태로 좁힌다. velite 는 status 가 없으면 draft 로 보므로
+ * (velite.config.ts posts 컬렉션 `default('draft')`) published 가 아닌 값은 모두 draft 다.
+ */
+export function adoptableStatus(status: AdoptableStatus | undefined): AdoptableStatus {
+  return status === "published" ? "published" : "draft";
 }

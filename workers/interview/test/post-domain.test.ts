@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  currentState,
   decide,
   frontmatterStatus,
   nextState,
@@ -149,5 +150,36 @@ describe("frontmatterStatus", () => {
     for (const state of POST_STATES) {
       expect(frontmatterStatus(state)).toBe(state === "published" ? "published" : "draft");
     }
+  });
+});
+
+describe("이관 글 기점(adoptedFrom, C9K-366)", () => {
+  it("adoptedFrom 이 published 인 created 는 published 에서 접기 시작한다", () => {
+    const snap = replay([ev("created", "01", { adoptedFrom: "published" }), ev("unpublished", "02")]);
+    expect(snap.state).toBe("draft");
+    expect(replay([ev("created", "01", { adoptedFrom: "published" })]).state).toBe("published");
+  });
+
+  it("adoptedFrom 이 없으면 예전처럼 draft 에서 시작한다", () => {
+    expect(replay([ev("created", "01")]).state).toBe("draft");
+  });
+
+  it("decide(create) 는 adoptedFrom 을 이벤트에 싣고, 없으면 키를 만들지 않는다", () => {
+    expect(decide(null, { type: "create", at: at("01"), adoptedFrom: "published" })).toEqual({
+      ok: true,
+      events: [{ type: "created", at: at("01"), actor: "owner", adoptedFrom: "published" }],
+    });
+    expect(decide(null, { type: "create", at: at("01") })).toEqual({
+      ok: true,
+      events: [{ type: "created", at: at("01"), actor: "owner" }],
+    });
+  });
+
+  it("currentState 는 로그가 없으면 frontmatter 를, 있으면 replay 결과를 쓴다", () => {
+    expect(currentState([], "published")).toBe("published");
+    expect(currentState([], "draft")).toBe("draft");
+    // status 키가 없는 파일은 velite 기본값(draft)을 따른다
+    expect(currentState([], undefined)).toBe("draft");
+    expect(currentState([ev("created", "01"), ev("submitted", "02")], "published")).toBe("review");
   });
 });

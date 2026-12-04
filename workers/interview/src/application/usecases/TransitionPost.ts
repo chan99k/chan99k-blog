@@ -1,15 +1,15 @@
 import {
+  currentState,
   decide,
   frontmatterStatus,
   nextState,
-  replay,
   type PostCommand,
   type PostEvent,
   type PostState,
 } from "../../domain/post/PostLifecycle";
 import { AppError } from "../../errors";
 import type { PostEventLog, PostStore } from "../ports";
-import { requirePostSlug } from "./SavePostDraft";
+import { adoptLegacyPost, requirePostSlug } from "./SavePostDraft";
 
 /** create, edit은 SavePostDraft의 일이다. 전이는 나머지 여섯 명령뿐이다 */
 export type TransitionCommand = Exclude<PostCommand["type"], "create" | "edit">;
@@ -38,18 +38,18 @@ export async function transitionPost(
   const record = await deps.posts.find(input.slug);
   if (!record) throw new AppError("POST_NOT_FOUND", 404, "포스트를 찾을 수 없습니다");
 
-  const events = await deps.postEvents.read(input.slug);
-  if (events.length === 0) {
-    throw new AppError("POST_NOT_FOUND", 404, "생성 이벤트가 없는 포스트입니다");
-  }
-  const current = replay(events).state;
-
   const at = input.now.toISOString();
+  const events = await deps.postEvents.read(input.slug);
+  // 로그가 없는 글(이관 글)은 frontmatter.status 가 현재 단계다(C9K-366). 거절하지 않고 그 상태로 판단한다
+  const current = currentState(events, record.frontmatter.status);
+
   const command = { type: input.event, at } as PostCommand;
   const decision = decide(current, command);
   if (!decision.ok) {
     throw new AppError("POST_TRANSITION_INVALID", 409, decision.error);
   }
+  // 허용된 전이일 때만 로그에 들인다 - 거절된 전이가 created 하나를 흘리지 않게 한다
+  await adoptLegacyPost(deps.postEvents, record, events, at);
 
   // decide가 이미 검증했으므로 nextState는 null이 될 수 없다 - 표를 다시 접지 않고
   // 그 결과를 그대로 따라간다. events 배열을 append 뒤에 재사용하면 어댑터가 같은

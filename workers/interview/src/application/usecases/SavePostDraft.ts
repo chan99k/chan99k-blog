@@ -1,4 +1,4 @@
-import { decide, frontmatterStatus, replay } from "../../domain/post/PostLifecycle";
+import { adoptableStatus, currentState, decide, frontmatterStatus, type PostEvent } from "../../domain/post/PostLifecycle";
 import { AppError } from "../../errors";
 import type { PostEventLog, PostFrontmatter, PostRecord, PostStore } from "../ports";
 
@@ -27,6 +27,25 @@ export function requirePostSlug(slug: string): void {
   if (!SLUG.test(slug)) {
     throw new AppError("VALIDATION_ERROR", 400, "slug는 소문자, 숫자, 하이픈만 허용합니다");
   }
+}
+
+/**
+ * 이벤트 로그가 비어 있는 기존 글(frontmatter 만 있는 이관 글)을 로그에 들인다(C9K-366).
+ * frontmatter 의 status 를 기점으로 하는 created(adoptedFrom) 하나를 남기고, 이후 로그를 돌려준다.
+ * 로그가 이미 있으면 아무것도 쓰지 않는다. 새 글(저장소에 record 가 없는 글)에는 쓰지 않는다 -
+ * 그쪽은 savePostDraft 가 adoptedFrom 없는 created 로 시작한다.
+ */
+export async function adoptLegacyPost(
+  postEvents: PostEventLog,
+  record: PostRecord,
+  events: PostEvent[],
+  at: string,
+): Promise<PostEvent[]> {
+  if (events.length > 0) return events;
+  const decision = decide(null, { type: "create", at, adoptedFrom: adoptableStatus(record.frontmatter.status) });
+  if (!decision.ok) throw new AppError("POST_TRANSITION_INVALID", 409, decision.error);
+  for (const event of decision.events) await postEvents.append(record.slug, event);
+  return decision.events;
 }
 
 export interface SavePostDraftInput {
@@ -88,8 +107,10 @@ function changedFields(
 }
 
 /**
- * 포스트를 만들거나 고친다(owner 전용). 둘을 가르는 기준은 이벤트 로그의 존재 여부다 -
- * 로그가 비어 있으면 created부터 시작하는 새 포스트, 있으면 edited를 덧붙이는 기존 포스트다.
+ * 포스트를 만들거나 고친다(owner 전용). 둘을 가르는 기준은 저장소의 record 존재 여부다 -
+ * record 가 없으면 created부터 시작하는 새 포스트, 있으면 edited를 덧붙이는 기존 포스트다.
+ * record 는 있는데 로그가 비어 있는 글(이관 글)은 frontmatter 의 status 를 기점으로 로그에 들인 뒤
+ * 기존 포스트로 다룬다 - published 글을 저장만 해도 draft 로 내려가던 문제(C9K-366)를 막는 자리다.
  * lifecycle 상태는 바꾸지 않는다(submit, publish 등은 TransitionPost의 일이다) - 다만
  * frontmatter.status는 현재 상태를 다시 계산해 항상 최신으로 맞춘다.
  */
@@ -118,15 +139,20 @@ export async function savePostDraft(
     updatedAt: at,
   };
 
-  if (existingEvents.length === 0) {
+  if (!existingRecord) {
+    if (existingEvents.length > 0) {
+      // 파일 없이 로그만 남은 slug. 새 글로 created 를 또 쓰면 replay 가 깨지므로 거절한다
+      throw new AppError("POST_TRANSITION_INVALID", 409, "포스트 파일 없이 이벤트 로그만 남아 있습니다");
+    }
     const decision = decide(null, { type: "create", at });
     if (!decision.ok) throw new AppError("POST_TRANSITION_INVALID", 409, decision.error);
     for (const event of decision.events) await deps.postEvents.append(input.slug, event);
     frontmatter.status = frontmatterStatus("draft");
   } else {
-    const current = replay(existingEvents).state;
+    const events = await adoptLegacyPost(deps.postEvents, existingRecord, existingEvents, at);
+    const current = currentState(events, existingRecord.frontmatter.status);
     const fields = changedFields(
-      { frontmatter: existingRecord!.frontmatter, body: existingRecord!.body },
+      { frontmatter: existingRecord.frontmatter, body: existingRecord.body },
       { frontmatter, body: input.body },
     );
     if (fields.length > 0) {

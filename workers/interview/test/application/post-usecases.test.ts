@@ -366,3 +366,142 @@ describe("savePostDraft edited 이벤트 잡음", () => {
     expect(postEvents.all("f").map((e) => e.type)).toEqual(["created"]);
   });
 });
+
+/** frontmatter 만 있고 이벤트 로그가 없는 이관 글 */
+async function seedLegacy(posts: PostStore, slug: string, status: "draft" | "published") {
+  await posts.save({
+    slug,
+    category: "infra",
+    frontmatter: {
+      title: `이관 ${slug}`,
+      summary: "요약",
+      publishedAt: "2026-01-01",
+      category: "infra",
+      tags: ["a"],
+      status,
+      updatedAt: "2026-01-02",
+    },
+    body: "본문",
+  });
+}
+
+describe("이벤트 로그가 없는 기존 글 (C9K-366)", () => {
+  it("published 이관 글을 발행 취소하면 draft 로 내려가고 frontmatter 에 반영된다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "legacy", "published");
+
+    const result = await transitionPost(depsFor(posts, postEvents), { slug: "legacy", event: "unpublish", now: NOW });
+
+    expect(result.state).toBe("draft");
+    expect(postEvents.all("legacy")).toEqual([
+      { type: "created", at: NOW.toISOString(), actor: "owner", adoptedFrom: "published" },
+      { type: "unpublished", at: NOW.toISOString(), actor: "owner" },
+    ]);
+    const saved = (await posts.find("legacy"))!;
+    expect(saved.frontmatter.status).toBe("draft");
+    expect(saved.frontmatter.updatedAt).toBe(NOW.toISOString());
+  });
+
+  it("draft 이관 글은 검토 요청 -> 발행으로 published 가 된다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "legacy", "draft");
+
+    await transitionPost(depsFor(posts, postEvents), { slug: "legacy", event: "submit", now: NOW });
+    const later = new Date(NOW.getTime() + 1000);
+    const result = await transitionPost(depsFor(posts, postEvents), { slug: "legacy", event: "publish", now: later });
+
+    expect(result.state).toBe("published");
+    expect(postEvents.all("legacy").map((e) => e.type)).toEqual(["created", "submitted", "published"]);
+    expect(postEvents.all("legacy")[0]).toMatchObject({ adoptedFrom: "draft" });
+    expect((await posts.find("legacy"))!.frontmatter.status).toBe("published");
+  });
+
+  it("허용되지 않는 전이는 409 이고 로그에 created 도 남기지 않는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "legacy", "draft");
+
+    await expect(
+      transitionPost(depsFor(posts, postEvents), { slug: "legacy", event: "publish", now: NOW }),
+    ).rejects.toMatchObject({ code: "POST_TRANSITION_INVALID", status: 409 });
+    expect(postEvents.all("legacy")).toEqual([]);
+    expect((await posts.find("legacy"))!.frontmatter.status).toBe("draft");
+  });
+
+  it("published 이관 글을 저장만 하면 published 를 유지하고, 바뀐 필드만 edited 로 남긴다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "legacy", "published");
+
+    const record = await savePostDraft(depsFor(posts, postEvents), {
+      slug: "legacy",
+      category: "infra",
+      title: "고친 제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    });
+
+    expect(record.frontmatter.status).toBe("published");
+    expect(record.frontmatter.publishedAt).toBe("2026-01-01");
+    expect(postEvents.all("legacy")).toEqual([
+      { type: "created", at: NOW.toISOString(), actor: "owner", adoptedFrom: "published" },
+      { type: "edited", at: NOW.toISOString(), actor: "owner", fields: ["title"] },
+    ]);
+  });
+
+  it("파일 없이 로그만 남은 slug 로 저장하면 409 이고 created 를 또 쓰지 않는다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await postEvents.append("orphan", { type: "created", at: NOW.toISOString(), actor: "owner" });
+
+    await expect(
+      savePostDraft(depsFor(posts, postEvents), {
+        slug: "orphan",
+        category: "infra",
+        title: "제목",
+        summary: "요약",
+        tags: ["a"],
+        body: "본문",
+        now: NOW,
+      }),
+    ).rejects.toMatchObject({ code: "POST_TRANSITION_INVALID", status: 409 });
+    expect(postEvents.all("orphan")).toHaveLength(1);
+  });
+
+  it("목록과 상세가 같은 상태를 보여 준다 (로그 없는 published, 로그 없는 draft, 로그 있는 글, 전이 직후)", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "legacy-pub", "published");
+    await seedLegacy(posts, "legacy-draft", "draft");
+    await seedLegacy(posts, "moved", "published");
+    await savePostDraft(depsFor(posts, postEvents), {
+      slug: "logged",
+      category: "infra",
+      title: "제목",
+      summary: "요약",
+      tags: ["a"],
+      body: "본문",
+      now: NOW,
+    });
+    await transitionPost(depsFor(posts, postEvents), { slug: "logged", event: "submit", now: NOW });
+    await transitionPost(depsFor(posts, postEvents), { slug: "moved", event: "unpublish", now: NOW });
+
+    const expected: Record<string, string> = {
+      "legacy-pub": "published",
+      "legacy-draft": "draft",
+      logged: "review",
+      moved: "draft",
+    };
+    const items = await listPosts(depsFor(posts, postEvents));
+    expect(items).toHaveLength(4);
+    for (const item of items) {
+      const detail = await readPost(depsFor(posts, postEvents), { slug: item.slug });
+      expect(item.state).toBe(expected[item.slug]);
+      expect(detail.state).toBe(item.state);
+    }
+  });
+});
