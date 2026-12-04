@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* Tailwind 4 의 자동 소스 감지는 .gitignore 에 없는 레포 전체를 훑는다. 에이전트 규칙과 설계 문서의
+   백틱 예시(`max-w-[var(--width-*)]` 같은 것)까지 클래스 후보가 되어, 유효하지 않은 CSS 가 나오면
+   next dev(Turbopack) 의 CSS 파서가 거부해 모든 페이지가 500 을 냈다. 화면에 쓰는 클래스가 없는
+   문서 전용 경로는 스캔에서 뺀다. 경로는 이 파일(src/app) 기준이다. */
+@source not "../../.claude";
+@source not "../../docs";
+@source not "../../design-artifacts";
+@source not "../../*.md";
+
 /* ============================================================
    Design Tokens — DESIGN.md 기준 (chan99k-blog)
    라이트/다크 듀얼 모드, Navy-Charcoal 팔레트

@@ -40,6 +40,8 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.7",
+    "lightningcss": "^1.32.0",
+    "postcss": "^8.5.16",
     "typescript": "^5",
     "velite": "^0.3.1",
     "vitest": "^4.1.10"
