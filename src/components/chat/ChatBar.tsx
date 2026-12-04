@@ -26,7 +26,7 @@ import {
 } from "./conversationStore";
 import { useFaq } from "./useFaq";
 import { useSearchIndex } from "./useSearchIndex";
-import { chatBlurStep, chatLayerStep } from "@/components/shell/escapeLayer";
+import { installChatEscape } from "@/components/shell/escapeLayer";
 
 const INPUT_ID = "chatbar-input";
 const LIST_ID = "chatbar-suggestions";
@@ -211,32 +211,21 @@ export default function ChatBar() {
         requestChatBarFocus();
       }
     };
-    // Esc 는 위에 뜬 겹부터 한 겹씩 닫는다(C9K-454). 출처 패널과 대화창은 capture 에서 레일(document)보다 먼저,
-    // 입력 칸 blur 는 bubble 에서 모두 지나간 뒤에 처리한다. 순서의 근거는 shell/escapeLayer.ts
-    const onEscapeCapture = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const step = chatLayerStep(readConversation());
-      if (step === "closeSource") {
-        e.preventDefault();
-        closeSource(true);
-      } else if (step === "collapse") {
-        e.preventDefault();
+    // Esc 는 위에 뜬 겹부터 한 겹씩 닫는다(C9K-454). 순서의 근거는 shell/escapeLayer.ts
+    const removeEscape = installChatEscape(window, {
+      conversation: readConversation,
+      closeSource: () => closeSource(true),
+      collapse: () => {
         setExpanded(false);
         inputRef.current?.focus();
-      }
-    };
-    const onEscapeBubble = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      const step = chatBlurStep(e.defaultPrevented, !!inputRef.current && document.activeElement === inputRef.current);
-      if (step === "blur") inputRef.current?.blur();
-    };
+      },
+      inputFocused: () => !!inputRef.current && document.activeElement === inputRef.current,
+      blur: () => inputRef.current?.blur(),
+    });
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keydown", onEscapeCapture, true);
-    window.addEventListener("keydown", onEscapeBubble);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keydown", onEscapeCapture, true);
-      window.removeEventListener("keydown", onEscapeBubble);
+      removeEscape();
     };
   }, []);
 
