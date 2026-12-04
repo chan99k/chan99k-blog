@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatEscapeStep, dismissOnEscape } from './escapeLayer'
+import { chatBlurStep, chatLayerStep, dismissOnEscape } from './escapeLayer'
 
 /** 필요한 만큼만 흉내 낸 keydown. preventDefault 가 defaultPrevented 를 세운다 */
 function keydown(key: string) {
@@ -40,35 +40,63 @@ describe('dismissOnEscape (useDismiss 쪽)', () => {
   })
 })
 
-describe('chatEscapeStep (ChatBar 쪽)', () => {
-  it('다른 겹이 쓴 Esc 는 건너뛴다 — 입력 칸에 포커스가 있어도 blur 하지 않는다', () => {
-    expect(chatEscapeStep(true, idle, true)).toBe('skip')
-    expect(chatEscapeStep(true, { source: {}, expanded: true }, true)).toBe('skip')
+describe('chatLayerStep (ChatBar capture 단계)', () => {
+  it('출처 패널이 열려 있으면 패널부터, 그다음 대화창을 닫는다', () => {
+    expect(chatLayerStep({ source: {}, expanded: true })).toBe('closeSource')
+    expect(chatLayerStep({ source: null, expanded: true })).toBe('collapse')
   })
-  it('쓰이지 않은 Esc 는 출처 패널, 대화창, blur 순으로 한 겹씩 처리한다', () => {
-    expect(chatEscapeStep(false, { source: {}, expanded: true }, true)).toBe('closeSource')
-    expect(chatEscapeStep(false, { source: null, expanded: true }, true)).toBe('collapse')
-    expect(chatEscapeStep(false, idle, true)).toBe('blur')
-    expect(chatEscapeStep(false, idle, false)).toBe('none')
+  it('닫을 겹이 없으면 아무것도 하지 않는다 (Esc 는 레일로 내려간다)', () => {
+    expect(chatLayerStep(idle)).toBe('none')
   })
 })
 
-describe('레일 펴짐 + 입력 칸 Esc (document -> window 전파 순서)', () => {
-  /** input 의 keydown 이 document 리스너들을 거쳐 window 리스너로 올라가는 순서를 그대로 밟는다 */
-  function press(opts: { railOpen: boolean; inputFocused: boolean }) {
+describe('chatBlurStep (ChatBar bubble 단계)', () => {
+  it('다른 겹이 쓴 Esc 는 건너뛴다 — 입력 칸에 포커스가 있어도 blur 하지 않는다', () => {
+    expect(chatBlurStep(true, true)).toBe('skip')
+  })
+  it('쓰이지 않은 Esc 는 입력 칸 포커스를 푼다', () => {
+    expect(chatBlurStep(false, true)).toBe('blur')
+    expect(chatBlurStep(false, false)).toBe('none')
+  })
+})
+
+describe('Esc 한 번에 한 겹 — 전파 순서 (capture -> document -> bubble)', () => {
+  /** window capture(ChatBar 겹) -> document(레일) -> window bubble(blur) 순서를 그대로 밟는다 */
+  function press(opts: {
+    railOpen: boolean
+    source?: boolean
+    expanded?: boolean
+    inputFocused?: boolean
+  }) {
     const e = keydown('Escape')
     const log: string[] = []
-    // document 단계: useDismiss(레일). 레일이 펴져 있을 때만 걸려 있다
-    if (opts.railOpen) dismissOnEscape(e, () => log.push('rail 접힘'))
-    // window 단계: ChatBar
-    const step = chatEscapeStep(e.defaultPrevented, idle, opts.inputFocused)
-    if (step === 'blur') log.push('입력 칸 blur')
+    const step = chatLayerStep({ source: opts.source ? {} : null, expanded: !!opts.expanded })
+    if (step === 'closeSource') {
+      e.preventDefault()
+      log.push('출처 패널 닫힘')
+    } else if (step === 'collapse') {
+      e.preventDefault()
+      log.push('대화창 닫힘')
+    }
+    if (opts.railOpen) dismissOnEscape(e, () => log.push('레일 접힘'))
+    if (chatBlurStep(e.defaultPrevented, !!opts.inputFocused) === 'blur') log.push('입력 칸 blur')
     return log
   }
-  it('레일이 펴져 있으면 레일만 접히고 입력 칸은 blur 되지 않는다', () => {
-    expect(press({ railOpen: true, inputFocused: true })).toEqual(['rail 접힘'])
+  it('레일 + 대화창: 대화창이 먼저, 그다음 레일', () => {
+    expect(press({ railOpen: true, expanded: true })).toEqual(['대화창 닫힘'])
+    expect(press({ railOpen: true })).toEqual(['레일 접힘'])
   })
-  it('그다음 Esc 는 기존대로 입력 칸을 blur 한다', () => {
+  it('레일 + 대화창 + 패널: 패널, 대화창, 레일 순으로 한 번에 하나씩', () => {
+    expect(press({ railOpen: true, source: true, expanded: true })).toEqual(['출처 패널 닫힘'])
+    expect(press({ railOpen: true, expanded: true })).toEqual(['대화창 닫힘'])
+    expect(press({ railOpen: true })).toEqual(['레일 접힘'])
+  })
+  it('각 단독: 레일만, 대화창만, 패널(+대화창)만', () => {
+    expect(press({ railOpen: true, inputFocused: true })).toEqual(['레일 접힘'])
+    expect(press({ railOpen: false, expanded: true, inputFocused: true })).toEqual(['대화창 닫힘'])
+    expect(press({ railOpen: false, source: true, expanded: true })).toEqual(['출처 패널 닫힘'])
+  })
+  it('닫을 겹이 모두 없으면 입력 칸 blur', () => {
     expect(press({ railOpen: false, inputFocused: true })).toEqual(['입력 칸 blur'])
   })
 })

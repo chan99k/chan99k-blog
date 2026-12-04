@@ -26,7 +26,7 @@ import {
 } from "./conversationStore";
 import { useFaq } from "./useFaq";
 import { useSearchIndex } from "./useSearchIndex";
-import { chatEscapeStep } from "@/components/shell/escapeLayer";
+import { chatBlurStep, chatLayerStep } from "@/components/shell/escapeLayer";
 
 const INPUT_ID = "chatbar-input";
 const LIST_ID = "chatbar-suggestions";
@@ -206,32 +206,38 @@ export default function ChatBar() {
         }
         return;
       }
-      if (e.key === "Escape") {
-        // 레일 같은 다른 겹이 이 Esc 로 이미 닫혔으면 한 겹만 닫는다(C9K-444). 입력 칸 포커스도 그대로 둔다
-        const step = chatEscapeStep(
-          e.defaultPrevented,
-          readConversation(),
-          !!inputRef.current && document.activeElement === inputRef.current,
-        );
-        if (step === "closeSource") {
-          e.preventDefault();
-          closeSource(true);
-        } else if (step === "collapse") {
-          e.preventDefault();
-          setExpanded(false);
-          inputRef.current?.focus();
-        } else if (step === "blur") {
-          inputRef.current?.blur();
-        }
-        return;
-      }
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTypingTarget(e.target)) {
         e.preventDefault();
         requestChatBarFocus();
       }
     };
+    // Esc 는 위에 뜬 겹부터 한 겹씩 닫는다(C9K-454). 출처 패널과 대화창은 capture 에서 레일(document)보다 먼저,
+    // 입력 칸 blur 는 bubble 에서 모두 지나간 뒤에 처리한다. 순서의 근거는 shell/escapeLayer.ts
+    const onEscapeCapture = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const step = chatLayerStep(readConversation());
+      if (step === "closeSource") {
+        e.preventDefault();
+        closeSource(true);
+      } else if (step === "collapse") {
+        e.preventDefault();
+        setExpanded(false);
+        inputRef.current?.focus();
+      }
+    };
+    const onEscapeBubble = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const step = chatBlurStep(e.defaultPrevented, !!inputRef.current && document.activeElement === inputRef.current);
+      if (step === "blur") inputRef.current?.blur();
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onEscapeCapture, true);
+    window.addEventListener("keydown", onEscapeBubble);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onEscapeCapture, true);
+      window.removeEventListener("keydown", onEscapeBubble);
+    };
   }, []);
 
   // 다른 화면으로 가면 대화창은 접고 패널은 닫는다. 대화는 그대로 남는다(C9K-407 결정 5)
