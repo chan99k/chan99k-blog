@@ -12,7 +12,7 @@
  * 사용 (워크플로의 render 단계):
  *   node scripts/render-wrangler-config.mjs
  * 값은 TEMPLATE_INPUTS 의 환경변수 이름으로 받는다. 하나라도 비었거나 템플릿에 채우지 못한 `${…}` 가 남으면
- * 파일을 쓰지 않고 exit 1. 파일 내용은 출력하지 않는다(OWNER_EMAIL 이 들어 있다).
+ * 파일을 쓰지 않고 exit 1. 파일 내용은 출력하지 않는다(실제 KV id 와 ACCESS_AUD 가 들어 있다).
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
