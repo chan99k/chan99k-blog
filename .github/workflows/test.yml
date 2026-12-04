@@ -1,0 +1,51 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  root:
+    name: root (velite, vitest, eslint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      # package.json devEngines 가 npm ^11 을 요구한다 (onFail: error)
+      - run: npm i -g npm@11
+      - run: npm ci
+      - run: npx velite build
+      - run: npm test
+      - run: npx eslint .
+
+  worker:
+    name: worker (workers/interview)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: workers/interview
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: workers/interview/package-lock.json
+      - run: npm i -g npm@11
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck:local

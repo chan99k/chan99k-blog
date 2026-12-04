@@ -60,6 +60,8 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
   draft로 내린 글이 면접관 자료에 남는 일이 있었다(C9K-264, 2026-12-01에 2편 확인)
 - 업로드만 실패하면 페이지는 이미 라이브에 나가 있고 근거 자료는 이전 상태다. 안내문이
   출력하는 명령(`cd workers/interview && node scripts/upload-corpus.mjs`)으로 업로드만 다시 실행한다
+- 테스트는 GitHub Actions(`.github/workflows/test.yml`)에서 push(main)와 PR 마다 돈다. 배포를 막지는 않으니
+  배포 전에 main 의 체크가 초록인지 본다
 - Pages 프로젝트(`chan99k-blog`)는 남겨둔다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
 
 ## 커밋 메시지
