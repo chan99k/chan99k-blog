@@ -1,4 +1,5 @@
 import type { CandidateCounts, CandidateStatus, CandidateView } from "@interview-domain/interview/Candidate";
+import type { Expression } from "@interview-domain/interview/Expression";
 import type { SessionSummary } from "@interview-domain/interview/SessionRecord";
 import { throwFromResponse } from "./interviewApi";
 
@@ -10,7 +11,7 @@ import { throwFromResponse } from "./interviewApi";
  */
 const REVIEW_API = "/api/admin/interview/review";
 
-export type { CandidateCounts, CandidateStatus, CandidateView };
+export type { CandidateCounts, CandidateStatus, CandidateView, Expression };
 
 /** 승인하거나 고쳐서 승인한 문단의 최대 글자 수. 워커의 MAX_CANDIDATE_CHARS 와 같고, 같은지는 테스트가 본다 */
 export const MAX_APPROVED_CHARS = 600;
@@ -144,3 +145,39 @@ export function decideInList(
     .filter((g) => g.candidates.length > 0);
   return { list: { ...list, pending }, focusKey };
 }
+
+/**
+ * 승인한 표현 파일 목록 (C9K-467). 표현 파일은 git 에 있어 로컬 서버(127.0.0.1:8788)만 이 경로를 연다.
+ * 워커는 소유자에게도 404 를 준다. 그때는 null 을 돌려주고 화면이 "로컬에서만" 안내를 그린다.
+ * 401, 403 같은 다른 실패는 던진다
+ */
+export async function listExpressions(): Promise<Expression[] | null> {
+  const res = await fetch(`${REVIEW_API}/expressions`, { credentials: "include" });
+  if (res.status === 404) return null;
+  if (!res.ok) return throwFromResponse(res);
+  return ((await res.json()) as { expressions: Expression[] }).expressions;
+}
+
+/** "{세션 id}:{후보 id}" 를 나눈다. 모양이 틀리면 null 이다 */
+export function refParts(ref: string): { sessionId: string; candidateId: string } | null {
+  const m = /^([0-9a-f-]{36}):(c[1-9][0-9]?)$/.exec(ref);
+  return m ? { sessionId: m[1], candidateId: m[2] } : null;
+}
+
+/** 승인 취소. 표현 파일을 지우지 않고 status 를 draft 로 내린다. 바뀐 표현을 돌려준다 */
+export async function unapproveExpression(ref: string): Promise<Expression> {
+  const parts = refParts(ref);
+  if (!parts) throw new Error(`표현 ref 의 모양이 틀립니다: ${ref}`);
+  const res = await fetch(
+    `${REVIEW_API}/expressions/${encodeURIComponent(parts.sessionId)}/${encodeURIComponent(parts.candidateId)}/unapprove`,
+    { method: "POST", credentials: "include" },
+  );
+  if (!res.ok) return throwFromResponse(res);
+  return ((await res.json()) as { expression: Expression }).expression;
+}
+
+/** 승인 취소 뒤의 안내. 파일만 바뀌었고 라이브는 그대로다 */
+export const UNAPPROVE_HINT = "표현 파일을 draft 로 내렸습니다. 커밋하고 npm run deploy 해야 라이브와 공개 채팅 자료에서 빠집니다.";
+
+/** 승인 취소를 할 수 없는 곳(워커)에서의 안내 */
+export const UNAPPROVE_LOCAL_ONLY = "승인 취소는 표현 파일을 고치는 일이라 맥의 로컬 서버(npm run demo)에서만 할 수 있습니다.";

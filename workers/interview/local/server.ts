@@ -18,6 +18,7 @@ import { cliInterviewerModel } from "./CliInterviewerModel";
 import {
   denyingAccessVerifier,
   denyingInviteReader,
+  fileExpressionStore,
   fileCorpusReader,
   filePostStore,
   jsonlPostEventLog,
@@ -66,6 +67,8 @@ const container: Container = {
   // 그래서 routes/posts.ts가 프로덕션에서는 항상 404다.
   posts: filePostStore(path.join(HERE, "..", "..", "..")),
   postEvents: jsonlPostEventLog(path.join(HERE, "..", "..", "..")),
+  // 승인한 표현 파일(C9K-467). posts 와 같이 워커 컨테이너는 두지 않아 프로덕션에서는 승인 취소 경로가 404 다
+  expressions: fileExpressionStore(path.join(HERE, "..", "..", "..")),
 };
 
 const env = {

@@ -10,6 +10,7 @@ import type {
   CorpusReader,
   DrillSelector,
   DrillStore,
+  ExpressionStore,
   InterviewerModel,
   InviteTokenReader,
   KeyStore,
@@ -68,6 +69,11 @@ export interface Container {
    */
   posts?: PostStore;
   postEvents?: PostEventLog;
+  /**
+   * 승인한 표현 파일(C9K-467). posts 와 같은 이유로 optional 이고 로컬 서버만 채운다. 정본이 git 의 파일이라
+   * 워커에는 쓸 곳이 없다. 비어 있으면 routes/review.ts 의 표현 경로가 404 다.
+   */
+  expressions?: ExpressionStore;
   /**
    * 초대 채팅(ADR-045, 조각 5). 면접과 다른 도메인 묶음이다. 비어 있으면 채팅이 꺼진 것이다: 기능 플래그
    * CHAT_ENABLED 가 "true" 가 아니거나, 줄과 장부의 Durable Object 바인딩이 없다. 그때 routes/chat.ts 는

@@ -1,10 +1,14 @@
 import type { Hono } from "hono";
 import { classifySession } from "../../../application/usecases/ClassifySession";
 import { decideCandidate } from "../../../application/usecases/DecideCandidate";
+import { listExpressions } from "../../../application/usecases/ListExpressions";
 import { listReview } from "../../../application/usecases/ListReview";
+import { unapproveExpression } from "../../../application/usecases/UnapproveExpression";
 import type { Decision } from "../../../domain/interview/Candidate";
 import { AppError, ClassifierUnreadableError } from "../../../errors";
 import type { AppEnv } from "../app";
+import type { Container } from "../container";
+import type { ExpressionStore } from "../../../application/ports";
 import { parseJsonBody } from "../body";
 import { rateLimitMiddleware } from "../rate-limit";
 import { logClassified, logClassifierUnreadable, logReviewSkipped } from "../record-log";
@@ -16,6 +20,21 @@ const CANDIDATE_ID = /^c[1-9][0-9]?$/;
 function validSessionId(raw: string): string {
   if (!SESSION_ID.test(raw)) throw new AppError("VALIDATION_ERROR", 400, "세션 id가 올바르지 않습니다");
   return raw;
+}
+
+function validCandidateId(raw: string): string {
+  if (!CANDIDATE_ID.test(raw)) throw new AppError("VALIDATION_ERROR", 400, "후보 id가 올바르지 않습니다");
+  return raw;
+}
+
+/**
+ * 표현 파일 저장소. 로컬 서버만 채운다(container.ts).
+ * posts.ts 의 requirePostsCapability 와 같은 뜻이다. 비면 null 이고 라우트가 404 로 끝낸다.
+ * 인증(authMiddleware, ownerOnly)은 이미 지난 뒤다
+ */
+function expressionDeps(container: Container): { keys: Container["keys"]; expressions: ExpressionStore } | null {
+  const { keys, expressions } = container;
+  return expressions ? { keys, expressions } : null;
 }
 
 /** 형식만 본다. 고친 글의 길이와 공백 금지는 domain(decide)이 본다 */
@@ -70,8 +89,7 @@ export function registerReviewRoutes(interview: Hono<AppEnv>): void {
 
   interview.post("/api/admin/interview/review/sessions/:sessionId/candidates/:candidateId", async (c) => {
     const sessionId = validSessionId(c.req.param("sessionId"));
-    const candidateId = c.req.param("candidateId");
-    if (!CANDIDATE_ID.test(candidateId)) throw new AppError("VALIDATION_ERROR", 400, "후보 id가 올바르지 않습니다");
+    const candidateId = validCandidateId(c.req.param("candidateId"));
     const decision = decisionOf(await parseJsonBody<{ decision?: unknown; text?: unknown }>(c.req));
     const candidate = await decideCandidate(c.get("container"), {
       keyId: c.get("key"),
@@ -81,5 +99,26 @@ export function registerReviewRoutes(interview: Hono<AppEnv>): void {
       now: new Date(),
     });
     return c.json({ candidate });
+  });
+
+  // 승인한 표현(C9K-467). 표현 파일은 git 에 있어 로컬 서버에서만 열린다. 워커에서는 404 다
+  interview.get("/api/admin/interview/review/expressions", async (c) => {
+    const deps = expressionDeps(c.get("container"));
+    if (!deps) return c.notFound();
+    const expressions = await listExpressions(deps, { keyId: c.get("key") });
+    return c.json({ expressions });
+  });
+
+  interview.post("/api/admin/interview/review/expressions/:sessionId/:candidateId/unapprove", async (c) => {
+    const deps = expressionDeps(c.get("container"));
+    if (!deps) return c.notFound();
+    const sessionId = validSessionId(c.req.param("sessionId"));
+    const candidateId = validCandidateId(c.req.param("candidateId"));
+    const expression = await unapproveExpression(deps, {
+      keyId: c.get("key"),
+      sessionId,
+      candidateId,
+    });
+    return c.json({ expression });
   });
 }

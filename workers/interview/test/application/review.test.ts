@@ -3,11 +3,14 @@ import { classifySession } from "../../src/application/usecases/ClassifySession"
 import { decideCandidate } from "../../src/application/usecases/DecideCandidate";
 import { deleteSessionHistory } from "../../src/application/usecases/DeleteSessionHistory";
 import { listHistory } from "../../src/application/usecases/ListHistory";
+import { listExpressions } from "../../src/application/usecases/ListExpressions";
 import { listReview } from "../../src/application/usecases/ListReview";
+import { unapproveExpression } from "../../src/application/usecases/UnapproveExpression";
 import { readSessionHistory } from "../../src/application/usecases/ReadSessionHistory";
 import type {
   BudgetLedger,
   CandidateStore,
+  ExpressionStore,
   InterviewerModel,
   KeyStore,
   ModelRequest,
@@ -16,6 +19,7 @@ import type {
 import type { KeyRecord } from "../../src/domain/access/KeyRecord";
 import { CLASSIFY_COST_TURNS, MONTHLY_BUDGET_KRW } from "../../src/domain/budget/BudgetPolicy";
 import { CLASSIFIER_MAX_TOKENS } from "../../src/domain/interview/Candidate";
+import type { Expression } from "../../src/domain/interview/Expression";
 import type { Message, Session } from "../../src/domain/interview/Session";
 import type { SessionRecord } from "../../src/domain/interview/SessionRecord";
 import { AppError, CorruptRecordError } from "../../src/errors";
@@ -739,5 +743,69 @@ describe("다시 보기, 지우기, 통계에 후보가 붙는다", () => {
     const degraded = await listHistory({ ...w, candidates: failing }, { keyId: ME, now: NOW });
     expect(degraded.stats.candidates).toBeNull();
     expect(degraded.stats.total).toBe(2);
+  });
+});
+
+describe("승인 취소 (C9K-467)", () => {
+  function memoryExpressionStore(initial: Expression[]): ExpressionStore & { all: () => Expression[]; writes: number } {
+    const byRef = new Map(initial.map((e) => [e.ref, e]));
+    const store = {
+      writes: 0,
+      all: () => [...byRef.values()],
+      list: async () => [...byRef.values()],
+      find: async (ref: string) => byRef.get(ref) ?? null,
+      setStatus: async (ref: string, status: Expression["status"]) => {
+        store.writes += 1;
+        const found = byRef.get(ref);
+        if (found) byRef.set(ref, { ...found, status });
+      },
+    };
+    return store;
+  }
+  const published = (sessionId: string, candidateId: string, approvedAt = "2026-12-03"): Expression => ({
+    ref: `${sessionId}:${candidateId}`,
+    approvedAt,
+    status: "published",
+    text: "덤프로 원인을 찾았습니다.",
+  });
+
+  it("published 표현을 draft 로 내리고 지우지 않는다", async () => {
+    const expressions = memoryExpressionStore([published(S1, "c1"), published(S1, "c2")]);
+    const result = await unapproveExpression({ keys, expressions }, { keyId: ME, sessionId: S1, candidateId: "c1" });
+    expect(result.status).toBe("draft");
+    expect(expressions.all().map((e) => [e.ref, e.status])).toEqual([
+      [`${S1}:c1`, "draft"],
+      [`${S1}:c2`, "published"],
+    ]);
+  });
+
+  it("이미 draft 면 다시 쓰지 않고 그대로 돌려준다", async () => {
+    const expressions = memoryExpressionStore([{ ...published(S1, "c1"), status: "draft" }]);
+    const result = await unapproveExpression({ keys, expressions }, { keyId: ME, sessionId: S1, candidateId: "c1" });
+    expect(result.status).toBe("draft");
+    expect(expressions.writes).toBe(0);
+  });
+
+  it("없는 표현은 EXPRESSION_NOT_FOUND 다", async () => {
+    const expressions = memoryExpressionStore([]);
+    const e = await unapproveExpression({ keys, expressions }, { keyId: ME, sessionId: S1, candidateId: "c1" }).catch((x) => x);
+    expect(e).toBeInstanceOf(AppError);
+    expect([e.code, e.status]).toEqual(["EXPRESSION_NOT_FOUND", 404]);
+  });
+
+  it.each([REVIEWER, "owner:unknown@example.com"])("소유자가 아니면(%s) 403 이고 파일을 건드리지 않는다", async (keyId) => {
+    const expressions = memoryExpressionStore([published(S1, "c1")]);
+    const e = await unapproveExpression({ keys, expressions }, { keyId, sessionId: S1, candidateId: "c1" }).catch((x) => x);
+    expect([e.code, e.status]).toEqual(["ACCESS_FORBIDDEN", 403]);
+    expect(expressions.writes).toBe(0);
+    expect(expressions.all()[0].status).toBe("published");
+    const listed = await listExpressions({ keys, expressions }, { keyId }).catch((x) => x);
+    expect(listed.code).toBe("ACCESS_FORBIDDEN");
+  });
+
+  it("목록은 승인한 날의 최근 순이다", async () => {
+    const expressions = memoryExpressionStore([published(S1, "c1", "2026-12-01"), published(S2, "c1", "2026-12-03")]);
+    const list = await listExpressions({ keys, expressions }, { keyId: ME });
+    expect(list.map((e) => e.ref)).toEqual([`${S2}:c1`, `${S1}:c1`]);
   });
 });
