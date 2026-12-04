@@ -3,9 +3,10 @@ import { isExpired } from "../../domain/access/UsagePolicy";
 import { canAsk, withConsent, type ConsentItem } from "../../domain/chat/Consent";
 import { AppError } from "../../errors";
 import type { ChatGateTally, KeyStore, UsageCounter } from "../ports";
+import { closedByOperator, honorInviteClosure, type InviteClosureDeps } from "./InviteClosure";
 import { assertInviteOpen, remainingInviteTurns } from "./InviteTurn";
 
-type ChatStatusDeps = { keys: KeyStore; usage: UsageCounter; gateTally?: ChatGateTally };
+type ChatStatusDeps = { keys: KeyStore; usage: UsageCounter; gateTally?: ChatGateTally; inviteClosure?: InviteClosureDeps };
 
 export interface ChatStatus {
   role: "owner" | "reviewer";
@@ -70,6 +71,8 @@ export async function recordChatConsent(
     assertInviteOpen(record, input.now);
     if (input.items.length > 0) {
       await deps.keys.save({ ...record, consent: withConsent(record.consent, input.items, input.now) });
+      // 회수나 삭제와 겹친 동의 기록이 레코드를 되살리지 않게, 쓴 뒤에 운영자의 표시를 따른다(C9K-471, M2)
+      closedByOperator(await honorInviteClosure({ keys: deps.keys, closure: deps.inviteClosure }, input.key));
     }
   }
   return readChatStatus(deps, input.key, input.now);

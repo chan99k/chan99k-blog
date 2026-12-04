@@ -360,6 +360,22 @@ export interface ChatRecordStore {
 // 채팅 기록을 읽고 초대 링크마다 지운다. 새 저장 위치는 없다: 조각 5 가 쓴 키를 읽고 지우기만 한다
 // ─────────────────────────────────────────────────────────────
 
+export type InviteClosureKind = "revoked" | "removed";
+
+/**
+ * 운영자가 초대를 닫았다는 표시(C9K-471, KV 되살아남 M2). KV 에는 조건부 쓰기가 없어서, 회수나 삭제와 거의 같은 순간에
+ * 레코드를 읽어 얹어 쓰는 요청(초대 확인의 방문 기록, 채팅 동의)이 회수 전 레코드로 덮거나 지운 레코드를 되살릴 수 있다.
+ * 이 표시는 강한 일관성을 가진 저장소(초대 링크마다의 ChatKeyGate DO)에 둔다. 운영자는 회수나 삭제 전에 표시를 남기고,
+ * 레코드를 쓰는 쪽은 쓴 뒤에 표시를 읽어 회수를 다시 얹거나 레코드를 다시 지운다(InviteClosure.ts).
+ * 표시는 남긴 때부터 90일 뒤에 지워진다
+ */
+export interface InviteClosure {
+  /** 남은 표시. 없으면 null */
+  read(keyId: string): Promise<InviteClosureKind | null>;
+  /** 표시를 남긴다. removed 는 revoked 를 덮는다 */
+  mark(keyId: string, kind: InviteClosureKind): Promise<void>;
+}
+
 /** KEYS 의 초대 레코드 목록과 삭제. 쓰기(회수)는 KeyStore.save 로 한다(만료 기한을 거는 곳이 거기다) */
 export interface InviteDirectory {
   /** `invite:` 접두사의 reviewer 레코드 전부. 읽을 수 없거나 reviewer 가 아닌 값은 건너뛴다 */

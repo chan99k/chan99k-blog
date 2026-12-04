@@ -27,11 +27,13 @@ import type {
   UsageAdmin,
   UsageCounter,
 } from "../../application/ports";
+import type { InviteClosureDeps } from "../../application/usecases/InviteClosure";
 import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
 import {
   durableChatGate,
   durableChatGateAdmin,
   durableChatGateTally,
+  durableInviteClosure,
   durableChatLedger,
   durableChatSpend,
 } from "../../infrastructure/chat/ChatDurableObjects";
@@ -98,6 +100,11 @@ export interface Container {
    */
   gateTally?: ChatGateTally;
   /**
+   * 운영자가 초대를 닫았다는 표시(C9K-471, KV 되살아남 M2). 초대 확인과 채팅 동의가 레코드를 쓴 뒤에 읽고, 운영 화면의 지우기가
+   * 남긴다. 줄 DO 바인딩이 있으면 워커가 채운다. 비어 있으면 표시를 보지 않는다(로컬 연습 런타임)
+   */
+  inviteClosure?: InviteClosureDeps;
+  /**
    * 운영 화면(조각 8, C9K-434). 채팅 기록을 읽고 초대 링크마다 지운다. 채팅 플래그와 상관없이 워커가 채운다:
    * 채팅을 끈 뒤에도 남은 기록을 보고 지울 수 있어야 한다(처리방침의 삭제 요청). 로컬 연습 런타임은 채우지 않아
    * routes/ops.ts 가 404 로 끝난다. 소유자 검사는 라우트가 한다
@@ -152,6 +159,9 @@ export function containerFor(env: Env): Container {
       : unconfiguredNotifier,
     chat: chatPortsFor(env),
     ...(env.CHAT_GATE ? { gateTally: durableChatGateTally(env.CHAT_GATE) } : {}),
+    ...(env.CHAT_GATE
+      ? { inviteClosure: { marks: durableInviteClosure(env.CHAT_GATE), directory: kvInviteDirectory(env.KEYS) } }
+      : {}),
     ops: {
       invites: kvInviteDirectory(env.KEYS),
       chatRecords: kvChatRecordAdmin(env.DRILLS),

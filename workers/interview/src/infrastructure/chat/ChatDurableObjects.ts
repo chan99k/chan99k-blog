@@ -1,5 +1,13 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ChatGate, ChatGateAdmin, ChatGateTally, ChatLedger, ChatSpendReader } from "../../application/ports";
+import type {
+  ChatGate,
+  ChatGateAdmin,
+  ChatGateTally,
+  ChatLedger,
+  ChatSpendReader,
+  InviteClosure,
+  InviteClosureKind,
+} from "../../application/ports";
 import { budgetMonthOf, canReserve } from "../../domain/budget/BudgetPolicy";
 import { acquired, gateRefusal, gateRetainUntilMs, holdsLease, released, type GateState } from "../../domain/chat/ChatGate";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
@@ -51,9 +59,40 @@ export class ChatKeyGate extends DurableObject {
    * 링크는 지우기 전에 회수되므로 다음 질문은 턴 소비에서 거절된다
    */
   async reset(): Promise<void> {
+    // 운영자가 닫았다는 표시(close)는 남긴다. 지우기는 표시를 남긴 뒤에 오고, 표시는 그 뒤에 들어온 쓰기를 위해 있다
+    const closed = await this.ctx.storage.get<ClosureMark>("closed");
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
+    if (closed) {
+      await this.ctx.storage.put("closed", closed);
+      await this.ctx.storage.setAlarm(closed.at + RETENTION_DAYS * 86_400_000);
+    }
   }
+
+  /**
+   * 운영자가 이 초대를 닫았다는 표시를 남긴다(C9K-471, KV 되살아남 M2). removed 는 revoked 를 덮고, 거꾸로는 덮지 않는다.
+   * 남긴 때부터 90일 뒤에 지운다(알람이 그보다 늦으면 늦은 쪽을 그대로 둔다)
+   */
+  async close(kind: InviteClosureKind): Promise<void> {
+    const now = Date.now();
+    const current = await this.ctx.storage.get<ClosureMark>("closed");
+    const next: ClosureMark = current?.kind === "removed" ? current : { kind, at: now };
+    await this.ctx.storage.put("closed", next);
+    const until = now + RETENTION_DAYS * 86_400_000;
+    const alarm = await this.ctx.storage.getAlarm();
+    if (alarm === null || alarm < until) await this.ctx.storage.setAlarm(until);
+  }
+
+  /** 남은 표시. 읽기만 한다 */
+  async closure(): Promise<InviteClosureKind | null> {
+    return (await this.ctx.storage.get<ClosureMark>("closed"))?.kind ?? null;
+  }
+}
+
+interface ClosureMark {
+  kind: InviteClosureKind;
+  /** 남긴 시각(epoch ms) */
+  at: number;
 }
 
 interface MonthLedger {
@@ -173,5 +212,14 @@ export function durableChatGateAdmin(namespace: DurableObjectNamespace<ChatKeyGa
 export function durableChatSpend(namespace: DurableObjectNamespace<ChatBudget>): ChatSpendReader {
   return {
     spent: (now) => namespace.get(namespace.idFromName(BUDGET_NAME)).spent(monthOf(now), now.getTime()),
+  };
+}
+
+/** 운영자가 초대를 닫았다는 표시(C9K-471). 줄과 같은 DO(초대 링크마다 하나)에 둔다. 채팅 플래그와 상관없이 바인딩만 있으면 만든다 */
+export function durableInviteClosure(namespace: DurableObjectNamespace<ChatKeyGate>): InviteClosure {
+  const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
+  return {
+    read: (keyId) => stub(keyId).closure(),
+    mark: (keyId, kind) => stub(keyId).close(kind),
   };
 }

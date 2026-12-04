@@ -1,6 +1,6 @@
 import type { ReviewerKeyRecord } from "../../domain/access/KeyRecord";
 import { AppError } from "../../errors";
-import type { ChatGateAdmin, ChatRecordAdmin, InviteDirectory, KeyStore, UsageAdmin } from "../ports";
+import type { ChatGateAdmin, ChatRecordAdmin, InviteClosure, InviteDirectory, KeyStore, UsageAdmin } from "../ports";
 
 export interface EraseInviteRecordsDeps {
   keys: KeyStore;
@@ -8,6 +8,8 @@ export interface EraseInviteRecordsDeps {
   usageAdmin: UsageAdmin;
   /** 줄 DO 바인딩이 없으면 비어 있다. 그때는 지울 줄 상태도 없다 */
   gate?: ChatGateAdmin;
+  /** 운영자가 닫았다는 표시(C9K-471, M2). 줄 DO 바인딩이 없으면 비어 있다 */
+  closure?: InviteClosure;
 }
 
 export interface EraseInviteRecordsResult {
@@ -34,6 +36,9 @@ export async function eraseInviteRecords(
   input: { keyId: string },
 ): Promise<EraseInviteRecordsResult> {
   await requireInvite(deps.keys, input.keyId);
+  // 회수를 쓰기 전에 표시를 남긴다. 그사이 레코드를 읽어 얹어 쓴 요청(방문 기록, 동의)은 쓴 뒤에 이 표시를 보고 회수를 다시
+  // 얹는다(InviteClosure.ts). 표시를 남기지 못해도 지우기는 예전처럼 한다(회수 확인이 남은 방어선이다)
+  await deps.closure?.mark(input.keyId, "revoked").catch(() => undefined);
   // 회수 없이 지우지 않는다(ops.md). 회수가 확인되지 않으면 아무것도 지우지 않고 409 로 멈춘다.
   // 지금 지우면 집계가 0 으로 돌아간 살아 있는 링크가 남는다. 화면은 잠시 뒤 다시 시도하라고 안내한다
   if (!(await revoke(deps.keys, input.keyId))) {
@@ -73,6 +78,8 @@ export interface RemoveInviteResult extends EraseInviteRecordsResult {
  */
 export async function removeInvite(deps: RemoveInviteDeps, input: { keyId: string }): Promise<RemoveInviteResult> {
   const erased = await eraseInviteRecords(deps, input);
+  // 지우기 전에 removed 표시를 남긴다. 그사이 레코드를 쓴 초대 확인은 쓴 뒤에 이 표시를 보고 레코드를 다시 지운다
+  await deps.closure?.mark(input.keyId, "removed").catch(() => undefined);
   let recordRemoved = false;
   for (let attempt = 0; attempt < 2 && !recordRemoved; attempt++) {
     await deps.invites.remove(input.keyId);

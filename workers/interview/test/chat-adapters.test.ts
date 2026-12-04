@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
 import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
-import { durableChatGate, durableChatLedger, durableChatSpend } from "../src/infrastructure/chat/ChatDurableObjects";
+import { durableChatGate, durableChatLedger, durableChatSpend, durableInviteClosure } from "../src/infrastructure/chat/ChatDurableObjects";
 import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
 import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
@@ -328,6 +328,26 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
     await runInDurableObject(stub, async (_instance, state) => {
       expect(await state.storage.get("gate")).toBeUndefined();
     });
+  });
+
+  it("닫힘 표시: removed 는 revoked 를 덮고 거꾸로는 덮지 않는다. reset 뒤에도 남고 지우기 알람이 걸린다 (C9K-471)", async () => {
+    const closure = durableInviteClosure(env.CHAT_GATE!);
+    const key = "invite:closure-check";
+    expect(await closure.read(key)).toBeNull();
+    await closure.mark(key, "revoked");
+    expect(await closure.read(key)).toBe("revoked");
+    await closure.mark(key, "removed");
+    await closure.mark(key, "revoked");
+    expect(await closure.read(key)).toBe("removed");
+    const stub = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+    await stub.reset();
+    expect(await closure.read(key)).toBe("removed");
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).not.toBeNull();
+    });
+    // 알람(90일)이 지나면 표시도 지워진다
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await closure.read(key)).toBeNull();
   });
 
   it("줄의 reset 은 상태와 지우기 알람을 함께 지운다", async () => {

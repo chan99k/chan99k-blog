@@ -62,7 +62,13 @@ ops.delete("/invites/:keyId/records", async (c) => {
   const container = c.get("container");
   const ports = container.ops!;
   const result = await eraseInviteRecords(
-    { keys: container.keys, chatRecords: ports.chatRecords, usageAdmin: ports.usageAdmin, gate: ports.gate },
+    {
+      keys: container.keys,
+      chatRecords: ports.chatRecords,
+      usageAdmin: ports.usageAdmin,
+      gate: ports.gate,
+      closure: container.inviteClosure?.marks,
+    },
     { keyId: keyIdParam(c.req.param("keyId")) },
   );
   return c.json(result);
@@ -79,6 +85,7 @@ ops.delete("/invites/:keyId", async (c) => {
       chatRecords: ports.chatRecords,
       usageAdmin: ports.usageAdmin,
       gate: ports.gate,
+      closure: container.inviteClosure?.marks,
     },
     { keyId: keyIdParam(c.req.param("keyId")) },
   );
