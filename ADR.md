@@ -3368,7 +3368,7 @@ ADR-044 결정 4 는 빌드와 배포를 `workflow_dispatch` 로 돌리고 폰�
 - main 에 들어간 코드 커밋은 다음 배포 때 함께 나간다(ADR-044 결과와 같다).
 - 배포 한 번에 테스트와 빌드가 돌아 Actions 분을 쓴다. 비공개 레포라 무료 한도에서 빠진다.
 - `wrangler deploy` 는 바인딩 목록에 `[vars]` 값을 출력한다. 시크릿으로 둔 두 값은 GitHub 가 가리고, KV id 와 worker 이름은 실행 로그에 보인다. 레포가 비공개라 접근 권한자만 로그를 보므로 수용한다(2026-12-04).
-- `deploy.mjs --ci` 한 프로세스가 빌드부터 업로드까지 이어서 돌기 때문에, 빌드 중에도 Cloudflare 토큰이 환경에 있다. 빌드 도구와 npm 의존성 코드가 토큰을 읽을 수 있다. 빌드 단계에서 토큰을 env 에서 빼는 일은 후속으로 넘긴다.
+- `deploy.mjs --ci` 한 프로세스가 빌드부터 업로드까지 이어서 돌기 때문에, 빌드 중에도 Cloudflare 토큰이 환경에 있다. 빌드 도구와 npm 의존성 코드가 토큰을 읽을 수 있다. C9K-486(2026-12-04)에서 `DEPLOY_STEPS` 의 단계마다 `cloudflare: true` 허용 표시를 두고, 표시가 없는 단계(`build` 안의 velite, `next build`, `check-draft-leak`, `--corpus-only` 의 velite)는 `CLOUDFLARE_*`, `CF_*` env 를 지운 env 로 실행한다(`stepEnv`). 허용 표시는 `wrangler deploy` 와 CORPUS 업로드 두 단계뿐이고, 새 단계는 기본으로 토큰을 받지 못한다. 로컬 `npm run deploy` 도 같은 단계 정의를 쓰며(결정 4), wrangler 로그인 기반이라 동작이 바뀌지 않는다. 이번 변경은 우발적 노출을 줄이는 심층 방어이고 완전 격리는 아니다. 남는 노출: 빌드 단계의 자손 프로세스는 같은 uid 라서 부모 `deploy.mjs` 의 env 를 `/proc/$PPID/environ` 으로 읽을 수 있다(리뷰에서 재현). 허용한 두 단계(wrangler, `upload-corpus.mjs` 와 그 의존성)도 토큰을 본다. 이번에는 단계별 env 제거로 노출을 줄이고, 빌드 잡과 배포 잡 분리(완전 격리)는 후속으로 남긴다.
 - Next 빌드가 읽는 `NEXT_PUBLIC_GISCUS_*` 는 `Giscus.tsx` 의 `process.env` 에서만 오고 레포에 기본값이 없다. 로컬 빌드는 gitignore 된 `.env*` 에서 받는 것으로 보이고, 워크플로는 같은 이름의 GitHub 변수로 받는다(등록을 권한다). 비어 있으면 댓글 위젯이 빈 id 로 빌드된다. 레포가 지금 비공개라 Giscus 댓글이 라이브에서 동작하는지부터 확인이 필요하다.
 
 **확인하지 못한 것**: 실제 실행(시크릿과 environment 가 아직 없다), 계정 한정 토큰으로 `wrangler deploy` 가 계정 조회 없이 끝나는지(`CLOUDFLARE_ACCOUNT_ID` 를 넘기므로 될 것으로 본다), GitHub 모바일 앱에서의 수동 실행.
