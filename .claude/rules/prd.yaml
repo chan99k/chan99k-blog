@@ -154,9 +154,9 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         workflow_dispatch 만으로 main 헤드(롤백은 main 의 조상 sha)를 테스트, 승인(environment production), 빌드한 뒤
         wrangler deploy 와 CORPUS KV 업로드까지 한다. wrangler.deploy.toml 은 terraform 템플릿을 GitHub 변수와 시크릿으로 채운다.
         로컬 npm run deploy 는 비상용으로 남는다. 이 워크플로가 들어오기 전 커밋으로는 롤백할 수 없다(스크립트가 없다).
+        빌드 단계(velite, next build, check-draft-leak)는 Cloudflare 자격 env 를 지운 env 로 돈다(C9K-486, deploy.mjs stepEnv).
       remaining:
         - 소유자의 첫 실행과 라이브 확인(PR #70 점검표)
-        - 빌드 단계에서 Cloudflare 토큰을 env 에서 빼기(빌드 도구와 npm 의존성이 토큰을 읽을 수 있다)
     - name: 운영 화면 (조각 8, C9K-434)
       status: in_progress  # 2026-12-04 워커 API(/api/admin/ops/*)와 화면(/write/ops). 리뷰와 배포는 소유자
       adr: [ADR-036, ADR-045, ADR-046]
