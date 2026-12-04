@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage } from './deploy.mjs'
+import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG } from './deploy.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -465,5 +466,113 @@ describe('배포 단계', () => {
   it('빌드와 배포의 실패 안내에는 업로드 문구가 없다', () => {
     const build = DEPLOY_STEPS.find((s) => s.name === 'build')
     expect(failureMessage(build, 1)).not.toContain('CORPUS')
+  })
+})
+
+describe('원격 동기 검사 (C9K-462)', () => {
+  // git 호출을 흉내낸다: fetch 결과와 rev-list 출력("ahead behind")을 정한다.
+  const fakeGit = ({ fetch = 0, counts = '0\t0', countsStatus = 0, fetchErr = '' } = {}) => {
+    const calls = []
+    const git = (args) => {
+      calls.push(args.join(' '))
+      if (args[0] === 'fetch') return { status: fetch, stdout: '', stderr: fetchErr }
+      return { status: countsStatus, stdout: `${counts}\n` }
+    }
+    return { git, calls }
+  }
+
+  it('같은 HEAD 는 통과하고 안내문이 없다', () => {
+    const { git, calls } = fakeGit()
+    const r = checkRemoteSync(git)
+    expect(r.state).toBe('synced')
+    expect(syncMessage(r)).toBeNull()
+    expect(calls).toEqual(['fetch origin +refs/heads/main:refs/remotes/origin/main', 'rev-list --left-right --count HEAD...origin/main'])
+  })
+
+  it('뒤처진 HEAD 는 멈추고 pull --ff-only 를 안내한다', () => {
+    const r = checkRemoteSync(fakeGit({ counts: '0\t30' }).git)
+    expect(r).toMatchObject({ state: 'behind', behind: 30 })
+    expect(syncMessage(r)).toContain('git pull --ff-only origin main')
+  })
+
+  it('갈라진 HEAD 는 멈추고 pull --ff-only 를 안내한다', () => {
+    const r = checkRemoteSync(fakeGit({ counts: '2\t3' }).git)
+    expect(r).toMatchObject({ state: 'diverged', ahead: 2, behind: 3 })
+    expect(syncMessage(r)).toContain('git pull --ff-only origin main')
+  })
+
+  it('로컬이 앞선 HEAD 도 멈춘다', () => {
+    const r = checkRemoteSync(fakeGit({ counts: '1\t0' }).git)
+    expect(r).toMatchObject({ state: 'ahead', ahead: 1 })
+    expect(syncMessage(r)).toContain('push 하지 않은 커밋')
+  })
+
+  it('fetch 실패는 멈추고 이유를 출력하며 비교하지 않는다', () => {
+    const { git, calls } = fakeGit({ fetch: 128 })
+    const r = checkRemoteSync(git)
+    expect(r.state).toBe('error')
+    expect(syncMessage(r)).toContain('git fetch origin main 실패 (exit 128)')
+    expect(calls).toEqual(['fetch origin +refs/heads/main:refs/remotes/origin/main'])
+  })
+
+  it('fetch 실패 이유에 git 의 stderr 를 붙인다', () => {
+    const r = checkRemoteSync(fakeGit({ fetch: 128, fetchErr: 'fatal: unable to access\n' }).git)
+    expect(syncMessage(r)).toContain('git: fatal: unable to access')
+  })
+
+  it('비교 출력이 이상하면 통과시키지 않는다', () => {
+    expect(checkRemoteSync(fakeGit({ counts: 'garbage' }).git).state).toBe('error')
+    expect(checkRemoteSync(fakeGit({ countsStatus: 128 }).git).state).toBe('error')
+  })
+
+  it('막는 안내문마다 우회 플래그를 알려 준다', () => {
+    for (const counts of ['0\t1', '1\t1', '1\t0']) {
+      expect(syncMessage(checkRemoteSync(fakeGit({ counts }).git))).toContain(ALLOW_UNSYNCED_FLAG)
+    }
+  })
+
+  it('임시 저장소에서 실제 git 으로도 같은 판정을 낸다', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'deploy-sync-'))
+    try {
+      // 훅 안에서 돌면 GIT_DIR, GIT_INDEX_FILE 이 원 저장소를 가리킬 수 있어 걸러 낸다
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')))
+      const run = (cwd, ...args) => {
+        const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf-8' })
+        if (r.status !== 0) throw new Error(r.stderr)
+        return r
+      }
+      const remote = join(dir, 'remote.git')
+      const a = join(dir, 'a')
+      const b = join(dir, 'b')
+      run(dir, 'init', '--bare', '-b', 'main', remote)
+      run(dir, 'clone', remote, a)
+      run(a, 'commit', '--allow-empty', '-m', 'c1')
+      run(a, 'push', 'origin', 'main')
+      run(dir, 'clone', remote, b)
+      const gitIn = (cwd) => (args) => {
+        const r = spawnSync('git', args, { cwd, env, encoding: 'utf-8' })
+        return { status: r.status, stdout: r.stdout, stderr: r.stderr }
+      }
+      expect(checkRemoteSync(gitIn(b)).state).toBe('synced')
+      run(a, 'commit', '--allow-empty', '-m', 'c2')
+      run(a, 'push', 'origin', 'main')
+      expect(checkRemoteSync(gitIn(b))).toMatchObject({ state: 'behind', behind: 1 })
+      run(b, 'commit', '--allow-empty', '-m', 'b1')
+      expect(checkRemoteSync(gitIn(b))).toMatchObject({ state: 'diverged', ahead: 1, behind: 1 })
+      run(b, 'reset', '--hard', 'origin/main')
+      run(b, 'commit', '--allow-empty', '-m', 'b2')
+      expect(checkRemoteSync(gitIn(b))).toMatchObject({ state: 'ahead', ahead: 1 })
+      expect(checkRemoteSync(gitIn(dir)).state).toBe('error')
+      // refspec 이 없는 클론: 기본 fetch 는 origin/main 을 갱신하지 않아 낡은 ref 로 "같음" 이 나오던 사례
+      const c = join(dir, 'c')
+      run(dir, 'clone', remote, c)
+      run(c, 'config', '--unset-all', 'remote.origin.fetch')
+      expect(checkRemoteSync(gitIn(c)).state).toBe('synced')
+      run(a, 'commit', '--allow-empty', '-m', 'c3')
+      run(a, 'push', 'origin', 'main')
+      expect(checkRemoteSync(gitIn(c))).toMatchObject({ state: 'behind', behind: 1 })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
