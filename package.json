@@ -11,8 +11,8 @@
   },
   "scripts": {
     "dev": "next dev",
-    "velite": "velite build",
-    "build": "velite build && next build",
+    "velite": "velite build --strict",
+    "build": "velite build --strict && next build",
     "postbuild": "node scripts/prune-placeholder.mjs && node scripts/check-draft-leak.mjs",
     "start": "next start",
     "lint": "eslint",
