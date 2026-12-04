@@ -67,6 +67,8 @@ export function findDirtyPaths(porcelain) {
   return dirty
 }
 
+const FETCH_REFSPEC = '+refs/heads/main:refs/remotes/origin/main'
+
 /** 원격 동기 검사를 건너뛰는 플래그. 건너뛴 사실은 출력에 남긴다. */
 export const ALLOW_UNSYNCED_FLAG = '--allow-unsynced'
 
@@ -84,9 +86,10 @@ export const ALLOW_UNSYNCED_FLAG = '--allow-unsynced'
  * @returns {{state: 'synced'|'behind'|'ahead'|'diverged'|'error', ahead?: number, behind?: number, reason?: string}}
  */
 export function checkRemoteSync(git) {
-  const fetched = git(['fetch', 'origin', 'main'])
+  // refspec 을 명시한다. 없으면 remote.origin.fetch 가 기본값일 때만 origin/main 이 갱신되어 낡은 ref 와 비교한다.
+  const fetched = git(['fetch', 'origin', FETCH_REFSPEC])
   if (fetched.status !== 0) {
-    return { state: 'error', reason: `git fetch origin main 실패 (exit ${fetched.status ?? 'signal'}). 네트워크나 인증을 확인하세요` }
+    return { state: 'error', reason: `git fetch origin main 실패 (exit ${fetched.status ?? 'signal'}). 네트워크나 인증을 확인하세요${fetched.stderr?.trim() ? `\n  git: ${fetched.stderr.trim()}` : ''}` }
   }
   const counts = git(['rev-list', '--left-right', '--count', 'HEAD...origin/main'])
   const m = counts.status === 0 ? /^(\d+)\s+(\d+)\s*$/.exec(counts.stdout ?? '') : null
@@ -168,7 +171,7 @@ function execStep(step) {
 
 function execGit(args) {
   const r = spawnSync('git', args, { encoding: 'utf-8' })
-  return { status: r.status, stdout: r.stdout }
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr }
 }
 
 function main() {
@@ -184,7 +187,8 @@ function main() {
     console.error('\n커밋하거나 되돌린 뒤 다시 실행하세요. (git.md: 배포는 워킹트리를 그대로 내보낸다)')
     process.exit(1)
   }
-  if (process.argv.includes(ALLOW_UNSYNCED_FLAG)) {
+  const skipSync = process.argv.includes(ALLOW_UNSYNCED_FLAG)
+  if (skipSync) {
     console.warn(`경고: ${ALLOW_UNSYNCED_FLAG} 로 원격 동기 검사를 건너뜁니다. 로컬 HEAD 가 origin/main 과 다를 수 있습니다.`)
   } else {
     const message = syncMessage(checkRemoteSync(execGit))
@@ -194,7 +198,9 @@ function main() {
     }
   }
   if (process.argv.includes('--check')) {
-    console.log('가드 통과: 빌드 입력이 깨끗하고 origin/main 과 같습니다. (--check 이므로 빌드, 배포는 하지 않음)')
+    console.log(skipSync
+      ? `가드 통과: 빌드 입력이 깨끗합니다. 원격 동기 검사는 ${ALLOW_UNSYNCED_FLAG} 로 건너뛰었습니다. (--check 이므로 빌드, 배포는 하지 않음)`
+      : '가드 통과: 빌드 입력이 깨끗하고 origin/main 과 같습니다. (--check 이므로 빌드, 배포는 하지 않음)')
     return
   }
   const result = runSteps(DEPLOY_STEPS, execStep)
