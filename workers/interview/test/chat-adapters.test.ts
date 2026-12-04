@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
 import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
-import { durableChatGate, durableChatLedger } from "../src/infrastructure/chat/ChatDurableObjects";
+import { durableChatGate, durableChatLedger, durableChatSpend } from "../src/infrastructure/chat/ChatDurableObjects";
 import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
 import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
@@ -63,6 +63,21 @@ describe("ChatBudget(Durable Object): 채팅 몫 장부", () => {
     expect(await stub.spent(month, t + 11 * 60_000)).toBe(0);
     expect(await stub.settle(month, a, 3.5, t + 11 * 60_000)).toEqual({ beforeKrw: 0, afterKrw: 3.5 });
     expect(await stub.spent(month, t + 11 * 60_000)).toBe(3.5);
+  });
+
+  it("달은 한국 시간으로 나눈다. 말일 15:00 UTC 부터는 다음 달 장부에 잡는다 (C9K-471, 경계값)", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const lastKst = new Date("2041-05-31T14:59:59.000Z");
+    const firstKst = new Date("2041-05-31T15:00:00.000Z");
+    const a = (await ledger.tryReserve(250, lastKst, 250))!;
+    const b = (await ledger.tryReserve(250, firstKst, 250))!;
+    expect(a.startsWith("2041-05:")).toBe(true);
+    expect(b.startsWith("2041-06:")).toBe(true);
+    // 각 달의 상한(250)을 한 번씩만 썼으므로 두 달 모두 더 잡지 못한다
+    expect(await ledger.tryReserve(0.01, lastKst, 250)).toBeNull();
+    expect(await ledger.tryReserve(0.01, firstKst, 250)).toBeNull();
+    const spend = durableChatSpend(env.CHAT_BUDGET!);
+    expect(await spend.spent(firstKst)).toBe(250);
   });
 
   it("면접 장부(KV)와 섞이지 않는다", async () => {

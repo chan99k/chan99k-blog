@@ -9,6 +9,17 @@ export const MONTHLY_BUDGET_KRW = 15000;
 export const CHAT_BUDGET_KRW = 10000;
 export const INTERVIEW_BUDGET_KRW = 5000;
 
+const KST_OFFSET_MS = 9 * 3_600_000;
+
+/**
+ * 예산의 달(YYYY-MM). 한국 시간(KST, UTC+9) 기준이다(2026-12-04 소유자 결정, C9K-471). 채팅 몫 장부(ChatBudget),
+ * 면접 몫 장부(KV budget:), 운영 화면의 "이번 달"이 모두 이 함수로 달을 나눈다. UTC 로 나누면 한국 시간 월초
+ * 0시부터 9시까지가 지난달로 잡힌다. 말일 15:00 UTC 가 다음 달 1일 0시(KST)다
+ */
+export function budgetMonthOf(now: Date): string {
+  return new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 7);
+}
+
 /** 면접(와 분류기) 몫이 찼는가. 면접 쪽 호출부가 쓴다 */
 export function isBudgetExhausted(spentKrw: number): boolean {
   return spentKrw >= INTERVIEW_BUDGET_KRW;

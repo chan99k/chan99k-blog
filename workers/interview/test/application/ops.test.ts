@@ -120,6 +120,12 @@ function world(records: KeyRecord[]) {
 }
 
 describe("readOpsSummary", () => {
+  it("이번 달은 한국 시간 달이다. 말일 15:00 UTC 부터 다음 달로 보인다 (C9K-471, 경계값)", async () => {
+    const w = world([invite(A)]);
+    expect((await readOpsSummary(w.deps, new Date("2026-11-30T14:59:59.000Z"))).month).toBe("2026-11");
+    expect((await readOpsSummary(w.deps, new Date("2026-11-30T15:00:00.000Z"))).month).toBe("2026-12");
+  });
+
   it("두 몫의 지출과 상한, 링크별 남은 질문 수, 인용된 글을 센다", async () => {
     const w = world([invite(A), invite(B, { issuedAt: "2026-12-01T00:00:00.000Z" }), { role: "owner", key: "owner:me", tier: "sonnet" }]);
     const summary = await readOpsSummary(w.deps, NOW);

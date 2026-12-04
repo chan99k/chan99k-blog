@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ChatGate, ChatGateAdmin, ChatGateTally, ChatLedger, ChatSpendReader } from "../../application/ports";
-import { canReserve } from "../../domain/budget/BudgetPolicy";
+import { budgetMonthOf, canReserve } from "../../domain/budget/BudgetPolicy";
 import { acquired, gateRefusal, gateRetainUntilMs, released, type GateState } from "../../domain/chat/ChatGate";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
 
@@ -113,7 +113,8 @@ export class ChatBudget extends DurableObject {
 /** 장부 DO 의 이름. 하나만 쓴다(전역 합계라 쪼개면 원자성이 깨진다) */
 const BUDGET_NAME = "chat-budget";
 
-const monthOf = (now: Date) => now.toISOString().slice(0, 7);
+/** 장부의 달. 한국 시간(KST) 달이다(BudgetPolicy.budgetMonthOf, C9K-471) */
+const monthOf = budgetMonthOf;
 
 /** 초대 링크마다의 줄. DO 이름이 곧 keyId 다 */
 export function durableChatGate(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGate {
@@ -165,7 +166,7 @@ export function durableChatGateAdmin(namespace: DurableObjectNamespace<ChatKeyGa
   };
 }
 
-/** 이번 달 채팅 몫 지출. 장부는 UTC 달(monthOf)로 나눈다 */
+/** 이번 달 채팅 몫 지출. 장부는 한국 시간 달(monthOf)로 나눈다 */
 export function durableChatSpend(namespace: DurableObjectNamespace<ChatBudget>): ChatSpendReader {
   return {
     spent: (now) => namespace.get(namespace.idFromName(BUDGET_NAME)).spent(monthOf(now), now.getTime()),

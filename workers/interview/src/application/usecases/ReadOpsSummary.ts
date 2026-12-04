@@ -1,4 +1,4 @@
-import { CHAT_BUDGET_KRW, INTERVIEW_BUDGET_KRW, MONTHLY_BUDGET_KRW } from "../../domain/budget/BudgetPolicy";
+import { CHAT_BUDGET_KRW, INTERVIEW_BUDGET_KRW, MONTHLY_BUDGET_KRW, budgetMonthOf } from "../../domain/budget/BudgetPolicy";
 import type { ChatTurnRecord } from "../../domain/chat/ChatRecord";
 import { remainingTurns, usedTurns } from "../../domain/access/UsagePolicy";
 import {
@@ -48,7 +48,7 @@ export interface InviteSummary {
 }
 
 export interface OpsSummary {
-  /** 장부의 달(UTC, YYYY-MM). 두 장부 모두 이 기준으로 달을 나눈다 */
+  /** 장부의 달(한국 시간, YYYY-MM). 두 장부 모두 이 기준으로 달을 나눈다(BudgetPolicy.budgetMonthOf) */
   month: string;
   spend: {
     chat: { spentKrw: number | null; budgetKrw: number };
@@ -112,7 +112,7 @@ export async function readOpsSummary(deps: ReadOpsSummaryDeps, now: Date): Promi
   summaries.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt));
 
   return {
-    month: now.toISOString().slice(0, 7),
+    month: budgetMonthOf(now),
     spend: {
       chat: { spentKrw: chatSpent, budgetKrw: CHAT_BUDGET_KRW },
       interview: { spentKrw: interviewSpent, budgetKrw: INTERVIEW_BUDGET_KRW },
