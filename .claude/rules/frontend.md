@@ -80,3 +80,28 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지
 - 팔레트는 `globals.css`가 유일한 정의다. 면접 UI가 Next로 흡수되면서(2026-08-15)
   SPA의 팔레트 사본과 이중정의 부채가 함께 사라졌다
+
+### 폭 토큰 3티어
+
+폭은 `globals.css` `@theme` 의 토큰으로만 정한다. 임의 px 를 `max-w-[...]` 에 쓰지 않는다.
+
+| 토큰 | 값 | 쓰는 곳 |
+|------|----|---------|
+| `--width-narrow` | 640px | 폼, 빈 상태, 404, 정의형 값 컬럼 |
+| `--width-content` | 860px | 본문 읽기 폭 (글 상세, 프로젝트 상세의 article) |
+| `--width-wide` | 1200px | 목록, 그리드, 페이지 셸 |
+
+- 페이지 바깥 래퍼는 `--width-wide` 에 좌우 여백 `--spacing-page-mobile` / `--spacing-page` 를 둔다.
+  본문 폭은 그 안쪽 article 에 건다
+- 셸 크기 토큰 `--width-rail`, `--width-sidebar`, `--height-topbar` 는 폭 3티어와 별개다.
+  콘텐츠 폭을 거기서 빼 쓰지 않는다
+
+### 셸 flex 함정: mx-auto 자식에는 w-full
+
+`.shell-main` 은 `flex-direction: column` 이다(`globals.css`). 부모가 column flex 이면
+`mx-auto` 가 걸린 자식은 `align-self: stretch` 가 꺼지고 내용 폭에 맞춰 줄어든다(shrink-to-fit).
+`max-w-[var(--width-*)]` 만 쓰면 내용이 짧은 페이지가 가운데에서 좁게 쪼그라든다.
+
+- `main` 의 직계 자식이거나, 그 자식이 다시 flex 열이면 `mx-auto` 와 함께 `w-full` 을 붙인다.
+  인라인 스타일이면 `width: "100%"`
+- 부모가 일반 block 이면 해당 없다
