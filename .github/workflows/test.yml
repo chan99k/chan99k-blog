@@ -22,12 +22,22 @@ jobs:
       - uses: actions/setup-node@v4.4.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
       # package.json devEngines 가 npm ^11 을 요구한다 (onFail: error). 설치 자체가 그 검사에
       # 걸리므로 레포 밖에서 실행한다
       - run: npm i -g npm@11
         working-directory: ${{ runner.temp }}
+      # 캐시 경로 조회가 레포에서 npm 을 부르므로 npm 11 설치 뒤에 캐시를 켠다
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: workers/interview/package-lock.json
+      # 캐시 경로 조회가 레포에서 npm 을 부르므로 npm 11 설치 뒤에 캐시를 켠다
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
       - run: npm ci
       - run: npx velite build
       - run: npm test
@@ -45,8 +55,6 @@ jobs:
       - uses: actions/setup-node@v4.4.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: workers/interview/package-lock.json
       - run: npm i -g npm@11
         working-directory: ${{ runner.temp }}
       - run: npm ci
