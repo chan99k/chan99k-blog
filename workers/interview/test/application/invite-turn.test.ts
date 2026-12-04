@@ -11,6 +11,7 @@ import type {
 } from "../../src/application/ports";
 import { readChatStatus, recordChatConsent } from "../../src/application/usecases/ChatConsent";
 import {
+  GATE_TALLY_TIMEOUT_MS,
   assertInviteOpen,
   enterInviteTurn,
   remainingInviteTurns,
@@ -224,6 +225,24 @@ describe("InviteTurn: 남은 턴은 세 경로에서 같은 숫자다", () => {
   it("줄을 읽지 못하면 KV 집계만으로 센다(초대 확인이 막히지 않는다)", async () => {
     const w = world({ counted: 3, gateUsed: 7, failTally: true });
     expect((await verifyInvite(w.readDeps, TOKEN, NOW)).turnsRemaining).toBe(12);
+  });
+
+  it("줄이 상한 안에 답하지 않으면 KV 집계만으로 센다(초대 확인이 DO 지연에 묶이지 않는다)", async () => {
+    const w = world({ counted: 3, gateUsed: 7 });
+    const hanging: ChatGateTally = { used: () => new Promise<number>(() => undefined) };
+    const started = Date.now();
+    expect(await remainingInviteTurns({ usage: w.readDeps.usage, gateTally: hanging }, reviewer(), 20)).toBe(12);
+    expect(Date.now() - started).toBeLessThan(GATE_TALLY_TIMEOUT_MS);
+  });
+
+  it("기본 상한(GATE_TALLY_TIMEOUT_MS)을 넘긴 답은 버리고, 상한 안의 답은 하한으로 쓴다", async () => {
+    const w = world({ counted: 3 });
+    const after = (ms: number): ChatGateTally => ({
+      used: () => new Promise<number>((resolve) => setTimeout(() => resolve(7), ms)),
+    });
+    const usage = w.readDeps.usage;
+    expect(await remainingInviteTurns({ usage, gateTally: after(GATE_TALLY_TIMEOUT_MS + 300) }, reviewer())).toBe(12);
+    expect(await remainingInviteTurns({ usage, gateTally: after(10) }, reviewer())).toBe(8);
   });
 
   it("줄이 없는 환경(바인딩 없음)은 KV 집계만 본다", async () => {

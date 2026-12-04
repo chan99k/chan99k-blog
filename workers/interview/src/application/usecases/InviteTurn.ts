@@ -54,6 +54,12 @@ export function assertInviteOpen(record: ReviewerKeyRecord, now: Date): void {
   if (closed === "expired") throw new AppError("INVITE_EXPIRED", 403, DENIAL_MESSAGE.expired);
 }
 
+/**
+ * 줄이 센 사용 턴 수를 기다리는 상한(ms). 넘으면 KV 집계만으로 센다. 초대 확인과 채팅 상태가 DO 지연에 묶이지 않게 한다.
+ * 줄을 읽기 전(C9K-487 이전)과 같은 결과로 떨어질 뿐이고, 턴 판정(secure)은 이 값을 쓰지 않는다(줄 임대가 준 값을 쓴다)
+ */
+export const GATE_TALLY_TIMEOUT_MS = 800;
+
 export interface TurnTallyDeps {
   usage: UsageCounter;
   /** 줄이 센 사용 턴 수. 없으면(바인딩 없음, 로컬 연습 런타임) KV 집계만 본다 */
@@ -62,14 +68,32 @@ export interface TurnTallyDeps {
 
 /**
  * 지금 남은 턴. 0 아래로 내려가지 않는다. 쓴 턴은 KV 집계와 줄이 센 값 가운데 큰 쪽이다(UsagePolicy.usedTurns).
- * 줄을 읽지 못하면 KV 집계만으로 센다. 초대 확인이 줄 하나의 실패로 막히지 않게 한다(줄을 읽기 전과 같은 결과다)
+ * 줄을 읽지 못하거나 timeoutMs 안에 답이 없으면 KV 집계만으로 센다. 초대 확인이 줄 하나의 실패나 지연으로 막히지 않게
+ * 한다(줄을 읽기 전과 같은 결과다). timeoutMs 는 테스트가 짧게 줄 때만 넘긴다
  */
-export async function remainingInviteTurns(deps: TurnTallyDeps, record: ReviewerKeyRecord): Promise<number> {
+export async function remainingInviteTurns(
+  deps: TurnTallyDeps,
+  record: ReviewerKeyRecord,
+  timeoutMs = GATE_TALLY_TIMEOUT_MS,
+): Promise<number> {
   const [counted, gated] = await Promise.all([
     deps.usage.read(record.key),
-    deps.gateTally ? deps.gateTally.used(record.key).catch(() => 0) : Promise.resolve(0),
+    deps.gateTally ? gateUsedWithin(deps.gateTally, record.key, timeoutMs) : Promise.resolve(0),
   ]);
   return remainingTurns(record, usedTurns(counted.total, gated));
+}
+
+/** 줄이 센 값. 실패하거나 timeoutMs 를 넘기면 0(하한 없음)이다. 늦게 온 답은 버린다 */
+async function gateUsedWithin(tally: ChatGateTally, key: string, timeoutMs: number): Promise<number> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<number>((resolve) => {
+    timer = setTimeout(() => resolve(0), timeoutMs);
+  });
+  try {
+    return await Promise.race([tally.used(key).catch(() => 0), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -157,6 +181,8 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
     },
 
     async secure() {
+      // 성공한 뒤의 재호출만 막는다. 실패하면 상태가 entered 로 남아 다시 부를 수 있지만, 부르는 쪽(AnswerChat)은
+      // 실패하면 곧바로 abandon 하므로 그 길을 쓰지 않는다
       if (state !== "entered") throw new Error("secure 는 줄에 선 직후 한 번만 부른다");
       const ceiling = chatCeiling(await deps.budget.spent(now));
       const reserved = await deps.chatLedger.tryReserve(TURN_RESERVE_KRW, now, ceiling);
