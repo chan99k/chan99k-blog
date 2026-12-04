@@ -4,6 +4,7 @@ name: test
 # paths 는 위에서 아래로 읽고 마지막에 맞은 패턴이 이긴다. content/ 는 velite 가 스키마를 검사하고
 # 테스트(LandingStory, scenes)가 content/projects 를 읽으므로 .md 라도 다시 넣는다. SOUL.md 는
 # deploy.test.mjs 가 가드 목록 파일로 읽는 빌드 입력이라 다시 넣는다.
+# 빌드나 테스트가 읽는 .md 파일을 새로 만들면 여기에 다시 포함한다(SOUL.md 처럼).
 on:
   push:
     branches: [main]
@@ -20,7 +21,8 @@ on:
 permissions:
   contents: read
 
-# PR 에서는 새 push 가 앞 실행을 취소한다. main 은 커밋마다 결과가 남도록 취소하지 않는다
+# PR 에서는 새 push 가 앞 실행을 취소한다. main 은 진행 중 실행을 취소하지 않는다. 연달아 push 하면
+# 대기 중이던 가운데 실행은 취소될 수 있고 마지막 커밋은 항상 돈다(그룹당 실행 1개, 대기 1개)
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
