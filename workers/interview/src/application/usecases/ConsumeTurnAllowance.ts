@@ -10,6 +10,13 @@ const DENIAL_MESSAGE: Record<DenialReason, string> = {
 };
 
 /**
+ * 거절 사유를 details 에도 싣는다. 화면(채팅바)은 회수, 만료, 턴 소진을 문구 비교 없이 가려 안내한다
+ */
+function denial(reason: DenialReason): AppError {
+  return new AppError("RATE_LIMITED", 429, DENIAL_MESSAGE[reason], { reason });
+}
+
+/**
  * 한 턴의 사용 허가를 소비한다. 허용되면 카운터를 올리고, 아니면 던진다.
  * 모델 호출 이전에 불려야 한다 — 비용이 새지 않는 유일한 위치다.
  *
@@ -40,14 +47,14 @@ export async function consumeTurnAllowance(
   if (isOwner(record)) {
     // 판정을 건너뛰지 않고 도메인에 물어본다 — 면제 규칙이 한곳(UsagePolicy)에만 있게.
     const decision = decideUsage(record, { total: 0 }, now);
-    if (!decision.allowed) throw new AppError("RATE_LIMITED", 429, DENIAL_MESSAGE[decision.reason]);
+    if (!decision.allowed) throw denial(decision.reason);
     return null;
   }
 
   const read = await deps.usage.read(key);
   const snapshot = { total: Math.max(read.total, usedFloor) };
   const decision = decideUsage(record, snapshot, now);
-  if (!decision.allowed) throw new AppError("RATE_LIMITED", 429, DENIAL_MESSAGE[decision.reason]);
+  if (!decision.allowed) throw denial(decision.reason);
 
   // reviewer 집계는 초대가 만료될 때까지만 의미가 있다.
   const receipt = await deps.usage.consume(key, new Date(record.expiresAt));

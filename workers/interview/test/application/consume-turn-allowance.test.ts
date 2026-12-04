@@ -98,8 +98,21 @@ describe("consumeTurnAllowance", () => {
     await expect(consumeTurnAllowance({ keys, usage }, REVIEWER.key, now)).rejects.toMatchObject({
       code: "RATE_LIMITED",
       status: 429,
+      details: { reason: "exhausted" },
     });
     expect(calls.consume).toBe(0);
+  });
+
+  it("reviewer: 회수와 만료도 사유를 details 에 싣는다(화면이 문구 비교 없이 가른다)", async () => {
+    const revoked = inMemoryKeyStore({ ...REVIEWER, revoked: true });
+    await expect(
+      consumeTurnAllowance({ keys: revoked, usage: fixedUsageCounter(0).usage }, REVIEWER.key, now),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED", details: { reason: "revoked" } });
+
+    const expired = inMemoryKeyStore({ ...REVIEWER, expiresAt: "2025-01-01T00:00:00.000Z" });
+    await expect(
+      consumeTurnAllowance({ keys: expired, usage: fixedUsageCounter(0).usage }, REVIEWER.key, now),
+    ).rejects.toMatchObject({ code: "RATE_LIMITED", details: { reason: "expired" } });
   });
 
   it("owner: null, 카운터를 읽지도 쓰지도 않는다", async () => {
