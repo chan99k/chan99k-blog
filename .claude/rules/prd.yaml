@@ -145,7 +145,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         대처 방식 두 질문은 출처가 생길 때까지 chip: false. 패널 자동 접기(640px 아래)와 원문이
         고쳐진 인용의 보정은 하지 않았다.
     - name: 초대 채팅의 모델 답 (조각 5, C9K-432)
-      status: in_progress  # 2026-12-03 워커 쪽(도메인, 유스케이스, 어댑터, /api/chat/*)과 업로드. 화면은 후속. 배포 전이다
+      status: in_progress  # 2026-12-03 워커 쪽(도메인, 유스케이스, 어댑터, /api/chat/*)과 업로드. 2026-12-04 화면(동의 판, 스트리밍 답, 출처, 안내, /privacy). 배포와 CHAT_ENABLED 는 소유자
       adr: [ADR-036, ADR-038, ADR-041, ADR-042, ADR-045]
       note: >
         초대 쿠키가 있는 요청만 /api/chat/ask 로 자유 질문을 한다. 익명은 401 이고 모델 호출이 없다.
@@ -159,7 +159,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         동의 두 항목은 초대 레코드에 남는다(/api/chat/consent). 단가, 캐시 적중, 렌더러는 추정값이다
         (workers/interview/src/domain/chat/Estimates.ts).
       remaining:
-        - 화면: 채팅바 위 동의 판, 질문 줄을 /api/chat/ask 에 잇기, 답의 부품 그리기, 남은 질문 수, 처리방침의 삭제 요청 안내 자리
+        - 동의 문구와 /privacy 문구의 소유자 확인(화면은 2026-12-04 붙였다. lib/inviteChat.ts, components/chat/ConsentPanel.tsx)
         - 소개 문단(about)을 묶음에 넣기(소개 본문이 아직 비어 있다)
         - 면접을 public: 자료와 토큰 정산으로 옮기기, 면접 몫의 Slack 알림
         - 리포트 카드를 만드는 쪽(부품과 검사만 있다)

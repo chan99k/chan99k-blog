@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ConversationMessage } from "./conversationStore";
+
+const faqIdOf = (m: ConversationMessage) => (m.kind === "faq" ? m.faqId : `chat:${m.question}`);
+
 /** 모듈 상태(loaded)가 처음 읽을 때 한 번만 채워지므로 테스트마다 모듈을 새로 읽는다 */
 async function load(stored?: unknown) {
   const data = new Map<string, string>();
@@ -29,7 +33,7 @@ describe("conversationStore", () => {
     store.askPreset("a");
     store.askPreset("b");
     store.askPreset("a");
-    expect(store.readConversation().messages.map((m) => m.faqId)).toEqual(["b", "a"]);
+    expect(store.readConversation().messages.map(faqIdOf)).toEqual(["b", "a"]);
     expect(JSON.parse(data.get("chat-conversation")!)).toEqual(["b", "a"]);
     expect(store.readConversation().expanded).toBe(true);
   });
@@ -37,7 +41,7 @@ describe("conversationStore", () => {
   it("대화 길이에 상한을 둔다. 넘으면 오래된 것부터 버린다", async () => {
     const { store } = await load();
     for (let i = 0; i < store.MAX_MESSAGES + 5; i += 1) store.askPreset(`q${i}`);
-    const ids = store.readConversation().messages.map((m) => m.faqId);
+    const ids = store.readConversation().messages.map(faqIdOf);
     expect(ids).toHaveLength(store.MAX_MESSAGES);
     expect(ids[0]).toBe("q5");
   });
@@ -45,7 +49,7 @@ describe("conversationStore", () => {
   it("읽을 때도 상한과 중복 제거를 적용하고, 문자열이 아닌 값은 버린다", async () => {
     const stored = [...Array.from({ length: 40 }, (_, i) => `q${i}`), "q39", 7, null];
     const { store } = await load(stored);
-    const ids = store.readConversation().messages.map((m) => m.faqId);
+    const ids = store.readConversation().messages.map(faqIdOf);
     expect(ids).toHaveLength(store.MAX_MESSAGES);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids[ids.length - 1]).toBe("q39");
@@ -72,6 +76,35 @@ describe("conversationStore", () => {
     vi.resetModules();
     const store = await import("./conversationStore");
     store.askPreset("a");
-    expect(store.readConversation().messages.map((m) => m.faqId)).toEqual(["a"]);
+    expect(store.readConversation().messages.map(faqIdOf)).toEqual(["a"]);
+  });
+
+  it("채팅 턴은 흘린 글자를 쌓다가 answer 로 바꾸고, 저장소에는 넣지 않는다", async () => {
+    const { store, data } = await load();
+    store.askPreset("a");
+    const key = store.startChat("배포는 어떻게 하나요?");
+    store.appendChat(key, "검증 전 ");
+    store.appendChat(key, "글자");
+    const streaming = store.readConversation().messages.find((m) => m.key === key);
+    expect(streaming).toMatchObject({ kind: "chat", phase: "streaming", text: "검증 전 글자" });
+    expect(store.readConversation().expanded).toBe(true);
+
+    store.finishChat(key, { v: 1, answered: true, parts: [{ kind: "text", blocks: [[{ t: "text", v: "검증한 답" }, { t: "cite", n: 1 }]] }] });
+    expect(store.readConversation().messages.find((m) => m.key === key)).toMatchObject({ phase: "done", text: "" });
+    expect(JSON.parse(data.get("chat-conversation")!)).toEqual(["a"]);
+    expect(store.chatHistory("other")).toEqual([{ question: "배포는 어떻게 하나요?", answer: "검증한 답" }]);
+  });
+
+  it("실패한 채팅 턴은 흘린 글자를 버리고 지난 대화로 보내지 않는다", async () => {
+    const { store } = await load();
+    const key = store.startChat("질문");
+    store.appendChat(key, "반쯤 온 글자");
+    store.failChat(key, "답을 만들지 못했습니다");
+    expect(store.readConversation().messages.find((m) => m.key === key)).toMatchObject({
+      phase: "failed",
+      text: "",
+      error: "답을 만들지 못했습니다",
+    });
+    expect(store.chatHistory("x")).toEqual([]);
   });
 });

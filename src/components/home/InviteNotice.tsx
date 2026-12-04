@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { fetchChatStatus } from "@/lib/chatApi";
 import { messageFor, verifyInvite } from "@/lib/interviewApi";
 
 type State =
   | { kind: "none" }
   | { kind: "checking" }
-  | { kind: "accepted" }
+  | { kind: "accepted"; chatOpen: boolean }
   | { kind: "rejected"; message: string };
 
 /**
  * 초대 링크(`/?invite=<토큰>`)로 들어온 사람에게 보여 주는 안내.
  *
- * 초대 링크는 면접을 열지 않는다(ADR-045 결정 1). 여는 것은 질문 채팅이고 그 채팅은 아직
- * 없다. 그래서 지금은 링크를 확인하고(방문 기록과 쿠키는 예전처럼 남는다) 안내만 한다.
- * 주소 형태를 유지하는 이유: 이미 나간 링크가 채팅이 열린 날 그대로 쓰여야 한다.
+ * 초대 링크는 면접을 열지 않는다(ADR-045 결정 1). 여는 것은 질문 채팅이다. 링크를 확인하고(방문 기록과 쿠키는
+ * 예전처럼 남는다) 채팅이 켜져 있는지 물어 안내를 고른다. 채팅은 기능 플래그(CHAT_ENABLED)로 열리므로, 꺼져 있으면
+ * 준비 중이라고 안내한다. 주소 형태를 유지하는 이유: 이미 나간 링크가 채팅이 열린 날 그대로 쓰여야 한다.
  */
 export default function InviteNotice() {
   const [state, setState] = useState<State>({ kind: "none" });
@@ -31,7 +32,9 @@ export default function InviteNotice() {
       setState({ kind: "checking" });
       try {
         await verifyInvite(invite);
-        setState({ kind: "accepted" });
+        // 방금 받은 쿠키로 묻는다. 꺼져 있거나 읽지 못하면 준비 중 안내로 둔다
+        const status = await fetchChatStatus((input, init) => fetch(input, init));
+        setState({ kind: "accepted", chatOpen: status.ok });
       } catch (e) {
         setState({ kind: "rejected", message: messageFor(e) });
       }
@@ -50,11 +53,19 @@ export default function InviteNotice() {
       {state.kind === "accepted" ? (
         <>
           <p className="font-bold text-[var(--text-primary)]">초대 링크를 확인했습니다.</p>
-          <p className="mt-2">
-            이 링크로 쓰실 질문 채팅을 준비하고 있습니다. 채팅이 열리면 같은 링크로 들어와
-            궁금한 점을 물어보실 수 있습니다. 그동안은 아래의 프로젝트와 글을 둘러보시고,
-            화면 아래의 입력창에서 낱말로 찾아보실 수 있습니다.
-          </p>
+          {state.chatOpen ? (
+            <p className="mt-2">
+              화면 아래의 입력창에 궁금한 점을 문장으로 적어 보내 주세요. 공개된 글과 프로젝트 소개로
+              답하고, 답마다 근거가 된 글과 문단을 함께 보여 드립니다. 첫 질문 전에 해외 전송과 이용
+              기록에 관한 동의를 받습니다.
+            </p>
+          ) : (
+            <p className="mt-2">
+              이 링크로 쓰실 질문 채팅을 준비하고 있습니다. 채팅이 열리면 같은 링크로 들어와
+              궁금한 점을 물어보실 수 있습니다. 그동안은 아래의 프로젝트와 글을 둘러보시고,
+              화면 아래의 입력창에서 낱말로 찾아보실 수 있습니다.
+            </p>
+          )}
         </>
       ) : null}
       {state.kind === "rejected" ? <p>{state.message}</p> : null}

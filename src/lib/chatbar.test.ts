@@ -11,6 +11,7 @@ import {
   SEARCH_ROW_LIMIT,
   type Suggestion,
 } from "./chatbar";
+import { ANONYMOUS_NOTICE } from "./chatApi";
 import type { FaqEntry } from "./faq";
 import type { SearchDoc } from "./search";
 
@@ -160,10 +161,10 @@ describe("hitRow", () => {
   });
 });
 
-describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", () => {
+describe("activate: 채팅바 자신은 서버를 부르지 않는다", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("질문 줄을 고르면 초대 링크 안내만 돌아온다. 소유자여도, 어떤 문장이어도 같다", () => {
+  it("질문 줄을 고르면 그 문장을 초대 채팅으로 넘길 뿐이다. 고르는 것만으로는 아무것도 부르지 않는다", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
 
@@ -172,7 +173,7 @@ describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", (
         const rows = buildSuggestions({ query, index: INDEX, owner });
         const question = rows.find((row) => row.kind === "question");
         expect(question).toBeDefined();
-        expect(activate(question!)).toEqual({ type: "notice", message: FREE_QUESTION_NOTICE });
+        expect(activate(question!)).toEqual({ type: "ask", question: query });
         for (const row of rows) {
           const result = activate(row);
           if (result.type === "navigate") expect(result.url.startsWith("/api")).toBe(false);
@@ -180,6 +181,8 @@ describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", (
       }
     }
     expect(FREE_QUESTION_NOTICE).toBe("자유 질문은 초대 링크가 있어야 합니다");
+    // 익명 방문자가 받는 안내(lib/chatApi.ts)와 같은 문장이다
+    expect(ANONYMOUS_NOTICE).toBe(FREE_QUESTION_NOTICE);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -212,7 +215,7 @@ describe("activate: 이 조각의 채팅바는 모델을 부르지 않는다", (
     }
   });
 
-  it("채팅바 소스가 부르는 주소는 빌드가 만든 정적 JSON 둘뿐이다(FAQ, 검색 인덱스)", () => {
+  it("채팅바 소스가 직접 부르는 주소는 빌드가 만든 정적 JSON 둘뿐이다(FAQ, 검색 인덱스). 채팅 API 는 lib/chatApi.ts 만 부른다", () => {
     const dir = join(process.cwd(), "src/components/chat");
     const sources = [
       ...readdirSync(dir).map((name) => join(dir, name)),
