@@ -103,7 +103,7 @@ export async function answerTurn(
     throw new AppError("SESSION_FORBIDDEN", 403, "다른 키로 생성한 세션에 접근할 수 없습니다");
   }
 
-  // 모델 호출 전에 던져야 rate-limit 이 c.error 로 보고 턴을 환불한다
+  // 모델 호출 전에 던진다. 끝난 면접에 모델 비용을 쓰지 않는다
   if (isEnded(loaded)) {
     throw new AppError("SESSION_ENDED", 409, "이미 끝난 면접입니다. 새 면접을 시작해 주세요");
   }

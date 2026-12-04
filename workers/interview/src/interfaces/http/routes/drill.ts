@@ -7,7 +7,6 @@ import { AppError } from "../../../errors";
 import type { AppEnv } from "../app";
 import { authMiddleware } from "../auth";
 import { ownerOnly } from "../owner";
-import { rateLimitMiddleware } from "../rate-limit";
 import { streamResponse, withoutVerdictTail } from "../sse";
 import { parseJsonBody, requireContent } from "../body";
 import { failureFields } from "../error-log";
@@ -17,7 +16,7 @@ const MONTH = /^(\d{4})(\d{2})$/;
 
 /**
  * 오늘의 질문(owner 전용). reviewer가 닿는 경로에서는 DRILLS를 읽지 않는다.
- * 순서가 방어선이다: 인증 -> owner 확인 -> (턴만) 한도 -> 유스케이스.
+ * 순서가 방어선이다: 인증 -> owner 확인 -> 유스케이스. owner 는 턴을 계량하지 않는다(ADR-036).
  */
 const drill = new Hono<AppEnv>();
 
@@ -53,7 +52,7 @@ drill.get("/api/admin/drill/:date", async (c) => {
   return c.json(result);
 });
 
-drill.post("/api/admin/drill/:date/turn", rateLimitMiddleware, async (c) => {
+drill.post("/api/admin/drill/:date/turn", async (c) => {
   const date = validDate(c.req.param("date"));
   const body = await parseJsonBody<{ content?: unknown }>(c.req);
   const content = requireContent(body.content);

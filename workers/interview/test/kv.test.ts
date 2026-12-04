@@ -88,3 +88,21 @@ describe("kv adapters", () => {
     expect(await usage.read("invite:iso-b")).toEqual({ total: 2 });
   });
 });
+
+describe("kvUsageCounter 환불", () => {
+  // 예전 한도 미들웨어 테스트(test/http/rate-limit.test.ts)에 있던 것을 어댑터 단위로 옮겼다(C9K-487).
+  // 환불은 영수증 하나만 지운다. 접두사에서 아무 키나 지우면 남의 턴을 지운다(backend.md, ADR-041)
+  it("환불은 그 영수증만 되돌리고 다른 초대 링크의 집계를 건드리지 않는다", async () => {
+    const usage = kvUsageCounter(env.COUNTERS);
+    const until = new Date(Date.now() + 86400_000);
+    await usage.consume("invite:bystander-kv", until);
+    const mine = await usage.consume("invite:refund-kv", until);
+    await usage.consume("invite:refund-kv", until);
+
+    await usage.release(mine);
+    await usage.release(mine);
+
+    expect((await usage.read("invite:refund-kv")).total).toBe(1);
+    expect((await usage.read("invite:bystander-kv")).total).toBe(1);
+  });
+});

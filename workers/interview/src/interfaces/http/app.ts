@@ -24,7 +24,7 @@ export interface AppEnv {
    * stage 는 지금 어느 단계를 지나는가다. 처리되지 않은 오류의 로그에 싣는다(error-log.ts 의 Stage).
    * 미들웨어가 들어설 때와 next() 로 넘길 때 고친다
    */
-  Variables: { key: string; container: Container; turnsRemaining: number | null; stage: Stage };
+  Variables: { key: string; container: Container; stage: Stage };
 }
 
 export interface AppOptions {

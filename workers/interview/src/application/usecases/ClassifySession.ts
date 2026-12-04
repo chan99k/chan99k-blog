@@ -54,8 +54,7 @@ export interface ClassifySessionResult {
  * owner 의 기록만 분류한다. 판정은 키 이름이 아니라 KEYS 의 레코드다(recordSession 과 같은 기준).
  * 라우트의 ownerOnly 가 먼저 막지만, 이 유스케이스를 다른 경로가 다시 써도 열리지 않게 한 번 더 본다.
  *
- * 비용: 턴은 소비하지 않는다. owner 는 계량하지 않는다(ADR-036, ConsumeTurnAllowance). 라우트가
- * rateLimitMiddleware 를 그대로 거쳐 모델 호출 앞의 한도 판정 구조는 면접 턴과 같다.
+ * 비용: 턴은 소비하지 않는다. owner 는 계량하지 않는다(ADR-036, UsagePolicy).
  * 예산은 쓴다. 호출 전에 월 예산을 보고, 모델이 응답을 시작한 뒤에만 CLASSIFY_COST_TURNS 만큼
  * 누적한다. 모델 호출 자체가 실패하면(스트림을 받기 전에 던지면) 누적하지 않는다. 면접 턴의
  * 누적(AnswerTurn 의 onComplete)과 같은 원칙이다. 스트림 도중에 실패하면 이미 토큰이 만들어졌으므로

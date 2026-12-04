@@ -576,7 +576,7 @@ describe("처리되지 않은 오류의 로그", () => {
     }
   });
 
-  it("한도 미들웨어에서 난 오류는 핸들러와 같은 라우트지만 단계가 limit 이다", async () => {
+  it("ownerOnly 를 지난 뒤 핸들러에서 난 오류는 단계가 handler 다", async () => {
     let calls = 0;
     const app = createApp({
       resolve: (e) => {
@@ -584,7 +584,7 @@ describe("처리되지 않은 오류의 로그", () => {
         return {
           ...container,
           keys: {
-            // 첫 읽기(ownerOnly)는 통과시키고 둘째 읽기(한도 판정)에서 던진다
+            // 첫 읽기(ownerOnly)는 통과시키고 둘째 읽기(유스케이스의 owner 확인)에서 던진다
             find: async (key: string) => {
               calls += 1;
               if (calls > 1) throw new TypeError(`KV GET failed ${ME}`);
@@ -605,7 +605,7 @@ describe("처리되지 않은 오류의 로그", () => {
       );
       expect(res.status).toBe(500);
       expect(spy.mock.calls.map((c) => c.map(String).join(" "))).toEqual([
-        "[unhandled] kind=TypeError method=POST route=/api/admin/interview/review/sessions/:sessionId/classify stage=limit",
+        "[unhandled] kind=TypeError method=POST route=/api/admin/interview/review/sessions/:sessionId/classify stage=handler",
       ]);
     } finally {
       spy.mockRestore();
