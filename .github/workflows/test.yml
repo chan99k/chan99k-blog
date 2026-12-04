@@ -1,16 +1,31 @@
 name: test
 
+# 글과 문서만 바뀐 push 는 돌리지 않는다(레포가 비공개라 실행 시간이 월 무료 한도에서 빠진다).
+# paths 는 위에서 아래로 읽고 마지막에 맞은 패턴이 이긴다. content/ 는 velite 가 스키마를 검사하고
+# 테스트(LandingStory, scenes)가 content/projects 를 읽으므로 .md 라도 다시 넣는다. SOUL.md 는
+# deploy.test.mjs 가 가드 목록 파일로 읽는 빌드 입력이라 다시 넣는다.
+# 빌드나 테스트가 읽는 .md 파일을 새로 만들면 여기에 다시 포함한다(SOUL.md 처럼).
 on:
   push:
     branches: [main]
+    paths: &paths
+      - '**'
+      - '!**/*.md'
+      - '!docs/**'
+      - '!design-artifacts/**'
+      - 'content/**'
+      - 'SOUL.md'
   pull_request:
+    paths: *paths
 
 permissions:
   contents: read
 
+# PR 에서는 새 push 가 앞 실행을 취소한다. main 은 진행 중 실행을 취소하지 않는다. 연달아 push 하면
+# 대기 중이던 가운데 실행은 취소될 수 있고 마지막 커밋은 항상 돈다(그룹당 실행 1개, 대기 1개)
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   root:
@@ -18,18 +33,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/setup-node@v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # setup-node v6 부터 package.json 의 devEngines.packageManager 를 보고 npm 캐시를 스스로 켠다.
+      # 캐시 경로 조회가 레포에서 npm(번들 10)을 불러 devEngines(^11, onFail: error)에 걸리므로 끈다
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-      # package.json devEngines 가 npm ^11 을 요구한다 (onFail: error). 설치 자체가 그 검사에
-      # 걸리므로 레포 밖에서 실행한다
-      - run: npm i -g npm@11
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      # 설치 자체도 devEngines 검사에 걸리므로 레포 밖에서 실행한다
+      - run: npm i -g npm@11.21.3
         working-directory: ${{ runner.temp }}
-      # 캐시 경로 조회가 레포에서 npm 을 부르므로 npm 11 설치 뒤에 캐시를 켠다
-      - uses: actions/setup-node@v4.4.0
+      # npm 11 설치 뒤에 캐시를 켠다
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
@@ -42,15 +59,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4.2.2
-      - uses: actions/setup-node@v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
-      - run: npm i -g npm@11
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm i -g npm@11.21.3
         working-directory: ${{ runner.temp }}
-      - uses: actions/setup-node@v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 22
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: |
             package-lock.json
