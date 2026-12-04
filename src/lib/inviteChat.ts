@@ -106,6 +106,9 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
 
   const block = (problem: ChatProblem): SubmitResult => {
     if (remembered(problem)) terminal = problem;
+    // 대화 중 쿠키를 잃었다(ask 가 401). 기억한 status 를 비워 다음 질문은 status 부터 다시 읽게 한다.
+    // 남겨 두면 질문마다 ask 를 보내 실패한 턴이 쌓인다(PR #61 리뷰 중간 2)
+    if (problem.kind === "anonymous") status = null;
     if (problem.kind === "exhausted") set({ turnsRemaining: 0 });
     // 회수되거나 만료된 초대에는 남은 질문 수가 뜻이 없다. 안내 아래에 수를 남기지 않는다(C9K-469 L-b)
     if (problem.kind === "revoked" || problem.kind === "expired") set({ turnsRemaining: null });

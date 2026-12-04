@@ -242,6 +242,22 @@ describe("익명 방문자와 막힘", () => {
     expect(f.asked()).toHaveLength(0);
   });
 
+  it("대화 중 쿠키를 잃으면(ask 401) 다음 질문은 status 부터 다시 읽고 ask 를 보내지 않는다 (PR #61 리뷰 중간 2)", async () => {
+    const anon = () => json(401, { error: "INVALID_KEY" });
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, CONSENTED), anon, anon],
+      "/api/chat/ask": [anon],
+    });
+    const conv = fakeConversation();
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: conv.port });
+    expect(await chat.submit("하나")).toBe("failed");
+    expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
+    expect(await chat.submit("둘")).toBe("blocked");
+    expect(await chat.submit("셋")).toBe("blocked");
+    expect(f.calls.map((c) => c.url)).toEqual(["/api/chat/status", "/api/chat/ask", "/api/chat/status", "/api/chat/status"]);
+    expect(conv.turns).toHaveLength(1);
+  });
+
   it("꺼져 있으면(enabled:false) 안내만 한다", async () => {
     const f = fakeFetch({ "/api/chat/status": [() => json(200, { enabled: false })] });
     const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
