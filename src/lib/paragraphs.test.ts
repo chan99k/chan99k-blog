@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { numberParagraphs, type HastNode } from "./paragraphs";
+import { expressionText, numberParagraphs, type HastNode } from "./paragraphs";
 
 const text = (value: string): HastNode => ({ type: "text", value });
 const el = (tagName: string, children: HastNode[] = [], id?: string): HastNode => ({
@@ -84,5 +84,38 @@ describe("글을 고쳐 쓴 뒤의 id (C9K-406 결정 1, 순번 방식)", () => 
   it("제목을 고치면 그 섹션 문단의 id 가 모두 바뀌고 다른 섹션은 그대로다", () => {
     const edited = root(h2("배경 설명", "배경-설명"), p("하나"), p("둘"), h2("결정", "결정"), p("셋"));
     expect(ids(edited)).toEqual(["p-배경-설명-1", "p-배경-설명-2", "p-결정-1"]);
+  });
+});
+
+describe("문단 안의 mdx 식 (C9K-472, 선택 첨부 위치 어긋남)", () => {
+  const expr = (value: string): HastNode => ({ type: "mdxTextExpression", value });
+
+  it("재현: 화면이 그리는 식의 글자를 문단 글자에 넣는다. 빼면 식 뒤의 위치가 화면과 어긋난다", () => {
+    // `문단 앞 {"{"} 중괄호 {/* 주석 */} 끝` 을 mdx 가 컴파일한 hast 모양이다(@mdx-js/mdx 로 확인)
+    const tree = root(el("p", [text("문단 앞 "), expr('"{"'), text(" 중괄호 "), expr("/* 주석 */"), text(" 끝")]));
+    const { paragraphs } = numberParagraphs(tree);
+    // 화면 글자(textContent 를 접은 것)와 같아야 브라우저가 잰 위치로 같은 글자를 자른다
+    expect(paragraphs[0].text).toBe("문단 앞 { 중괄호 끝");
+    const screen = "문단 앞 { 중괄호 끝";
+    expect(paragraphs[0].text.indexOf("중괄호")).toBe(screen.indexOf("중괄호"));
+  });
+
+  it.each([
+    ['"{"', "{"],
+    ["'}'", "}"],
+    ['"a\\"b"', 'a"b'],
+    ["`템플릿`", "템플릿"],
+    ["42", "42"],
+    ["/* 주석 */", ""],
+    ["// 한 줄 주석", ""],
+    ['"// 주석이 아니다"', "// 주석이 아니다"],
+    ["  ", ""],
+  ])("빌드가 값을 아는 식 %s 은 %j 를 낸다", (source, rendered) => {
+    expect(expressionText(source)).toBe(rendered);
+  });
+
+  it.each(["1+1", "props.title", "`${x}`", "fn()"])("값을 알 수 없는 식 %s 은 null 이고, 문단에 있으면 빌드를 멈춘다", (source) => {
+    expect(expressionText(source)).toBeNull();
+    expect(() => numberParagraphs(root(el("p", [text("앞 "), expr(source), text(" 뒤")])))).toThrow(/mdx 식/);
   });
 });
