@@ -19,6 +19,8 @@
  * 그래서 --ci 는 원격 동기 검사만 건너뛰고, 미커밋 검사는 그대로 둔다(워크플로 단계가 빌드 입력을
  * 고쳤다면 잡힌다). 단계 정의와 실패 안내는 로컬과 같은 DEPLOY_STEPS, failureMessage 를 쓴다.
  * GITHUB_ACTIONS=true 가 아니면 --ci 를 거부한다: 로컬에서 동기 검사를 우회하는 길이 되면 안 된다.
+ * 워크플로는 이 프로세스에 CLOUDFLARE_API_TOKEN 을 주지만, 빌드처럼 토큰이 필요 없는 단계는
+ * 자격 env 를 지운 env 로 실행한다(C9K-486, stepEnv). 로컬과 CI 가 같은 규칙을 쓴다.
  *
  * 가드는 빌드 입력(BUILD_INPUT_PREFIXES) 아래의 변경만 본다. 규칙 문서나 지도 같은
  * 배포물이 아닌 파일, 배포와 무관한 스크립트와 *.test.mjs 의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
@@ -135,6 +137,8 @@ export function syncMessage(result) {
  * 가드를 통과한 뒤 실행하는 단계. 순서가 계약이다: 빌드가 .velite 를 만들어야 업로드가
  * 발행글 목록을 읽을 수 있고, 업로드는 페이지가 나간 뒤에 실행한다.
  * afterLive 는 "이 단계가 실패해도 페이지는 이미 라이브에 나가 있다"는 표시다.
+ * cloudflare 는 "이 단계는 Cloudflare 자격 env 를 받는다"는 허용 표시다(C9K-486). 없으면
+ * stepEnv 가 자격 env 를 지운 env 로 실행한다. 새 단계는 기본으로 토큰을 받지 못한다.
  */
 export const DEPLOY_STEPS = [
   { name: 'build', cmd: 'npm', args: ['run', 'build'] },
@@ -143,6 +147,7 @@ export const DEPLOY_STEPS = [
     cmd: 'npx',
     args: ['wrangler', 'deploy', '-c', 'wrangler.deploy.toml'],
     cwd: 'workers/interview',
+    cloudflare: true,
   },
   {
     name: 'corpus',
@@ -150,8 +155,27 @@ export const DEPLOY_STEPS = [
     args: ['scripts/upload-corpus.mjs'],
     cwd: 'workers/interview',
     afterLive: true,
+    cloudflare: true,
   },
 ]
+
+/**
+ * Cloudflare 자격으로 보는 env 이름(C9K-486). wrangler 가 읽는 CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
+ * CLOUDFLARE_API_KEY, CLOUDFLARE_EMAIL 과 예전 이름 CF_* 를 접두사로 한꺼번에 잡는다.
+ * Actions 배포(ADR-048)는 한 프로세스가 빌드부터 업로드까지 이어서 돌아서, 지우지 않으면
+ * velite, next build, check-draft-leak 과 그 전이 npm 의존성이 토큰을 읽을 수 있다.
+ */
+export const CLOUDFLARE_ENV_PATTERN = /^(CLOUDFLARE|CF)_/
+
+/**
+ * 단계에 넘길 env. cloudflare 허용 표시가 있는 단계만 받은 env 를 그대로 쓰고, 나머지는
+ * Cloudflare 자격 env 를 뺀 사본을 쓴다. 로컬 npm run deploy 는 보통 wrangler 로그인(OAuth)을
+ * 쓰고 자격 env 가 없어서 결과가 같다. 넣어 두었더라도 wrangler 단계에는 그대로 간다.
+ */
+export function stepEnv(step, env) {
+  if (step.cloudflare) return env
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !CLOUDFLARE_ENV_PATTERN.test(key)))
+}
 
 /** CI 모드 플래그. 원격 동기 검사 대신 워크플로의 대상 커밋 검사(deploy-target.mjs)를 믿는다. */
 export const CI_FLAG = '--ci'
@@ -211,8 +235,9 @@ export function runSteps(steps, exec) {
   return { ok: true }
 }
 
-function execStep(step) {
-  return spawnSync(step.cmd, step.args, { stdio: 'inherit', cwd: step.cwd }).status
+/** 단계 하나를 실행하고 종료 코드를 돌려준다. env 는 stepEnv 로 거른 뒤 넘긴다. */
+export function execStep(step, env = process.env) {
+  return spawnSync(step.cmd, step.args, { stdio: 'inherit', cwd: step.cwd, env: stepEnv(step, env) }).status
 }
 
 function execGit(args) {
@@ -256,7 +281,7 @@ function main() {
       : '가드 통과: 빌드 입력이 깨끗하고 origin/main 과 같습니다. (--check 이므로 빌드, 배포는 하지 않음)')
     return
   }
-  const result = runSteps(mode.steps, execStep)
+  const result = runSteps(mode.steps, (step) => execStep(step))
   if (!result.ok) {
     console.error(`\n${failureMessage(result.step, result.status, { ci: mode.ci })}`)
     process.exit(result.status ?? 1)
