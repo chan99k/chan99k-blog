@@ -13,6 +13,7 @@ paths:
 
 - frontmatter 스키마의 SSOT는 **`velite.config.ts`** — WRITING.md·이 문서와 어긋나면
   velite가 맞고, 문서를 고친다
+- 빌드는 `velite build --strict` 로 돈다. frontmatter 스키마 오류(타입, 범위 모두)는 문서를 조용히 빼지 않고 빌드를 exit 1 로 멈춘다. velite 0.3.1 은 config 의 `strict: true` 를 무시하므로 CLI 플래그가 유일한 길이다
 - 카테고리 허용값은 `velite.config.ts`의 `CATEGORIES`가 정한다. 코드 사본 4곳의 동기화는
   `src/lib/categories-sync.test.ts`가 검사한다
 - 파일 위치: `content/posts/{category}/{slug}.md` 또는 `.mdx` (`.md`는 순수 마크다운,
