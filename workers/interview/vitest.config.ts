@@ -13,6 +13,17 @@ export default defineWorkersConfig({
     exclude: ["local/**", "**/node_modules/**"],
     poolOptions: {
       workers: {
+        // 테스트 파일마다 workerd 를 따로 띄우지 않고 런타임 하나에서 파일을 차례로 돌린다(C9K-473).
+        // 기본값(파일마다 런타임)이면 이 풀(0.5)은 파일 수만큼(50여 개) workerd 를 상한 없이 한꺼번에
+        // 띄운다. 그 부하로 Node 쪽 이벤트 루프가 밀리면 Node 와 workerd 사이 keep-alive 연결의 유휴 종료
+        // 경쟁에 걸린다. workerd 는 서버로도 클라이언트로도 유휴 연결을 5초에 닫고, miniflare 3 의
+        // loopback 서버(Node http)도 5초, undici 는 4초를 1초 단위 타이머로 재서 실제로는 4~6초에 닫는다.
+        // 5초 언저리에 연결을 다시 쓰는 요청이 "Network connection lost"(workerd -> Node) 나
+        // "other side closed"(Node -> workerd, 실행 끝의 저장소 초기화) 로 끊겼다. 런타임이 하나면
+        // 부하가 없어지고 실행 끝 초기화가 마지막 파일 직후라 유휴 간격도 생기지 않는다.
+        // 저장소 격리(isolatedStorage)와 fetchMock 초기화는 파일, 테스트 단위로 그대로다.
+        // miniflare 4 는 loopback 서버의 keepAliveTimeout 을 0 으로 둔다. 그 판을 쓰는 풀로 올리면 다시 본다.
+        singleWorker: true,
         // 실 설정이 아닌 테스트 전용 설정 — 이유는 wrangler.test.toml 상단 주석 참조
         wrangler: { configPath: "./wrangler.test.toml" },
         miniflare: {
