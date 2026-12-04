@@ -24,8 +24,10 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: package-lock.json
-      # package.json devEngines 가 npm ^11 을 요구한다 (onFail: error)
+      # package.json devEngines 가 npm ^11 을 요구한다 (onFail: error). 설치 자체가 그 검사에
+      # 걸리므로 레포 밖에서 실행한다
       - run: npm i -g npm@11
+        working-directory: ${{ runner.temp }}
       - run: npm ci
       - run: npx velite build
       - run: npm test
@@ -46,6 +48,7 @@ jobs:
           cache: npm
           cache-dependency-path: workers/interview/package-lock.json
       - run: npm i -g npm@11
+        working-directory: ${{ runner.temp }}
       - run: npm ci
       - run: npm test
       - run: npm run typecheck:local
