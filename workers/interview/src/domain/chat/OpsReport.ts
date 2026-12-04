@@ -27,11 +27,6 @@ export function inviteStatus(record: ReviewerKeyRecord, used: number, now: Date)
   return decision.reason;
 }
 
-/** 남은 질문 수. 0 아래로 내려가지 않는다 */
-export function remainingTurns(record: ReviewerKeyRecord, used: number): number {
-  return Math.max(0, record.totalLimit - used);
-}
-
 export interface CitedDoc {
   kind: SourceKind;
   slug: string;

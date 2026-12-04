@@ -2,7 +2,10 @@ import { isOwner } from "../../domain/access/KeyRecord";
 import { isExpired } from "../../domain/access/UsagePolicy";
 import { canAsk, withConsent, type ConsentItem } from "../../domain/chat/Consent";
 import { AppError } from "../../errors";
-import type { KeyStore, UsageCounter } from "../ports";
+import type { ChatGateTally, KeyStore, UsageCounter } from "../ports";
+import { assertInviteOpen, remainingInviteTurns } from "./InviteTurn";
+
+type ChatStatusDeps = { keys: KeyStore; usage: UsageCounter; gateTally?: ChatGateTally };
 
 export interface ChatStatus {
   role: "owner" | "reviewer";
@@ -12,7 +15,7 @@ export interface ChatStatus {
   /** 만료된 초대인가. owner 는 false */
   expired: boolean;
   canAsk: boolean;
-  /** 남은 질문 수. owner 는 null */
+  /** 남은 질문 수. 초대 확인, 채팅 턴과 같은 규칙으로 센다(InviteTurn). owner 는 null */
   turnsRemaining: number | null;
 }
 
@@ -21,7 +24,7 @@ export interface ChatStatus {
  * owner 는 동의 대상이 아니다(자기 자료를 자기가 묻는다).
  */
 export async function readChatStatus(
-  deps: { keys: KeyStore; usage: UsageCounter },
+  deps: ChatStatusDeps,
   key: string,
   now: Date,
 ): Promise<ChatStatus> {
@@ -37,7 +40,7 @@ export async function readChatStatus(
       turnsRemaining: null,
     };
   }
-  const used = (await deps.usage.read(key)).total;
+  const turnsRemaining = await remainingInviteTurns(deps, record);
   const revoked = Boolean(record.revoked);
   const expired = isExpired(record, now);
   return {
@@ -46,7 +49,7 @@ export async function readChatStatus(
     revoked,
     expired,
     canAsk: canAsk(record.consent) && !revoked && !expired,
-    turnsRemaining: Math.max(0, record.totalLimit - used),
+    turnsRemaining,
   };
 }
 
@@ -58,14 +61,13 @@ export async function readChatStatus(
  * 회수와 거의 같은 순간의 쓰기가 revoked 를 지우는 길이 하나 더 생긴다(ops.md, PR #53 리뷰 M3).
  */
 export async function recordChatConsent(
-  deps: { keys: KeyStore; usage: UsageCounter },
+  deps: ChatStatusDeps,
   input: { key: string; items: ConsentItem[]; now: Date },
 ): Promise<ChatStatus> {
   const record = await deps.keys.find(input.key);
   if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
   if (!isOwner(record)) {
-    if (record.revoked) throw new AppError("INVITE_REVOKED", 403, "회수된 초대 링크입니다");
-    if (isExpired(record, input.now)) throw new AppError("INVITE_EXPIRED", 403, "초대 링크가 만료되었습니다");
+    assertInviteOpen(record, input.now);
     if (input.items.length > 0) {
       await deps.keys.save({ ...record, consent: withConsent(record.consent, input.items, input.now) });
     }

@@ -1,8 +1,8 @@
 import { CHAT_BUDGET_KRW, INTERVIEW_BUDGET_KRW, MONTHLY_BUDGET_KRW } from "../../domain/budget/BudgetPolicy";
 import type { ChatTurnRecord } from "../../domain/chat/ChatRecord";
+import { remainingTurns, usedTurns } from "../../domain/access/UsagePolicy";
 import {
   inviteStatus,
-  remainingTurns,
   topCited,
   unansweredForDisplay,
   type CitedDoc,
@@ -38,7 +38,7 @@ export interface InviteSummary {
   lastSeenAt?: string;
   status: InviteStatus;
   totalLimit: number;
-  /** 쓴 질문 수. KV 집계와 줄(ChatKeyGate)이 센 값 가운데 큰 쪽이다(ConsumeTurnAllowance 와 같은 기준) */
+  /** 쓴 질문 수. KV 집계와 줄(ChatKeyGate)이 센 값 가운데 큰 쪽이다(InviteTurn 과 같은 기준, UsagePolicy.usedTurns) */
   used: number;
   remaining: number;
   /** 남아 있는 채팅 턴 기록의 수와 비용 합(원). 기록은 90일 뒤에 저절로 지워진다 */
@@ -90,7 +90,7 @@ export async function readOpsSummary(deps: ReadOpsSummaryDeps, now: Date): Promi
         deps.usage.read(record.key),
         deps.gate ? deps.gate.used(record.key) : Promise.resolve(0),
       ]);
-      const used = Math.max(counted.total, gated);
+      const used = usedTurns(counted.total, gated);
       const mine = turnsByKey.get(record.key) ?? [];
       return {
         keyId: record.key,

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ChatGate, ChatGateAdmin, ChatLedger, ChatSpendReader } from "../../application/ports";
+import type { ChatGate, ChatGateAdmin, ChatGateTally, ChatLedger, ChatSpendReader } from "../../application/ports";
 import { canReserve } from "../../domain/budget/BudgetPolicy";
 import { acquired, gateRefusal, gateRetainUntilMs, released, type GateState } from "../../domain/chat/ChatGate";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
@@ -149,6 +149,11 @@ export function durableChatLedger(namespace: DurableObjectNamespace<ChatBudget>)
       return stub().release(month, id, Date.now());
     },
   };
+}
+
+/** 줄이 센 사용 턴 수만 읽는다. 남은 턴의 하한(InviteTurn). 운영 화면의 것과 같은 바인딩이다 */
+export function durableChatGateTally(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGateTally {
+  return { used: (keyId) => namespace.get(namespace.idFromName(keyId)).used() };
 }
 
 /** 운영 화면이 줄을 읽고 지운다. 채팅 플래그(CHAT_ENABLED)와 상관없이 바인딩만 있으면 만든다(container.ts) */

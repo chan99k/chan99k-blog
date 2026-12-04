@@ -100,8 +100,8 @@ export async function createSession(questionId?: string): Promise<StartedSession
  * 부르면 같은 곳으로 나가므로(2026-08-31 실측 27/27) 소용이 없다. 새 HTTP 요청만이
  * 경유지를 다시 뽑는다.
  *
- * 실패한 턴은 서버가 환불하므로(rate-limit 미들웨어) 재시도가 한도를 갉아먹지 않는다.
- * 그 환불이 사라지면 이 재시도는 리뷰어의 턴을 9배로 태우는 코드가 된다 — 둘은 한 쌍이다.
+ * 이 재시도를 쓰는 경로는 owner 전용이라 턴을 계량하지 않는다. 계량되는 경로(초대 채팅)에 붙이려면
+ * 서버의 실패 턴 환불(ADR-041, 워커의 InviteTurn)이 짝으로 있어야 한다. 없으면 턴을 9배로 태운다.
  */
 const UPSTREAM_RETRIES = 8;
 const RETRY_DELAY_MS = 400;

@@ -27,11 +27,34 @@ export function decideUsage(
 ): UsageDecision {
   if (isOwner(record)) return { allowed: true, metered: false };
 
-  if (record.revoked) return { allowed: false, reason: "revoked" };
-  if (isExpired(record, now)) return { allowed: false, reason: "expired" };
+  const closed = closedReason(record, now);
+  if (closed) return { allowed: false, reason: closed };
   if (snapshot.total >= record.totalLimit) return { allowed: false, reason: "exhausted" };
 
   return { allowed: true, metered: true };
+}
+
+/**
+ * 초대가 닫혔는가(회수, 만료). 남은 턴과 상관없는 판정이라 초대 확인과 동의 기록도 이것을 쓴다.
+ * 순서는 decideUsage 와 같다(회수가 먼저)
+ */
+export function closedReason(record: ReviewerKeyRecord, now: Date): "revoked" | "expired" | null {
+  if (record.revoked) return "revoked";
+  if (isExpired(record, now)) return "expired";
+  return null;
+}
+
+/**
+ * 쓴 턴 수. KV 집계(counted)는 방금 쓴 키를 늦게 보일 수 있어서, 초대 링크의 줄(ChatKeyGate)이 센 값(gated)을
+ * 하한으로 둔다. 둘 가운데 큰 쪽이다. 줄이 없으면 gated 는 0 이다
+ */
+export function usedTurns(counted: number, gated: number): number {
+  return Math.max(counted, gated);
+}
+
+/** 남은 턴. 0 아래로 내려가지 않는다 */
+export function remainingTurns(record: ReviewerKeyRecord, used: number): number {
+  return Math.max(0, record.totalLimit - used);
 }
 
 /** 만료 시각에 도달하는 순간 만료다(경계 포함). 파싱 불가한 값은 만료로 간주해 막는 쪽으로 넘어진다. */
