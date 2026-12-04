@@ -10,7 +10,7 @@
   --font-heading: 'Pretendard Variable', var(--font-ibm-plex-kr), sans-serif;
   /* JetBrains Mono 는 라틴 조각뿐이다. 한글이 OS 글꼴로 빠지지 않도록 --font-code 에도 Plex 를 다음에 둔다(C9K-466).
      --font-code 는 라벨(.filter-chip 등), 인라인 코드, 에디터가 쓴다. 코드 블록(pre)은 이 토큰을 쓰지 않는다.
-     'JetBrains Mono Self' 는 layout.tsx 의 두 localFont(정자, 이탤릭)가 declarations 로 함께 쓰는 family 이름이다.
+     'JetBrains Mono Self' 는 layout.tsx 의 두 localFont(정자와 400 이탤릭, 700 이탤릭)가 declarations 로 함께 쓰는 family 이름이다.
      Turbopack 은 --font-jetbrains-mono 값을 JS 변수 이름으로 만들어 이 family 를 가리키지 않으므로 이름을 직접 적고,
      변수는 글꼴을 받기 전 보정된 대체 글꼴(Fallback)을 쓰려고 남긴다 */
   --font-label:   'JetBrains Mono Self', var(--font-jetbrains-mono), var(--font-ibm-plex-kr), monospace;

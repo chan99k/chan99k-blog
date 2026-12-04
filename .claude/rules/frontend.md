@@ -85,7 +85,9 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
     `next/font/google`(빌드마다 Google Fonts 접속이 필요해 받기 실패가 빌드 실패가 된다, C9K-421)
 - 글꼴을 추가하면 지금 쓰는 굵기와 스타일만 넣고 OFL 라이선스 파일을 같은 폴더에 둔다. 서브셋은 `next/font/google` 의
   `subsets` 가 preload 범위일 뿐이라 실제 포함 범위(화면에 그리는 글리프 전부, 예: 한글 조각)를 기준으로 정한다
-- 모든 페이지에서 쓰이지 않는 면(예: JetBrains Mono 이탤릭)은 별도 `localFont` 로 떼어 `preload: false` 를 준다.
+- 모든 페이지에서 쓰이지 않는 면(예: JetBrains Mono 700 이탤릭)은 별도 `localFont` 로 떼어 `preload: false` 를 준다.
+  떼기 전에 그 면을 쓰는 곳을 찾는다. 400 이탤릭은 모바일 상단바 로고의 's(`MobileTopBar.tsx`)가 md 미만 모든
+  페이지에서 써서 preload 쪽에 둔다.
   같은 family 로 묶이도록 두 호출의 `declarations` 에 같은 `font-family` 를 준다(`layout.tsx`). Turbopack 은
   `variable` 값을 이 이름이 아니라 JS 변수 이름으로 만들므로 `globals.css` 토큰에 family 이름을 직접 적는다
 - 라틴 전용 글꼴을 쓰는 스택(`--font-code`, `--font-label`)은 그 다음에 `var(--font-ibm-plex-kr)` 를 둔다.
