@@ -44,6 +44,8 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음)
   이 추적이 따라가는 것: `tsconfig.json` paths 별칭(`@/…`, `@interview-domain/…`)은
   상대 import 처럼 해석해 따라가고, 모든 별칭 대상이 허용 목록 아래인지도 테스트가 따로 본다.
   워커 tsconfig 에 paths 가 생기면 테스트가 실패한다(추적은 루트 tsconfig 만 읽는다).
+  tsconfig 에 baseUrl 이나 extends 가 생기면 테스트가 실패한다(해석하지 않는다). 워커 tsconfig 는
+  paths 가 비었는지만 보므로 baseUrl 은 허용하고, extends 는 `./tsconfig.json` 하나만 허용한다.
   `.gitignore` 에 걸리는 빌드 입력도 테스트가 `git check-ignore --no-index` 로 잡는다:
   허용 목록 항목과 빌드 추적이 도달한 파일이 무시되면 실패한다(`--ignored` 는 `node_modules`, `.next`,
   `.velite` 같은 산출물 때문에 오탐이라 쓰지 않는다).
