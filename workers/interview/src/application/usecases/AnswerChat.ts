@@ -128,7 +128,7 @@ const READ_SECTION_SPEC = {
  * 이 파일은 프롬프트, 도구, 스트리밍만 한다. 정책, 남은 턴, 세 자원(줄, 예산, 턴)은 초대 턴(InviteTurn)이 갖는다.
  *
  * 순서가 비용 방어선이다. 모델을 부르기 전에 끝나는 검사를 모두 앞에 둔다:
- * 질문 규칙(선택 첨부의 문단 수 포함) -> 초대 턴에 들어가기(키 레코드와 동의, 초대 링크의 줄)
+ * 질문 규칙 -> 초대 턴에 들어가기(키 레코드와 동의, 선택 첨부의 문단 수와 중복, 초대 링크의 줄)
  * -> 자료(선택 첨부의 문단과 위치 검사 포함) -> secure(예산 선점과 턴 소비) -> 모델.
  * 줄에 선 뒤로는 어떤 길로 끝나든 turn.complete 나 turn.abandon 이 줄을 비운다.
  *
@@ -141,12 +141,17 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   if (problem === "too_long") throw new AppError("VALIDATION_ERROR", 400, "질문은 500자 이하여야 합니다");
   const question = input.question.trim();
   const history = trimHistory(input.history);
-  // 문서를 읽지 않고 볼 수 있는 선택 규칙(문단 수, 중복)은 줄에 서기 전에 본다
-  const shapeProblem = input.selection ? checkSelectionShape(input.selection) : null;
-  if (shapeProblem) throw new AppError("VALIDATION_ERROR", 400, selectionMessage(shapeProblem));
-
   const side = input.onSideEffectFailure ?? (() => undefined);
-  const turn = await enterInviteTurn(deps, { key: input.key, now: input.now, onSideEffectFailure: side });
+  // 문서를 읽지 않고 볼 수 있는 선택 규칙(문단 수, 중복)은 동의를 확인한 뒤, 줄에 서기 전에 본다(C9K-472).
+  // 동의 전에는 첨부에 대한 어떤 판정도 내보내지 않는다(동의하지 않은 요청은 무엇을 보내도 403 CONSENT_REQUIRED 다)
+  const selection = input.selection;
+  const validate = selection
+    ? () => {
+        const shapeProblem = checkSelectionShape(selection);
+        if (shapeProblem) throw new AppError("VALIDATION_ERROR", 400, selectionMessage(shapeProblem));
+      }
+    : undefined;
+  const turn = await enterInviteTurn(deps, { key: input.key, now: input.now, onSideEffectFailure: side, validate });
 
   let bundle: PublicBundle;
   let selected: { selection: ResolvedSelection; doc: PublicDoc } | null = null;

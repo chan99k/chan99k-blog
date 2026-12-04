@@ -730,6 +730,21 @@ describe("answerChat: 선택 첨부 (조각 6, C9K-433)", () => {
     expect(w.reserves[0]).toBeGreaterThan(TURN_RESERVE_KRW);
   });
 
+  it("동의하지 않은 초대는 첨부가 잘못돼도 400 이 아니라 403 CONSENT_REQUIRED 다. 첨부 판정을 내보내지 않는다 (C9K-472)", async () => {
+    for (const selection of [
+      { doc: retry, paragraphs: [1, 2, 3, 4].map((n) => ({ id: `p-why-${n}`, start: 0, end: 1 })) },
+      { doc: retry, paragraphs: [{ id: "p-why-1", start: 0, end: 1 }, { id: "p-why-1", start: 1, end: 2 }] },
+      { doc: { kind: "post", slug: "draft-post" }, paragraphs: [{ id: "p-why-1", start: 0, end: 1 }] },
+      { doc: retry, paragraphs: [{ id: "p-why-9", start: 0, end: 1 }] },
+    ]) {
+      const w = world({ record: reviewer({ consent: undefined }) });
+      const e = await rejection(askWith(w, selection));
+      expect([e.code, e.status]).toEqual(["CONSENT_REQUIRED", 403]);
+      expect(w.docReads).toEqual([]);
+      expect(w.releases).toEqual([]);
+    }
+  });
+
   it("발행되지 않은 글의 문서는 저장소에서 읽지도 않는다", async () => {
     const w = world();
     await rejection(askWith(w, { doc: { kind: "post", slug: "draft-post" }, paragraphs: [{ id: "p-why-1", start: 0, end: 1 }] }));

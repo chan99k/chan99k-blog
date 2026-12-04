@@ -113,6 +113,11 @@ export interface InviteTurnDeps {
 export interface InviteTurnOptions {
   key: string;
   now: Date;
+  /**
+   * 요청 자체의 업무 규칙(예: 선택 첨부의 문단 수). 키 레코드와 동의를 확인한 뒤, 줄에 서기 전에 부른다. 던지면 그대로
+   * 전해지고 잡은 것이 없다. 동의 전에는 요청 검증 결과를 내보내지 않으려고 이 자리에 둔다(C9K-472)
+   */
+  validate?: () => void;
   /** 정산과 알림이 실패했을 때. 턴은 그대로 끝난다. 무엇이 실패했는지만 받는다 */
   onSideEffectFailure?: (what: "alert" | "settle") => void;
 }
@@ -157,6 +162,7 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
   if (reviewer && !canAsk(record.consent)) {
     throw new AppError("CONSENT_REQUIRED", 403, "자유 질문 전에 두 항목의 동의가 필요합니다");
   }
+  options.validate?.();
 
   const gate = await deps.chatGate.acquire(key, now);
   if (!gate.ok) {
