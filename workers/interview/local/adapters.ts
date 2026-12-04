@@ -236,8 +236,21 @@ export function fileExpressionStore(repoRoot: string): ExpressionStore {
   }
 
   return {
-    list: async () => (await readAll()).flatMap((f) => (f.expression ? [f.expression] : [])),
-    find: async (ref) => (await readAll()).find((f) => f.expression?.ref === ref)?.expression ?? null,
+    list: async () => {
+      const all = await readAll();
+      // 읽지 못한 파일은 목록에서 빠진다. 조용히 빠지지 않게 수와 이름을 남긴다(C9K-469 L-d)
+      const unreadable = all.filter((f) => !f.expression).map((f) => path.basename(f.file));
+      if (unreadable.length > 0) {
+        console.warn(`[expressions] 읽지 못한 표현 파일 ${unreadable.length}개를 목록에서 뺐습니다: ${unreadable.join(", ")}`);
+      }
+      return all.flatMap((f) => (f.expression ? [f.expression] : []));
+    },
+    // 같은 ref 의 파일이 둘이면 published 를 먼저 돌려준다. 이름순 앞의 draft 를 돌려주면 승인 취소가 "이미 draft"로
+    // 끝나 setStatus 를 부르지 않고, 뒤의 published 파일이 공개된 채 남는다(C9K-469 L-c)
+    find: async (ref) => {
+      const matches = (await readAll()).flatMap((f) => (f.expression?.ref === ref ? [f.expression] : []));
+      return matches.find((e) => e.status === "published") ?? matches[0] ?? null;
+    },
     setStatus: async (ref, status) => {
       // ref 는 파일 하나에만 있어야 한다. 손으로 복사해 둘이 됐으면 둘 다 바꾼다. 하나라도 published 로 남으면 공개된다
       for (const f of await readAll()) {

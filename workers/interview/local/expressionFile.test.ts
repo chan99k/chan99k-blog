@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { unapproveExpression } from "../src/application/usecases/UnapproveExpression";
 import type { KeyStore } from "../src/application/ports";
 import { fileExpressionStore, OWNER_KEY } from "./adapters";
@@ -27,6 +27,34 @@ describe("readExpressionFile", () => {
     expect(readExpressionFile(fileOf("c1", "archived"))).toBeNull();
     expect(readExpressionFile("본문만 있는 파일")).toBeNull();
     expect(readExpressionFile(fileOf("c1", "published").replace(`${SID}:c1`, "../x"))).toBeNull();
+  });
+});
+
+describe("velite 가 받는 다른 모양 (C9K-469 L-d)", () => {
+  const crlf = (raw: string) => raw.replace(/\n/g, "\r\n");
+  const expected = { ref: `${SID}:c1`, approvedAt: "2026-12-03", status: "published" };
+
+  it("CRLF 줄바꿈, BOM, 작은따옴표 값을 읽는다", () => {
+    const base = fileOf("c1", "published");
+    const variants = {
+      crlf: crlf(base),
+      bom: `\uFEFF${base}`,
+      bomCrlf: `\uFEFF${crlf(base)}`,
+      single: base.replace(`"${SID}:c1"`, `'${SID}:c1'`),
+      quotedDateAndStatus: base.replace("approvedAt: 2026-12-03", "approvedAt: '2026-12-03'").replace("status: published", 'status: "published"'),
+    };
+    for (const [name, raw] of Object.entries(variants)) {
+      expect(readExpressionFile(raw), name).toMatchObject({ ...expected, text: "덤프로 원인을 찾고 캐시 크기를 줄였습니다." });
+    }
+  });
+
+  it("CRLF 파일의 status 를 바꿀 때 줄바꿈을 CRLF 로 지킨다. BOM 도 남긴다", () => {
+    expect(withStatus(crlf(fileOf("c1", "published")), "draft")).toBe(crlf(fileOf("c1", "draft")));
+    expect(withStatus(`\uFEFF${crlf(fileOf("c1", "published"))}`, "draft")).toBe(`\uFEFF${crlf(fileOf("c1", "draft"))}`);
+    const without = crlf(fileOf("c1", "published").replace("status: published\n", ""));
+    const next = withStatus(without, "draft")!;
+    expect(next).toBe(crlf(fileOf("c1", "draft")));
+    expect(next.replace(/\r\n/g, "")).not.toContain("\n");
   });
 });
 
@@ -99,6 +127,39 @@ describe("fileExpressionStore 와 승인 취소", () => {
     const dir = path.join(repo, "content", "expressions");
     expect(await readFile(path.join(dir, "a.md"), "utf8")).toBe(fileOf("c1", "draft"));
     expect(await readFile(path.join(dir, "b.md"), "utf8")).toBe(fileOf("c1", "draft"));
+  });
+
+  it("같은 ref 의 파일이 둘이고 앞이 draft, 뒤가 published 면 승인 취소가 뒤 파일을 draft 로 내린다 (C9K-469 L-c)", async () => {
+    const repo = await repoWith({ "a.md": fileOf("c1", "draft"), "b.md": fileOf("c1", "published") });
+    const expressions = fileExpressionStore(repo);
+    expect((await expressions.find(`${SID}:c1`))?.status).toBe("published");
+    const result = await unapproveExpression({ keys, expressions }, { keyId: OWNER_KEY, sessionId: SID, candidateId: "c1" });
+    expect(result.status).toBe("draft");
+    const dir = path.join(repo, "content", "expressions");
+    expect(await readFile(path.join(dir, "a.md"), "utf8")).toBe(fileOf("c1", "draft"));
+    expect(await readFile(path.join(dir, "b.md"), "utf8")).toBe(fileOf("c1", "draft"));
+  });
+
+  it("CRLF 파일도 목록에 나오고, 승인 취소가 CRLF 를 지킨 채 status 만 바꾼다 (C9K-469 L-d)", async () => {
+    const crlf = (raw: string) => raw.replace(/\n/g, "\r\n");
+    const repo = await repoWith({ [`${SID}-c1.md`]: crlf(fileOf("c1", "published")) });
+    const expressions = fileExpressionStore(repo);
+    expect((await expressions.list()).map((e) => e.ref)).toEqual([`${SID}:c1`]);
+    await unapproveExpression({ keys, expressions }, { keyId: OWNER_KEY, sessionId: SID, candidateId: "c1" });
+    expect(await readFile(path.join(repo, "content", "expressions", `${SID}-c1.md`), "utf8")).toBe(crlf(fileOf("c1", "draft")));
+  });
+
+  it("읽지 못한 파일은 목록에서 빠지되 수와 이름을 경고로 남긴다 (C9K-469 L-d)", async () => {
+    const repo = await repoWith({ "ok.md": fileOf("c1", "published"), "broken.md": "본문만 있는 파일" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect((await fileExpressionStore(repo).list()).map((e) => e.ref)).toEqual([`${SID}:c1`]);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0][0])).toContain("1개");
+      expect(String(warn.mock.calls[0][0])).toContain("broken.md");
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it("디렉터리가 없으면 빈 목록이다", async () => {
