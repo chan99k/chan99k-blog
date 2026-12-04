@@ -27,6 +27,12 @@
 - **KV에 갓 쓴 키는 즉시 안 보일 수 있다.** 발급 직후 초대 링크가 401을 내는 일이 실제로
   있었다(2026-08-31). 회사에 링크를 주기 전에 시간을 두거나, 발급 직후 실패를 만료·회수로
   오진하지 않는다
+- **초대 채팅은 기능 플래그 `CHAT_ENABLED` 로 켠다(기본 꺼짐, 2026-12-04 소유자 결정).** `"true"` 가 아니면
+  `/api/chat/ask`, `/api/chat/consent` 는 404 이고 모델을 부르지 않는다(`/api/chat/status` 는 `enabled:false`).
+  켜는 순서: 화면(동의 판)과 처리방침이 배포된 뒤, `infra/terraform/templates/wrangler.deploy.toml.tftpl` 의
+  `[vars] CHAT_ENABLED` 를 `"true"` 로 바꾸고 `terraform apply` 로 `wrangler.deploy.toml` 을 다시 만든 뒤
+  `npm run deploy`. 급히 끌 때는 같은 값을 `"false"` 로 되돌려 배포한다. 플래그와 함께 Durable Object 바인딩
+  (`CHAT_GATE`, `CHAT_BUDGET`, 마이그레이션 tag v2)이 있어야 열린다(ADR-046)
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면

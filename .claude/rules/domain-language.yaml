@@ -270,6 +270,14 @@ terms:
     code: workers/interview/src/domain/chat/ChatRecord.ts
     note: DRILLS KV 의 chat-turn:{keyId}:{날짜}:{uuid} 에 90일 기한으로 둔다.
 
+  ChatGate:
+    ko: 초대 링크의 줄
+    definition: 초대 링크마다 채팅 질문을 한 줄로 세우는 것. 처리 중 하나, 5초 간격, 사용 턴 수를 함께 지킨다
+    code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatKeyGate)
+    note: >
+      겹친 질문은 모델을 부르지 않고 429 CHAT_BUSY 다. owner 도 같은 줄을 선다. 채팅 몫 장부(ChatBudget)와 함께
+      Durable Object 다 (ADR-046 제안).
+
   ChatConsent:
     ko: 채팅 동의
     definition: 첫 자유 질문 전에 따로 받는 두 동의. 해외 AI 서비스 전송(transfer)과 이용 기록(records)
@@ -306,8 +314,9 @@ terms:
     ko: 답하지 못한 질문
     definition: 공개 자료에 근거가 없어 답하지 못한 질문의 문장
     note: >
-      누가 물었는지 떼고 문장과 일 단위 날짜만 최대 90일 보관한다. 전화번호나 이메일 모양이 있으면 저장하지 않는다.
-      방문자가 쓴 글자가 서버에 남는 유일한 경로다 (ADR-045 결정 4). DRILLS KV 의 unanswered:{날짜}:{uuid}.
+      누가 물었는지 떼고 문장과 주 단위 날짜만 최대 90일 보관한다. 전화번호나 이메일 모양이 있으면 저장하지 않는다.
+      방문자가 쓴 글자가 서버에 남는 유일한 경로다 (ADR-045 결정 4). DRILLS KV 의 unanswered:{ISO 주}:{uuid}.
+      날짜는 ISO 주(서울, 예: 2026-W49)다. 일 단위면 턴 기록(초대 링크, 날짜, answered)과 짝지어져 누가 물었는지가 되살아난다.
     code: workers/interview/src/domain/chat/Unanswered.ts
 
   SessionRecord:
