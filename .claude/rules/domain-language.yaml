@@ -276,7 +276,7 @@ terms:
     code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatKeyGate)
     note: >
       겹친 질문은 모델을 부르지 않고 429 CHAT_BUSY 다. owner 도 같은 줄을 선다. 채팅 몫 장부(ChatBudget)와 함께
-      Durable Object 다 (ADR-046 제안).
+      Durable Object 다 (ADR-046).
 
   ChatConsent:
     ko: 채팅 동의
