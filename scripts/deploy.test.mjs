@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG } from './deploy.mjs'
+import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG, CI_FLAG, CORPUS_ONLY_FLAG, CORPUS_ONLY_STEPS, parseMode } from './deploy.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -573,6 +573,56 @@ describe('원격 동기 검사 (C9K-462)', () => {
       expect(checkRemoteSync(gitIn(c))).toMatchObject({ state: 'behind', behind: 1 })
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('CI 모드 (ADR-048)', () => {
+  it('--ci 는 GitHub Actions 밖에서 거부한다', () => {
+    expect(parseMode(['node', 'deploy.mjs', CI_FLAG], {}).error).toMatch(/GitHub Actions/)
+    expect(parseMode(['node', 'deploy.mjs', CI_FLAG], { GITHUB_ACTIONS: 'false' }).error).toBeDefined()
+  })
+
+  it('--ci 는 원격 동기 검사만 건너뛰고 전체 단계를 실행한다', () => {
+    const mode = parseMode(['node', 'deploy.mjs', CI_FLAG], { GITHUB_ACTIONS: 'true' })
+    expect(mode.error).toBeUndefined()
+    expect(mode.skipSync).toBe(true)
+    expect(mode.steps).toBe(DEPLOY_STEPS)
+  })
+
+  it('로컬 기본은 동기 검사를 하고, --allow-unsynced 만 건너뛴다', () => {
+    expect(parseMode(['node', 'deploy.mjs'], {}).skipSync).toBe(false)
+    expect(parseMode(['node', 'deploy.mjs', ALLOW_UNSYNCED_FLAG], {}).skipSync).toBe(true)
+  })
+
+  it('--corpus-only 는 velite 빌드 뒤 업로드만 한다', () => {
+    const mode = parseMode(['node', 'deploy.mjs', CI_FLAG, CORPUS_ONLY_FLAG], { GITHUB_ACTIONS: 'true' })
+    expect(mode.steps.map((s) => s.name)).toEqual(['velite', 'corpus'])
+    expect(CORPUS_ONLY_STEPS.find((s) => s.name === 'corpus')).toBe(DEPLOY_STEPS.find((s) => s.name === 'corpus'))
+    for (const step of CORPUS_ONLY_STEPS) expect(step.args).not.toContain('--remote')
+  })
+
+  it('--corpus-only 와 --check 는 함께 쓰지 않는다', () => {
+    expect(parseMode(['node', 'deploy.mjs', CORPUS_ONLY_FLAG, '--check'], {}).error).toBeDefined()
+  })
+
+  it('CI 의 업로드 실패 안내는 워크플로를 corpus_only 로 다시 실행하라고 알린다', () => {
+    const corpus = DEPLOY_STEPS.find((s) => s.name === 'corpus')
+    const msg = failureMessage(corpus, 1, { ci: true })
+    expect(msg).toContain('페이지는 이미 배포됐고')
+    expect(msg).toContain('corpus_only')
+    expect(failureMessage(corpus, 1)).toContain('cd workers/interview')
+  })
+
+  it('배포 워크플로가 부르는 스크립트와 그 import 는 가드 목록에 있다', () => {
+    const workflow = readFileSync(join(ROOT, '.github/workflows/deploy.yml'), 'utf8')
+    const called = [...workflow.matchAll(/\bnode\s+(scripts\/[\w./-]+\.mjs)/g)].map((m) => m[1])
+    expect(called).toEqual(expect.arrayContaining(['scripts/deploy.mjs', 'scripts/deploy-target.mjs', 'scripts/render-wrangler-config.mjs']))
+    // 워크플로의 node 호출을 하나의 진입 스크립트처럼 보고 같은 추적을 돌린다
+    const reached = traceBuildFiles({ scripts: { build: called.map((f) => `node ${f}`).join(' && ') } }, repoRead, repoExists)
+    for (const f of called) expect(reached).toContain(f)
+    for (const file of reached) {
+      expect(findDirtyPaths(` M ${file}\n`), `${file} 이 BUILD_INPUT_PREFIXES 에 없다`).toHaveLength(1)
     }
   })
 })

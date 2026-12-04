@@ -10,6 +10,15 @@
  *   npm run deploy            가드 -> npm run build -> wrangler deploy -> CORPUS KV 업로드
  *   node scripts/deploy.mjs --check   가드만 돌린다 (빌드, 배포 없음). 원격 동기 검사도 같이 한다
  *   npm run deploy -- --allow-unsynced   원격 동기 검사를 건너뛴다 (의도적으로 다른 커밋을 내보낼 때만)
+ *   node scripts/deploy.mjs --ci        GitHub Actions 배포 워크플로 전용(ADR-048). 아래 "CI 모드" 참고
+ *   node scripts/deploy.mjs --ci --corpus-only   CORPUS KV 업로드만 다시 한다 (velite 빌드 뒤 업로드)
+ *
+ * CI 모드(--ci): 배포의 기본 경로는 소유자가 Actions 에서 실행하는 `.github/workflows/deploy.yml` 이고,
+ * 로컬 `npm run deploy` 는 비상용이다. 워크플로는 커밋된 체크아웃을 받으므로 원격 동기 검사 대신
+ * scripts/deploy-target.mjs 가 대상 커밋이 origin/main 의 조상인지 먼저 본다(롤백은 일부러 헤드가 아니다).
+ * 그래서 --ci 는 원격 동기 검사만 건너뛰고, 미커밋 검사는 그대로 둔다(워크플로 단계가 빌드 입력을
+ * 고쳤다면 잡힌다). 단계 정의와 실패 안내는 로컬과 같은 DEPLOY_STEPS, failureMessage 를 쓴다.
+ * GITHUB_ACTIONS=true 가 아니면 --ci 를 거부한다: 로컬에서 동기 검사를 우회하는 길이 되면 안 된다.
  *
  * 가드는 빌드 입력(BUILD_INPUT_PREFIXES) 아래의 변경만 본다. 규칙 문서나 지도 같은
  * 배포물이 아닌 파일, 배포와 무관한 스크립트와 *.test.mjs 의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
@@ -38,6 +47,11 @@ export const BUILD_INPUT_PREFIXES = [
   'scripts/faq-leak.mjs',
   'scripts/expression-leak.mjs',
   'scripts/scene-leak.mjs',
+  // GitHub Actions 배포(.github/workflows/deploy.yml, ADR-048)가 부르는 스크립트. 대상 커밋을 고르고
+  // wrangler.deploy.toml 을 만든다. 로컬 npm run deploy 는 부르지 않지만 배포 경로라서 같은 목록에 둔다.
+  // deploy.test.mjs 가 워크플로의 node 호출을 따라가 누락을 잡는다.
+  'scripts/deploy-target.mjs',
+  'scripts/render-wrangler-config.mjs',
   // 루트의 빌드 설정과 배포 입력. 렌더링(mdx-components), 모듈 해석(tsconfig paths), Tailwind
   // 빌드(postcss)를 바꾸고, SOUL.md 는 upload-corpus.mjs 가 CORPUS KV 의 persona:default 로 올린다.
   // eslint, vitest 설정은 산출물과 배포물을 바꾸지 않아 넣지 않는다.
@@ -139,8 +153,38 @@ export const DEPLOY_STEPS = [
   },
 ]
 
-/** 실패한 단계에 맞는 안내문. 업로드 실패는 "배포 실패"로 읽히면 안 된다. */
-export function failureMessage(step, status) {
+/** CI 모드 플래그. 원격 동기 검사 대신 워크플로의 대상 커밋 검사(deploy-target.mjs)를 믿는다. */
+export const CI_FLAG = '--ci'
+/** CORPUS KV 업로드만 다시 한다. 업로드는 .velite 를 읽으므로 velite 빌드를 먼저 한다. */
+export const CORPUS_ONLY_FLAG = '--corpus-only'
+
+/** --corpus-only 의 단계. next build 와 wrangler deploy 는 하지 않는다. */
+export const CORPUS_ONLY_STEPS = [
+  { name: 'velite', cmd: 'npx', args: ['velite', 'build', '--strict'] },
+  DEPLOY_STEPS.find((s) => s.name === 'corpus'),
+]
+
+/**
+ * 플래그와 환경으로 실행 모드를 정한다. 잘못된 조합은 error 를 담아 돌려준다.
+ * @returns {{ci: boolean, corpusOnly: boolean, check: boolean, skipSync: boolean, steps: object[], error?: string}}
+ */
+export function parseMode(argv, env) {
+  const ci = argv.includes(CI_FLAG)
+  const corpusOnly = argv.includes(CORPUS_ONLY_FLAG)
+  const check = argv.includes('--check')
+  const mode = { ci, corpusOnly, check, skipSync: ci || argv.includes(ALLOW_UNSYNCED_FLAG), steps: corpusOnly ? CORPUS_ONLY_STEPS : DEPLOY_STEPS }
+  if (ci && env.GITHUB_ACTIONS !== 'true') {
+    return { ...mode, error: `${CI_FLAG} 는 GitHub Actions 배포 워크플로 전용입니다. 로컬에서는 npm run deploy 를 쓰세요` }
+  }
+  if (corpusOnly && check) return { ...mode, error: `${CORPUS_ONLY_FLAG} 와 --check 는 함께 쓰지 않습니다` }
+  return mode
+}
+
+/**
+ * 실패한 단계에 맞는 안내문. 업로드 실패는 "배포 실패"로 읽히면 안 된다.
+ * ci 면 다시 실행하는 방법을 워크플로 입력(corpus_only)으로 알린다.
+ */
+export function failureMessage(step, status, { ci = false } = {}) {
   const head = `실패: ${step.cmd} ${step.args.join(' ')} (exit ${status ?? 'signal'})`
   if (!step.afterLive) return head
   return [
@@ -148,7 +192,9 @@ export function failureMessage(step, status) {
     '',
     '페이지는 이미 배포됐고 CORPUS KV 업로드만 실패했습니다.',
     '지금 면접관과 채팅의 근거 자료는 이전 상태입니다. draft 로 내린 글이 남아 있을 수 있습니다.',
-    `다시 실행: cd ${step.cwd} && ${step.cmd} ${step.args.join(' ')}`,
+    ci
+      ? '다시 실행: Actions 의 deploy 워크플로를 같은 커밋(sha)으로, corpus_only 를 켜서 실행하세요'
+      : `다시 실행: cd ${step.cwd} && ${step.cmd} ${step.args.join(' ')}`,
   ].join('\n')
 }
 
@@ -175,6 +221,11 @@ function execGit(args) {
 }
 
 function main() {
+  const mode = parseMode(process.argv, process.env)
+  if (mode.error) {
+    console.error(mode.error)
+    process.exit(2)
+  }
   const status = spawnSync('git', ['status', '--porcelain'], { encoding: 'utf-8' })
   if (status.status !== 0) {
     console.error('git status 를 읽지 못했습니다. 배포하지 않습니다.')
@@ -187,8 +238,10 @@ function main() {
     console.error('\n커밋하거나 되돌린 뒤 다시 실행하세요. (git.md: 배포는 워킹트리를 그대로 내보낸다)')
     process.exit(1)
   }
-  const skipSync = process.argv.includes(ALLOW_UNSYNCED_FLAG)
-  if (skipSync) {
+  const skipSync = mode.skipSync
+  if (mode.ci) {
+    console.log('CI 모드: 원격 동기 검사 대신 워크플로가 대상 커밋이 origin/main 의 조상인지 확인했습니다.')
+  } else if (skipSync) {
     console.warn(`경고: ${ALLOW_UNSYNCED_FLAG} 로 원격 동기 검사를 건너뜁니다. 로컬 HEAD 가 origin/main 과 다를 수 있습니다.`)
   } else {
     const message = syncMessage(checkRemoteSync(execGit))
@@ -197,18 +250,18 @@ function main() {
       process.exit(1)
     }
   }
-  if (process.argv.includes('--check')) {
+  if (mode.check) {
     console.log(skipSync
       ? `가드 통과: 빌드 입력이 깨끗합니다. 원격 동기 검사는 ${ALLOW_UNSYNCED_FLAG} 로 건너뛰었습니다. (--check 이므로 빌드, 배포는 하지 않음)`
       : '가드 통과: 빌드 입력이 깨끗하고 origin/main 과 같습니다. (--check 이므로 빌드, 배포는 하지 않음)')
     return
   }
-  const result = runSteps(DEPLOY_STEPS, execStep)
+  const result = runSteps(mode.steps, execStep)
   if (!result.ok) {
-    console.error(`\n${failureMessage(result.step, result.status)}`)
+    console.error(`\n${failureMessage(result.step, result.status, { ci: mode.ci })}`)
     process.exit(result.status ?? 1)
   }
-  console.log('\n배포 완료. 페이지와 CORPUS KV 를 함께 갱신했습니다.')
+  console.log(mode.corpusOnly ? '\nCORPUS KV 업로드를 마쳤습니다. 페이지는 건드리지 않았습니다.' : '\n배포 완료. 페이지와 CORPUS KV 를 함께 갱신했습니다.')
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main()
