@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   decide,
+  PostReplayError,
+  resolveState,
+  stateMismatchNotice,
   frontmatterStatus,
   nextState,
   POST_STATES,
@@ -149,5 +152,58 @@ describe("frontmatterStatus", () => {
     for (const state of POST_STATES) {
       expect(frontmatterStatus(state)).toBe(state === "published" ? "published" : "draft");
     }
+  });
+});
+
+describe("이관 글 기점(adoptedFrom, C9K-366)", () => {
+  it("adoptedFrom 이 published 인 created 는 published 에서 접기 시작한다", () => {
+    const snap = replay([ev("created", "01", { adoptedFrom: "published" }), ev("unpublished", "02")]);
+    expect(snap.state).toBe("draft");
+    expect(replay([ev("created", "01", { adoptedFrom: "published" })]).state).toBe("published");
+  });
+
+  it("adoptedFrom 이 없으면 예전처럼 draft 에서 시작한다", () => {
+    expect(replay([ev("created", "01")]).state).toBe("draft");
+  });
+
+  it("decide(create) 는 adoptedFrom 을 이벤트에 싣고, 없으면 키를 만들지 않는다", () => {
+    expect(decide(null, { type: "create", at: at("01"), adoptedFrom: "published" })).toEqual({
+      ok: true,
+      events: [{ type: "created", at: at("01"), actor: "owner", adoptedFrom: "published" }],
+    });
+    expect(decide(null, { type: "create", at: at("01") })).toEqual({
+      ok: true,
+      events: [{ type: "created", at: at("01"), actor: "owner" }],
+    });
+  });
+
+  it("resolveState: 로그가 없으면 frontmatter 가 단계다 (status 키가 없으면 velite 기본값 draft)", () => {
+    expect(resolveState([], "published")).toEqual({ state: "published", mismatch: false });
+    expect(resolveState([], "draft")).toEqual({ state: "draft", mismatch: false });
+    expect(resolveState([], undefined)).toEqual({ state: "draft", mismatch: false });
+  });
+
+  it("resolveState: 로그와 frontmatter 가 맞으면 로그의 세부 단계를 쓴다 (파일 draft + 로그 review 는 어긋남이 아니다)", () => {
+    expect(resolveState([ev("created", "01"), ev("submitted", "02")], "draft")).toEqual({ state: "review", mismatch: false });
+    expect(resolveState([ev("created", "01"), ev("archived", "02")], undefined)).toEqual({ state: "archived", mismatch: false });
+  });
+
+  it("resolveState: 어긋나면 frontmatter 를 따르고 mismatch 를 세운다", () => {
+    const published = [ev("created", "01"), ev("submitted", "02"), ev("published", "03")];
+    expect(resolveState(published, "draft")).toEqual({ state: "draft", mismatch: true });
+    expect(resolveState([ev("created", "01"), ev("submitted", "02")], "published")).toEqual({ state: "published", mismatch: true });
+  });
+
+  it("stateMismatchNotice: 기록상 status(파일의 반대쪽)와 두 복구 길을 담는다", () => {
+    const notice = stateMismatchNotice("p", "published");
+    expect(notice).toContain("이벤트 기록(draft)과 frontmatter 의 status(published)");
+    expect(notice).toContain("status 를 draft 로 기록에 맞추거나");
+    expect(notice).toContain("content/.events/p.jsonl");
+    expect(stateMismatchNotice("p", undefined)).toContain("status 를 published 로 기록에 맞추거나");
+  });
+
+  it("replay: adoptedFrom 이 draft|published 밖이면 PostReplayError", () => {
+    expect(() => replay([ev("created", "01", { adoptedFrom: "review" })])).toThrow(PostReplayError);
+    expect(() => replay([ev("created", "01", { adoptedFrom: 1 })])).toThrow(PostReplayError);
   });
 });

@@ -139,6 +139,11 @@ export default function PostListView() {
                     >
                       {STATE_LABELS[post.state]}
                     </span>
+                    {post.stateMismatch && (
+                      <span className="text-meta" style={{ color: "var(--accent)" }} title="이벤트 기록과 frontmatter status 가 다릅니다">
+                        기록 어긋남
+                      </span>
+                    )}
                     <span className="text-meta" style={{ color: "var(--text-muted)" }}>
                       {categoryLabel(post.category)}
                     </span>

@@ -3,6 +3,7 @@ import {
   ApiError,
   isNotLocalServer,
   isPostNotFound,
+  isStateMismatch,
   isUnauthorized,
   listPosts,
   readPost,
@@ -127,5 +128,13 @@ describe("isNotLocalServer / isPostNotFound", () => {
     expect(isNotLocalServer(new ApiError("POST_NOT_FOUND", 404, ""))).toBe(false);
     expect(isPostNotFound(new ApiError("POST_NOT_FOUND", 404, ""))).toBe(true);
     expect(isPostNotFound(new ApiError("NOT_LOCAL_SERVER", 404, ""))).toBe(false);
+  });
+});
+
+describe("isStateMismatch", () => {
+  it("POST_STATE_MISMATCH 에만 참 (편집기가 자동 저장을 멈추는 신호)", () => {
+    expect(isStateMismatch(new ApiError("POST_STATE_MISMATCH", 409, ""))).toBe(true);
+    expect(isStateMismatch(new ApiError("POST_TRANSITION_INVALID", 409, ""))).toBe(false);
+    expect(isStateMismatch(new Error("boom"))).toBe(false);
   });
 });
