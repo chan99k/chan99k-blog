@@ -719,6 +719,15 @@ describe("answerChat: 선택 첨부 (조각 6, C9K-433)", () => {
     expect(w.releases.every((x) => !x.consumed)).toBe(true);
   });
 
+  it("고른 문단을 모델이 인용해도 턴 기록의 cites 에는 남기지 않는다 (C9K-472)", async () => {
+    const w = world({ rounds: [[{ type: "text", text: "멱등 키로 막았다 [[s1]]. 재시도도 했다 [[b1]]." }, usageOf(1000, 100)]] });
+    await drain((await askWith(w, { doc: retry, paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] })).events);
+    expect(w.turns).toHaveLength(1);
+    expect(JSON.stringify(w.turns[0])).not.toContain("p-why-2");
+    // 고른 문단이 아닌 인용은 그대로 남는다
+    expect(w.turns[0].cites.length).toBeGreaterThan(0);
+  });
+
   it("예약액은 첨부 길이를 반영한다. 첨부가 없으면 기본값이다 (C9K-472)", async () => {
     const plain = world();
     await drain((await ask(plain)).events);

@@ -11,6 +11,7 @@ import {
   selectionChars,
 } from "../src/domain/chat/Selection";
 import { MAX_SELECTION_CHARS, TURN_RESERVE_KRW, turnReserveKrw } from "../src/domain/chat/Estimates";
+import { toTurnRecord } from "../src/domain/chat/ChatRecord";
 import {
   bundleAliases,
   createMarkStripper,
@@ -502,3 +503,42 @@ describe("턴 예약액은 첨부 길이를 반영한다 (C9K-472)", () => {
   });
 });
 
+describe("턴 기록은 고른 문단의 id 를 남기지 않는다 (C9K-472)", () => {
+  const target = (pid: string) => ({
+    kind: "post" as const,
+    slug: "retry",
+    title: "결제 재시도",
+    url: `/blog/retry#${pid}`,
+    pid,
+    sectionId: "why",
+    sectionTitle: "왜",
+    text: "",
+    paragraphs: [],
+  });
+
+  it("고른 문단의 인용은 cites 에서 빼고 나머지 인용은 남긴다", () => {
+    const record = toTurnRecord({
+      keyId: "invite:a",
+      date: "2026-12-04",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      costKrw: 1,
+      answered: true,
+      cited: [target("p-why-1"), target("p-why-2")],
+      selected: [{ kind: "post", slug: "retry", pid: "p-why-2" }],
+    });
+    expect(record.cites).toEqual([{ kind: "post", slug: "retry", pid: "p-why-1" }]);
+  });
+
+  it("다른 글의 같은 문단 id 는 빼지 않는다", () => {
+    const record = toTurnRecord({
+      keyId: "invite:a",
+      date: "2026-12-04",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      costKrw: 1,
+      answered: true,
+      cited: [target("p-why-2")],
+      selected: [{ kind: "post", slug: "other", pid: "p-why-2" }],
+    });
+    expect(record.cites).toEqual([{ kind: "post", slug: "retry", pid: "p-why-2" }]);
+  });
+});

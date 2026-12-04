@@ -76,7 +76,7 @@ export interface AnswerChatInput {
   history: HistoryTurn[];
   /**
    * 방문자가 글에서 고른 부분(조각 6). 문단 id 와 위치만 있다. 글자는 서버 자료에서 꺼낸다.
-   * 고른 위치는 어디에도 저장하지 않는다(턴 기록에도 싣지 않는다)
+   * 고른 위치도 문단 id 도 어디에도 저장하지 않는다. 고른 문단을 모델이 인용해도 턴 기록의 cites 에서 뺀다(C9K-472)
    */
   selection?: SelectionRequest;
   now: Date;
@@ -265,7 +265,9 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
       // 이미 환불하고 정산했으니 false 다. 그때는 답을 내보내지 않는다(PR #44 재리뷰 N3).
       // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
       if (!(await turn.complete(cost))) return;
-      if (turn.reviewer) await recordTurn(deps, input, usage, cost, assembled.cited, assembled.unanswered, question, side);
+      if (turn.reviewer) {
+        await recordTurn(deps, input, usage, cost, assembled.cited, selected?.selection ?? null, assembled.unanswered, question, side);
+      }
 
       yield { type: "answer", answer: assembled.answer, turnsRemaining };
     } finally {
@@ -332,12 +334,15 @@ async function recordTurn(
   usage: TokenUsage,
   cost: number,
   cited: CiteTarget[],
+  selection: ResolvedSelection | null,
   unanswered: boolean,
   question: string,
   side: NonNullable<AnswerChatInput["onSideEffectFailure"]>,
 ) {
   const date = dayOf(input.now);
-  const record = toTurnRecord({ keyId: input.key, date, usage, costKrw: cost, answered: !unanswered, cited });
+  // 고른 문단의 id 는 기록에 남기지 않는다(C9K-472). 인용됐어도 cites 에서 뺀다
+  const selected = selection ? selection.quotes.map((q) => ({ kind: selection.doc.kind, slug: selection.doc.slug, pid: q.pid })) : [];
+  const record = toTurnRecord({ keyId: input.key, date, usage, costKrw: cost, answered: !unanswered, cited, selected });
   await deps.chatRecords.saveTurn(record, retainUntil(input.now)).catch(() => side("record"));
   if (!unanswered) return;
   // 미응답 질문에는 일 단위 날짜와 초대 링크를 싣지 않는다. 날짜도 기한도 주 단위다(Retention.ts).
