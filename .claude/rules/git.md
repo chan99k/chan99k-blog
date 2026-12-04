@@ -1,19 +1,27 @@
 # Git 규칙
 
-> 확정: 2026-07-10 (사용자 결정 — main 직커밋 유지)
+> 2026-07-10 main 직커밋으로 정했다가, 2026-12-01(PR #1)부터 브랜치와 PR로 운영한다.
+> 이 문서에는 2026-12-04에 반영했다.
 
-## 브랜칭 — main 직커밋
+## 브랜칭: 브랜치 + PR, squash 머지
 
-- 1인 프로젝트로서 **main 직커밋을 유지**한다 (브랜치/PR 없음)
+- 변경은 `origin/main`에서 딴 브랜치에서 하고 PR로 main에 넣는다. main에 직접 커밋하거나 push하지 않는다
+- 브랜치 이름은 `<type>/<요지>`다(예: `feat/c9k-433-selection-attach`, `fix/tailwind-source-allowlist`).
+  Jira 이슈가 있으면 키를 넣는다
+- 작업은 별도 worktree에서 한다. 레포 루트 checkout은 여러 세션이 함께 쓰고 남의 미커밋 변경이
+  있을 수 있어서 브랜치를 바꾸지 않는다: `git worktree add -b <branch> <path> origin/main`
+- 시작 전에 `git fetch origin`. 로컬 main은 뒤처져 있을 수 있다. ADR처럼 번호를 매기는 문서는
+  `origin/main`과 열린 PR 브랜치에서 다음 빈 번호를 확인한다(2026-12-04, 34커밋 뒤처진 로컬 main을 보고
+  ADR-046을 골랐다가 이미 머지된 ADR-046과 겹쳤다)
+- 머지는 squash이고 제목은 PR 제목에 ` (#N)`을 붙인다. 머지는 사용자가 하거나 사용자가 요청할 때만 한다.
+  머지된 브랜치와 worktree는 지운다
 - 안전장치는 배포 방식과 무관하게 지킨다:
   - `src/**`·`content/**` 변경 커밋은 **로컬 `npm run build` 통과 후** 커밋
-  - push 전 draft 상태 점검 — 미완성 콘텐츠가 published로 풀려 있지 않은지
-- 실험적 작업(대규모 리팩터링 등)이 필요하면 그때만 임시 브랜치 사용 후 main에 merge
-- **저작 어드민(ADR-040)도 main 직커밋이다 (2026-08-20 결정).** 설계에 있던 `post/` 접두사
-  브랜치 + PR 머지 발행은 철회했다 — 근거였던 "push = 즉시 배포이므로 저장이 곧 공개"라는
-  전제가 아래 전환으로 사라졌다. 미완성 글의 공개는 브랜치가 아니라 velite의 `status` 기본값
-  `draft`와 `scripts/check-draft-leak.mjs`가 막고, 배포가 로컬 워킹트리 기준이라 어드민 커밋이
-  라이브에 닿는 경로 자체가 없다
+  - PR을 올리기 전 draft 상태 점검: 미완성 콘텐츠가 published로 풀려 있지 않은지
+- **예외: 저작 어드민(ADR-040, ADR-044)의 글 저장은 도구가 main에 직접 커밋한다 (2026-08-20 결정).**
+  설계에 있던 `post/` 접두사 브랜치 + PR 머지 발행은 철회했다. 근거였던 "push = 즉시 배포이므로
+  저장이 곧 공개"라는 전제가 아래 전환으로 사라졌다. 미완성 글의 공개는 브랜치가 아니라 velite의
+  `status` 기본값 `draft`와 `scripts/check-draft-leak.mjs`가 막는다
 
 ## 배포 트리거 — push는 배포가 아니다 (2026-08-17 전환 완료)
 
@@ -84,7 +92,7 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
 ## push
 
 - pre-push 훅이 비인터랙티브 push를 차단한다 —
-  **사용자 승인을 받은 뒤** `GIT_PUSH_OK=1 git push origin main`으로 실행
+  **사용자 승인을 받은 뒤** `GIT_PUSH_OK=1 git push -u origin <branch>`로 실행한다. main으로는 push하지 않는다
 - 라이브(blog.chan99k.dev) 반영은 `wrangler deploy` 직후에 확인한다
 
 ## 훅

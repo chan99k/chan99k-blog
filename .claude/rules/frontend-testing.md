@@ -13,7 +13,7 @@ paths:
 ## 현재 상태 (2026-07-10)
 
 Vitest 도입됨 (대상: `content.ts` draft 필터링, `metadata.ts` 메타 생성). 건수는 `npm test` 결과를 본다.
-main 직커밋 + 로컬 워킹트리를 그대로 배포하는 구조(push는 배포가 아니다, `git.md`)이므로 **빌드+테스트 통과가 안전망**이다.
+로컬 워킹트리를 그대로 배포하는 구조(push는 배포가 아니다, `git.md`)이므로 **빌드+테스트 통과가 안전망**이다.
 CI(GitHub Actions `test.yml`)는 main push 와 PR 마다 두 잡을 돌린다. root 잡은 `velite build`, `npm test`, eslint,
 worker 잡은 `workers/interview` 의 `npm test` 와 `typecheck:local` 이다. 문서만 바뀐 push 와 PR(`*.md`, `docs/`,
 `design-artifacts/`, 단 `content/` 와 `SOUL.md` 는 돈다)는 건너뛴다. 배포를 막지 않는다.
