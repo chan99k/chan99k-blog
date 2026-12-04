@@ -1,6 +1,8 @@
 import {
   adoptableStatus,
   decide,
+  eventsBrokenNotice,
+  PostReplayError,
   frontmatterStatus,
   resolveState,
   stateMismatchNotice,
@@ -41,14 +43,39 @@ export function requirePostSlug(slug: string): void {
  * 쓰기(저장, 전이) 전에 부른다. 이벤트 로그와 frontmatter 의 status 가 어긋나면 아무것도 쓰기 전에
  * 409 로 멈춘다(C9K-366, 소유자 결정 2026-12-04: frontmatter 우선, 어긋나면 409). 그대로 진행하면
  * 저장 한 번이 로그 쪽 상태로 파일을 다시 써서, 손으로 내린 status 가 조용히 되살아난다.
- * 로그가 깨졌으면(PostReplayError) 그대로 올린다.
+ * 로그가 깨졌으면(PostReplayError) 마찬가지로 쓰기 전에 409 POST_EVENTS_BROKEN 이다. 어긋남과 코드를 나눈 이유는
+ * 복구 길이 다르기 때문이다(status 를 맞추면 풀리는 쪽과, 로그 파일을 고치거나 지워야 하는 쪽).
  */
+/**
+ * 로그를 다시 접을 수 없는 오류인가. 규칙 밖 순서(PostReplayError)뿐 아니라, 읽는 단계에서 잘린 줄이
+ * JSON 으로 풀리지 않는 경우(SyntaxError)도 깨진 로그다. 디스크 오류 같은 나머지는 깨진 로그가 아니므로 그대로 올린다.
+ */
+export function isBrokenLogError(e: unknown): boolean {
+  return e instanceof PostReplayError || e instanceof SyntaxError;
+}
+
+/** 쓰기 전에 로그를 읽는 자리. 읽다가 깨진 줄을 만나도 쓰기 전에 409 POST_EVENTS_BROKEN 으로 멈춘다 */
+export async function readEventsForWrite(postEvents: PostEventLog, slug: string): Promise<PostEvent[]> {
+  try {
+    return await postEvents.read(slug);
+  } catch (e) {
+    if (isBrokenLogError(e)) throw new AppError("POST_EVENTS_BROKEN", 409, eventsBrokenNotice(slug));
+    throw e;
+  }
+}
+
 export function requireConsistentState(
   slug: string,
   events: readonly PostEvent[],
   status: PostRecord["frontmatter"]["status"] | undefined,
 ): PostState {
-  const resolved = resolveState(events, status);
+  let resolved;
+  try {
+    resolved = resolveState(events, status);
+  } catch (e) {
+    if (isBrokenLogError(e)) throw new AppError("POST_EVENTS_BROKEN", 409, eventsBrokenNotice(slug));
+    throw e;
+  }
   if (resolved.mismatch) {
     throw new AppError("POST_STATE_MISMATCH", 409, stateMismatchNotice(slug, status));
   }
@@ -146,7 +173,7 @@ export async function savePostDraft(
 ): Promise<PostRecord> {
   validate(input);
 
-  const existingEvents = await deps.postEvents.read(input.slug);
+  const existingEvents = await readEventsForWrite(deps.postEvents, input.slug);
   const existingRecord = await deps.posts.find(input.slug);
   const at = input.now.toISOString();
 

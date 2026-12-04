@@ -76,6 +76,8 @@ export interface PostListItem {
   updatedAt: string;
   /** 이벤트 기록과 frontmatter status 가 어긋날 때만 true. state 는 frontmatter 를 따른다 */
   stateMismatch?: true;
+  /** 이벤트 기록을 다시 접을 수 없을 때만 true. state 는 frontmatter.status 로 대신한다 */
+  eventsBroken?: true;
 }
 
 export type PostEventType =
@@ -104,6 +106,8 @@ export interface ReadPostResult {
   events: PostEvent[];
   /** 이벤트 기록과 frontmatter status 가 어긋날 때만 true. 이 글의 저장과 전이는 409(POST_STATE_MISMATCH)다 */
   stateMismatch?: true;
+  /** 이벤트 기록을 다시 접을 수 없을 때만 true. 이 글의 저장과 전이는 409(POST_EVENTS_BROKEN)다. state 는 frontmatter 를 따른다 */
+  eventsBroken?: true;
 }
 
 /** create, edit은 저장(saveDraft)의 일이다. 전이는 나머지 여섯 명령뿐이다 */
@@ -190,6 +194,11 @@ export function isNotLocalServer(error: unknown): boolean {
 /** 이벤트 기록과 frontmatter status 가 어긋나 저장, 전이가 거절된 경우(C9K-366) */
 export function isStateMismatch(error: unknown): boolean {
   return error instanceof ApiError && error.code === "POST_STATE_MISMATCH";
+}
+
+/** 이벤트 기록이 깨져 저장, 전이가 거절된 경우(C9K-366 후속) */
+export function isEventsBroken(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "POST_EVENTS_BROKEN";
 }
 
 /** 포스트를 찾지 못한 경우 */

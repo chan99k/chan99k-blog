@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ApiError,
+  isEventsBroken,
   isStateMismatch,
   readPost,
   saveDraft,
@@ -19,7 +20,8 @@ import TagInput from "./TagInput";
 import MarkdownToolbar, { handleTabIndent } from "./MarkdownToolbar";
 import { StateActionsBar, EventHistorySection } from "./StatePanel";
 import ErrorNotice from "./ErrorNotice";
-import { mismatchNoticeFor } from "./mismatch";
+import { recordNoticeFor } from "./mismatch";
+import { scheduleAutoSave } from "./autosave";
 
 const AUTOSAVE_DELAY_MS = 1500;
 /** velite dev가 파일 변화를 집어 재빌드하고 Next dev가 핫리로드하기까지 여유를 둔다 */
@@ -57,8 +59,8 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   const [saved, setSaved] = useState(!isNew);
   const [state, setState] = useState<PostState>("draft");
   const [events, setEvents] = useState<PostEvent[]>([]);
-  // 이벤트 기록과 frontmatter status 가 어긋난 글. 서버가 저장과 전이를 409 로 막으므로 자동 저장을 멈추고
-  // 안내를 띄운다 - 멈추지 않으면 입력이 멈출 때마다 같은 409 를 다시 받는다(C9K-366)
+  // 이벤트 기록과 frontmatter status 가 어긋났거나 기록이 깨진 글. 서버가 저장과 전이를 409 로 막으므로
+  // 자동 저장을 멈추고 안내를 띄운다 - 멈추지 않으면 입력이 멈출 때마다 같은 409 를 다시 받는다(C9K-366)
   const [mismatchMessage, setMismatchMessage] = useState<string | null>(null);
 
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
@@ -114,7 +116,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         setBaseline(JSON.stringify(loaded));
         setState(result.state);
         setEvents(result.events);
-        setMismatchMessage(mismatchNoticeFor(result));
+        setMismatchMessage(recordNoticeFor(result));
         setSaved(true);
         // 저장 라벨의 초기값 — frontmatter.updatedAt이 있으면 그걸, 없으면 이벤트
         // 이력의 마지막 시각을 쓴다. 새 글을 처음 저장한 직후에는 router.replace로
@@ -182,7 +184,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       setState(fresh.state);
       setEvents(fresh.events);
       // 저장이 성공했다면 어긋남이 풀렸을 수 있다(로그를 지우고 Cmd+S 등). 다시 읽은 결과로 안내를 맞춘다
-      setMismatchMessage(mismatchNoticeFor(fresh));
+      setMismatchMessage(recordNoticeFor(fresh));
 
       if (!saved) {
         setSaved(true);
@@ -193,9 +195,12 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
     } catch (e) {
       setSaveStatus("error");
-      if (isStateMismatch(e)) {
-        setMismatchMessage(e instanceof ApiError ? e.message : "이벤트 기록과 frontmatter 상태가 다릅니다.");
-        setSaveMessage("이벤트 기록과 frontmatter 상태가 다릅니다");
+      if (isStateMismatch(e) || isEventsBroken(e)) {
+        const broken = isEventsBroken(e);
+        setMismatchMessage(
+          e instanceof ApiError ? e.message : broken ? "이벤트 기록을 읽을 수 없습니다." : "이벤트 기록과 frontmatter 상태가 다릅니다.",
+        );
+        setSaveMessage(broken ? "이벤트 기록을 읽을 수 없습니다" : "이벤트 기록과 frontmatter 상태가 다릅니다");
       } else {
         setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
       }
@@ -211,11 +216,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
   // 자동 저장 — 입력이 멈춘 뒤 한 번만. 저장 직후 반영되는 state 변화(saved, dirty)는
   // 이 effect를 다시 돌리지 않도록 의존성에서 뺀다(그러면 저장 완료가 또 저장을 부른다)
   useEffect(() => {
-    if (!dirty || loading || readOnly || mismatchMessage) return;
-    const timer = window.setTimeout(() => {
-      doSave();
-    }, AUTOSAVE_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    return scheduleAutoSave({ dirty, loading, readOnly, notice: mismatchMessage }, doSave, AUTOSAVE_DELAY_MS, window);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dirty, loading, snapshot, readOnly, saveTick, mismatchMessage]);
 
@@ -249,10 +250,10 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       setState(result.state);
       const fresh = await readPost(slug);
       setEvents(fresh.events);
-      setMismatchMessage(mismatchNoticeFor(fresh));
+      setMismatchMessage(recordNoticeFor(fresh));
       window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
     } catch (e) {
-      if (isStateMismatch(e) && e instanceof ApiError) {
+      if ((isStateMismatch(e) || isEventsBroken(e)) && e instanceof ApiError) {
         setMismatchMessage(e.message);
         return;
       }
@@ -295,7 +296,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         saved={saved}
         pendingCommand={pendingCommand}
         onTransition={handleTransition}
-        blockedReason={mismatchMessage ? "기록이 어긋나 상태를 바꿀 수 없습니다" : null}
+        blockedReason={mismatchMessage ? "기록이 어긋났거나 깨져 상태를 바꿀 수 없습니다" : null}
       />
 
       {mismatchMessage && (

@@ -634,3 +634,134 @@ describe("이벤트 로그와 frontmatter 가 어긋난 글 (frontmatter 정본,
     expect(fresh.all("demoted")[0]).toMatchObject({ type: "created", adoptedFrom: "draft" });
   });
 });
+
+describe("이벤트 로그가 깨진 글 (읽기는 frontmatter 로 열고, 저장과 전이는 409 POST_EVENTS_BROKEN)", () => {
+  /** created 없이 published 부터 시작하는 로그(규칙 밖 순서). 파일은 draft */
+  async function seedBroken(posts: PostStore, postEvents: PostEventLog & { all: (s: string) => PostEvent[] }) {
+    await seedLegacy(posts, "broken", "draft");
+    await postEvents.append("broken", { type: "published", at: NOW.toISOString(), actor: "owner" });
+    return { logBefore: [...postEvents.all("broken")], fileBefore: structuredClone((await posts.find("broken"))!) };
+  }
+
+  const input = {
+    slug: "broken",
+    category: "infra",
+    title: "고친 제목",
+    summary: "요약",
+    tags: ["a"],
+    body: "고친 본문",
+    now: NOW,
+  };
+
+  it("읽기는 500 이 아니라 frontmatter 상태와 eventsBroken 을 돌려준다 (목록과 같은 표시)", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedBroken(posts, postEvents);
+
+    const detail = await readPost(depsFor(posts, postEvents), { slug: "broken" });
+    expect(detail.state).toBe("draft");
+    expect(detail.eventsBroken).toBe(true);
+    expect("stateMismatch" in detail).toBe(false);
+    expect(detail.record.body).toContain("본문");
+    const [item] = await listPosts(depsFor(posts, postEvents));
+    expect(item.eventsBroken).toBe(true);
+    expect(item.state).toBe(detail.state);
+  });
+
+  it("published 파일은 published 로 돌려준다 (로그가 아니라 frontmatter 가 정본)", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "pub", "published");
+    await postEvents.append("pub", { type: "edited", at: NOW.toISOString(), actor: "owner", fields: [] });
+    expect(await readPost(depsFor(posts, postEvents), { slug: "pub" })).toMatchObject({ state: "published", eventsBroken: true });
+  });
+
+  it("adoptedFrom 이 draft, published 밖인 로그도 깨진 로그로 읽힌다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "odd", "draft");
+    await postEvents.append("odd", { type: "created", at: NOW.toISOString(), actor: "owner", adoptedFrom: "review" as never });
+    expect(await readPost(depsFor(posts, postEvents), { slug: "odd" })).toMatchObject({ state: "draft", eventsBroken: true });
+  });
+
+  it("멀쩡한 글에는 eventsBroken 키 자체가 없다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    await seedLegacy(posts, "ok", "published");
+    await transitionPost(depsFor(posts, postEvents), { slug: "ok", event: "unpublish", now: NOW });
+    expect("eventsBroken" in (await readPost(depsFor(posts, postEvents), { slug: "ok" }))).toBe(false);
+  });
+
+  it("저장은 409 POST_EVENTS_BROKEN 이고 파일과 로그를 그대로 둔다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const { logBefore, fileBefore } = await seedBroken(posts, postEvents);
+
+    const err = await savePostDraft(depsFor(posts, postEvents), input).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AppError);
+    expect(err).toMatchObject({ code: "POST_EVENTS_BROKEN", status: 409 });
+    expect((err as AppError).message).toContain("content/.events/broken.jsonl");
+    expect(await posts.find("broken")).toEqual(fileBefore);
+    expect(postEvents.all("broken")).toEqual(logBefore);
+  });
+
+  it("전이도 409 POST_EVENTS_BROKEN 이고 어떤 전이든 파일과 로그를 그대로 둔다", async () => {
+    const posts = memoryPostStore();
+    const postEvents = memoryPostEventLog();
+    const { logBefore, fileBefore } = await seedBroken(posts, postEvents);
+
+    for (const event of ["submit", "publish", "archive"] as const) {
+      await expect(
+        transitionPost(depsFor(posts, postEvents), { slug: "broken", event, now: NOW }),
+      ).rejects.toMatchObject({ code: "POST_EVENTS_BROKEN", status: 409 });
+    }
+    expect(postEvents.all("broken")).toEqual(logBefore);
+    expect(await posts.find("broken")).toEqual(fileBefore);
+  });
+
+  it("읽다가 잘린 줄을 만나는 어댑터(JSON 파싱 실패)도 읽기는 열고 쓰기는 409 다", async () => {
+    const posts = memoryPostStore();
+    await seedLegacy(posts, "cut", "draft");
+    const postEvents: PostEventLog = {
+      append: async () => {
+        throw new Error("쓰면 안 된다");
+      },
+      read: async () => JSON.parse('{"type":"created","at":'),
+    };
+
+    expect(await readPost(depsFor(posts, postEvents), { slug: "cut" })).toMatchObject({
+      state: "draft",
+      events: [],
+      eventsBroken: true,
+    });
+    await expect(savePostDraft(depsFor(posts, postEvents), { ...input, slug: "cut" })).rejects.toMatchObject({
+      code: "POST_EVENTS_BROKEN",
+      status: 409,
+    });
+    await expect(
+      transitionPost(depsFor(posts, postEvents), { slug: "cut", event: "submit", now: NOW }),
+    ).rejects.toMatchObject({ code: "POST_EVENTS_BROKEN", status: 409 });
+  });
+
+  it("디스크 오류 같은 깨짐이 아닌 읽기 실패는 가리지 않고 그대로 올린다", async () => {
+    const posts = memoryPostStore();
+    await seedLegacy(posts, "io", "draft");
+    const postEvents: PostEventLog = {
+      append: async () => {},
+      read: async () => {
+        throw new Error("EACCES");
+      },
+    };
+    await expect(readPost(depsFor(posts, postEvents), { slug: "io" })).rejects.toThrow("EACCES");
+    await expect(savePostDraft(depsFor(posts, postEvents), { ...input, slug: "io" })).rejects.toThrow("EACCES");
+  });
+
+  it("로그 파일을 지우면(빈 로그) 현재 frontmatter 상태로 다시 기록을 시작하고 저장이 된다", async () => {
+    const posts = memoryPostStore();
+    await seedBroken(posts, memoryPostEventLog());
+    const fresh = memoryPostEventLog();
+    const record = await savePostDraft(depsFor(posts, fresh), input);
+    expect(record.frontmatter.title).toBe("고친 제목");
+    expect(fresh.all("broken")[0]).toMatchObject({ type: "created", adoptedFrom: "draft" });
+  });
+});
