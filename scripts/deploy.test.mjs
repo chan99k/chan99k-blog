@@ -76,9 +76,13 @@ export function traceBuildFiles(pkg, read, exists) {
  * 레포 루트 기준 경로로 바꿔 둔다(baseUrl 이 없으면 paths 는 tsconfig 위치 기준).
  * tsconfig 는 주석을 허용하므로 줄 주석과 블록 주석을 걷어낸 뒤 파싱한다(문자열 안은 건드리지 않는다).
  * baseUrl 과 extends 는 해석하지 않는다. 있으면 조용히 틀린 경로를 내지 않도록 던진다.
- * name 은 오류 메시지에 쓸 파일 이름이다. allowExtends 는 부모도 같이 검사하는 호출자만 켠다.
+ * name 은 오류 메시지에 쓸 파일 이름이다. 아래 두 옵션은 paths 가 비었는지만 보는 호출자(워커 tsconfig)가 켠다.
+ * allowExtends 는 extends 가 ALLOWED_EXTENDS 하나일 때만 통과시킨다(부모를 같은 호출자가 따로 검사하는 경우).
+ * 외부 패키지(@tsconfig/node22 등)를 가리키면 부모를 볼 수 없으므로 켜 있어도 던진다.
+ * allowBaseUrl 은 baseUrl 만으로는 paths 가 생기지 않으므로 그 호출자에게는 거짓 양성이라 허용한다.
  */
-export function parseTsconfigPaths(text, tsconfigDir = '.', name = 'tsconfig.json', { allowExtends = false } = {}) {
+export const ALLOWED_EXTENDS = './tsconfig.json'
+export function parseTsconfigPaths(text, tsconfigDir = '.', name = 'tsconfig.json', { allowExtends = false, allowBaseUrl = false } = {}) {
   // 문자열을 먼저 삼켜야 "@/*" 같은 경로 안의 `/*` 를 블록 주석으로 오독하지 않는다
   const json = text.replace(/("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (_, str) => str ?? '')
   let config
@@ -87,10 +91,12 @@ export function parseTsconfigPaths(text, tsconfigDir = '.', name = 'tsconfig.jso
   } catch (e) {
     throw new Error(`${name} 을 JSON 으로 읽지 못했다: ${e.message}`)
   }
-  for (const [key, value] of [['compilerOptions.baseUrl', config.compilerOptions?.baseUrl], ['extends', config.extends]]) {
-    if (value !== undefined && !(key === 'extends' && allowExtends)) {
-      throw new Error(`${name} 에 ${key} 가 있다. parseTsconfigPaths 는 이를 해석하지 않으므로 해석 로직(parseTsconfigPaths)도 함께 고쳐야 한다`)
-    }
+  const unsupported = (key) => new Error(`${name} 에 ${key} 가 있다. 해석하지 않는 옵션이므로 parseTsconfigPaths 의 해석 로직도 함께 고쳐야 한다`)
+  if (config.compilerOptions?.baseUrl !== undefined && !allowBaseUrl) throw unsupported('compilerOptions.baseUrl')
+  if (config.extends !== undefined && !(allowExtends && config.extends === ALLOWED_EXTENDS)) {
+    throw allowExtends
+      ? new Error(`${name} 의 extends 는 ${ALLOWED_EXTENDS} 만 허용한다(받은 값: ${JSON.stringify(config.extends)}). 부모를 검사하지 않는 대상이면 해석 로직도 함께 고쳐야 한다`)
+      : unsupported('extends')
   }
   const paths = config.compilerOptions?.paths ?? {}
   return Object.entries(paths).map(([pattern, targets]) => {
@@ -256,8 +262,9 @@ describe('tsconfig paths 별칭', () => {
 
   it('워커 tsconfig 는 별칭을 선언하지 않는다: 추적은 루트 tsconfig 만 읽는다', () => {
     for (const f of ['workers/interview/tsconfig.json', 'workers/interview/tsconfig.local.json']) {
-      // tsconfig.local.json 은 같은 목록의 tsconfig.json 을 extends 하고, 부모도 이 반복에서 검사한다
-      expect(parseTsconfigPaths(repoRead(f), dirname(f), f, { allowExtends: true }), `${f} 에 paths 가 생겼다. 추적이 읽도록 넓혀야 한다`).toEqual([])
+      // tsconfig.local.json 은 같은 목록의 tsconfig.json 을 extends 하고(ALLOWED_EXTENDS 로 고정), 부모도 이 반복에서 검사한다.
+      // paths 만 본다: baseUrl 은 paths 를 만들지 않으므로 허용한다
+      expect(parseTsconfigPaths(repoRead(f), dirname(f), f, { allowExtends: true, allowBaseUrl: true }), `${f} 에 paths 가 생겼다. 추적이 읽도록 넓혀야 한다`).toEqual([])
     }
   })
 })
@@ -389,6 +396,26 @@ describe('traceBuildFiles: 누락 방지 추적의 범위', () => {
   it('tsconfig 가 주석을 담아도 paths 를 읽는다', () => {
     const text = '{\n  // 주석\n  "compilerOptions": { /* 블록 */ "paths": { "@x/*": ["./x/*"] } }\n}'
     expect(parseTsconfigPaths(text)).toMatchObject([{ prefix: '@x/', wildcard: true, targets: ['x/'] }])
+  })
+
+  describe('parseTsconfigPaths 가 해석하지 못하는 입력은 던진다', () => {
+    const cfg = (o) => JSON.stringify(o)
+    it('compilerOptions.baseUrl', () => {
+      expect(() => parseTsconfigPaths(cfg({ compilerOptions: { baseUrl: '.' } }), '.', 'a.json')).toThrow(/a\.json 에 compilerOptions\.baseUrl/)
+    })
+    it('extends', () => {
+      expect(() => parseTsconfigPaths(cfg({ extends: './tsconfig.json' }), '.', 'b.json')).toThrow(/b\.json 에 extends/)
+    })
+    it('JSON 파싱 실패는 파일 이름을 담는다', () => {
+      expect(() => parseTsconfigPaths('{ "compilerOptions": ', '.', 'c.json')).toThrow(/c\.json 을 JSON 으로 읽지 못했다/)
+    })
+    it('allowExtends 여도 ./tsconfig.json 이 아닌 extends 는 던진다', () => {
+      expect(() => parseTsconfigPaths(cfg({ extends: '@tsconfig/node22/tsconfig.json' }), '.', 'd.json', { allowExtends: true })).toThrow(/d\.json 의 extends 는 \.\/tsconfig\.json 만 허용/)
+      expect(parseTsconfigPaths(cfg({ extends: './tsconfig.json' }), '.', 'd.json', { allowExtends: true })).toEqual([])
+    })
+    it('allowBaseUrl 이면 baseUrl 을 통과시킨다', () => {
+      expect(parseTsconfigPaths(cfg({ compilerOptions: { baseUrl: '.' } }), '.', 'e.json', { allowBaseUrl: true })).toEqual([])
+    })
   })
 
   it('존재하지 않는 경로는 무시한다', () => {
