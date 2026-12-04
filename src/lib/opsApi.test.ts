@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   KV_DELAY_NOTICE,
+  KV_DELAY_REMOVED_NOTICE,
   describeErase,
   eraseInviteRecords,
   formatKrw,
@@ -66,6 +67,15 @@ describe("지우기 결과 안내", () => {
     expect(describeErase({ keyId: "invite:a", revoked: false, removed, recordRemoved: true })).not.toContain(
       "회수가 남지 않았습니다",
     );
+  });
+
+  it("초대 레코드까지 지웠으면 회수 상태를 다시 확인하라는 안내를 붙이지 않는다 (C9K-471)", () => {
+    const text = describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: true });
+    expect(text).not.toContain("회수 상태");
+    expect(text).toContain("초대 레코드도 지웠습니다");
+    expect(text.endsWith(KV_DELAY_REMOVED_NOTICE)).toBe(true);
+    // 레코드가 다시 보이면 회수 안내를 그대로 둔다
+    expect(describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: false })).toContain(KV_DELAY_NOTICE);
   });
 
   it("회수 미확인(409)은 다시 시도 안내 문구로 바뀐다", async () => {
