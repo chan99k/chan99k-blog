@@ -120,6 +120,23 @@ function world(records: KeyRecord[]) {
 }
 
 describe("readOpsSummary", () => {
+  it("만료 + 하루(+ 한 시간)가 지난 초대는 KV 집계를 list 로 세지 않고 줄의 값만 쓴다 (C9K-471, 경계값)", async () => {
+    const day = 86_400_000;
+    const expiresAt = new Date(NOW.getTime() - day - 3_600_000).toISOString();
+    const justInside = new Date(NOW.getTime() - day - 3_600_000 + 1).toISOString();
+    const w = world([invite(A, { expiresAt }), invite(B, { expiresAt: justInside })]);
+    const reads: string[] = [];
+    const deps = {
+      ...w.deps,
+      usage: { ...w.deps.usage, read: async (k: string) => (reads.push(k), w.deps.usage.read(k)) },
+    };
+    const summary = await readOpsSummary(deps, NOW);
+    expect(reads).toEqual([B]);
+    const a = summary.invites.find((i) => i.keyId === A)!;
+    expect(a.used).toBe(w.gates.get(A) ?? 0);
+    expect(a.status).toBe("expired");
+  });
+
   it("이번 달은 한국 시간 달이다. 말일 15:00 UTC 부터 다음 달로 보인다 (C9K-471, 경계값)", async () => {
     const w = world([invite(A)]);
     expect((await readOpsSummary(w.deps, new Date("2026-11-30T14:59:59.000Z"))).month).toBe("2026-11");

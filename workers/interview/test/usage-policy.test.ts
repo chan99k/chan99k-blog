@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { OwnerKeyRecord, ReviewerKeyRecord } from "../src/domain/access/KeyRecord";
-import { decideUsage } from "../src/domain/access/UsagePolicy";
+import { TALLY_RETAIN_AFTER_EXPIRY_MS, decideUsage, tallyMayRemain } from "../src/domain/access/UsagePolicy";
 
 // KV도 네트워크도 없이 도는 순수 판정 — 경계값을 여기서 값싸게 고정한다.
 const NOW = new Date("2026-08-15T00:00:00Z");
@@ -75,5 +75,18 @@ describe("decideUsage — reviewer", () => {
       allowed: false,
       reason: "expired",
     });
+  });
+});
+
+describe("tallyMayRemain: KV 집계가 남아 있을 수 있는가 (C9K-471)", () => {
+  it("만료 + 하루 + 한 시간 전까지는 남아 있을 수 있고, 그 뒤로는 없다 (경계값)", () => {
+    const r = reviewer({ expiresAt: "2026-12-01T00:00:00.000Z" });
+    const edge = Date.parse("2026-12-01T00:00:00.000Z") + TALLY_RETAIN_AFTER_EXPIRY_MS + 3_600_000;
+    expect(tallyMayRemain(r, new Date(edge - 1))).toBe(true);
+    expect(tallyMayRemain(r, new Date(edge))).toBe(false);
+  });
+
+  it("만료 시각을 읽을 수 없으면 남아 있다고 본다(세는 쪽)", () => {
+    expect(tallyMayRemain(reviewer({ expiresAt: "언젠가" }), new Date())).toBe(true);
   });
 });

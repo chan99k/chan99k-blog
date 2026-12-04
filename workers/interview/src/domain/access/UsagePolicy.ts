@@ -63,3 +63,23 @@ export function isExpired(record: ReviewerKeyRecord, now: Date): boolean {
   if (!Number.isFinite(expiry)) return true;
   return now.getTime() >= expiry;
 }
+
+/**
+ * KV 집계(turn:<keyId>:)를 초대 만료 뒤 얼마나 더 붙잡아 두는가. 집계가 레코드보다 먼저 사라져 만료 직전에 총량이
+ * 되살아나는 일을 막는 여유다. 저장 TTL(infrastructure/kv/counters.ts 의 ttlUntil)이 이 값을 쓴다
+ */
+export const TALLY_RETAIN_AFTER_EXPIRY_MS = 86_400_000;
+
+/** KV 가 기한이 지난 키를 지우기까지 걸릴 수 있는 지연을 덮는 여유 */
+const TALLY_PURGE_SLACK_MS = 3_600_000;
+
+/**
+ * 이 초대의 KV 집계가 아직 남아 있을 수 있는가. 만료 + 하루(+ 지우기 지연 한 시간)가 지나면 집계 키는 모두 기한이
+ * 지났으므로 셀 것이 없다. 운영 요약(ReadOpsSummary)은 그런 초대의 집계를 KV list 로 세지 않는다(C9K-471).
+ * 만료 시각을 읽을 수 없으면 남아 있을 수 있다고 본다(세는 쪽으로 넘어진다)
+ */
+export function tallyMayRemain(record: ReviewerKeyRecord, now: Date): boolean {
+  const expiry = Date.parse(record.expiresAt);
+  if (!Number.isFinite(expiry)) return true;
+  return now.getTime() < expiry + TALLY_RETAIN_AFTER_EXPIRY_MS + TALLY_PURGE_SLACK_MS;
+}
