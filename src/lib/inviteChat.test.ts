@@ -361,8 +361,21 @@ describe("선택 첨부 (조각 6, C9K-433)", () => {
     const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
     expect(await chat.submit("이 부분은?", attachment)).toBe("consent");
     expect(f.asked()).toHaveLength(0);
-    expect(await chat.confirmConsent(["transfer", "records"])).toBe("asked");
+    // 확인하는 순간 채팅바에 붙어 있는 첨부를 받는다
+    expect(await chat.confirmConsent(["transfer", "records"], attachment)).toBe("asked");
     expect((f.asked()[0].body as { selection: unknown }).selection).toEqual(attachment.payload);
+  });
+
+  it("동의 판이 열린 동안 첨부를 지웠으면 확인 뒤 질문은 첨부 없이 간다(판을 열 때의 사본을 쓰지 않는다)", async () => {
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, status())],
+      "/api/chat/consent": [() => json(200, CONSENTED)],
+      "/api/chat/ask": [answerStream()],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("이 부분은?", attachment)).toBe("consent");
+    expect(await chat.confirmConsent(["transfer", "records"], undefined)).toBe("asked");
+    expect(f.asked()[0].body).not.toHaveProperty("selection");
   });
 
   it("익명 방문자의 첨부 질문은 자유 질문과 같은 안내로 끝나고 ask 를 부르지 않는다", async () => {
@@ -379,5 +392,56 @@ describe("선택 첨부 (조각 6, C9K-433)", () => {
     expect(await chat.submit("이 부분은?", attachment)).toBe("blocked");
     expect(chat.getState().notice).toBe(DISABLED_NOTICE);
     expect(f.asked()).toHaveLength(0);
+  });
+});
+
+describe("선택 첨부를 켜는 조건 (2026-12-04 소유자 결정)", () => {
+  it("상태를 알기 전에는 꺼져 있다", () => {
+    const chat = createInviteChat({ fetchFn: fakeFetch({}).fetchFn, conversation: fakeConversation().port });
+    expect(chat.getState().canAttach).toBe(false);
+  });
+
+  it.each([
+    ["동의한 초대", () => json(200, CONSENTED), true],
+    ["동의 전 초대(질문할 때 판이 뜬다)", () => json(200, status()), true],
+    ["owner", () => json(200, status({ role: "owner", turnsRemaining: null })), true],
+    ["익명(401)", () => json(401, { error: "UNAUTHORIZED" }), false],
+    ["채팅 꺼짐", () => json(200, { enabled: false }), false],
+    ["꺼짐(404)", () => json(404, { error: "NOT_FOUND" }), false],
+    ["회수된 초대", () => json(200, status({ revoked: true })), false],
+    ["만료된 초대", () => json(200, status({ expired: true })), false],
+    ["질문 소진", () => json(200, status({ consent: { transfer: true, records: true }, canAsk: true, turnsRemaining: 0 })), false],
+    ["연결 실패", () => {
+      throw new Error("net");
+    }, false],
+  ] as const)("%s: probe 뒤 canAttach=%s, ask 는 부르지 않는다", async (_n, res, expected) => {
+    const f = fakeFetch({ "/api/chat/status": [res as () => Response] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    await chat.probe();
+    expect(chat.getState().canAttach).toBe(expected);
+    expect(f.asked()).toHaveLength(0);
+  });
+
+  it("상태를 알면 다시 읽지 않는다. 막힘을 알게 되면 꺼진다", async () => {
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, CONSENTED)],
+      "/api/chat/ask": [() => json(429, { error: "RATE_LIMITED", details: { reason: "revoked" } })],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    await chat.probe();
+    await chat.probe();
+    expect(f.calls.filter((c) => c.url === "/api/chat/status")).toHaveLength(1);
+    expect(chat.getState().canAttach).toBe(true);
+    await chat.submit("질문");
+    expect(chat.getState().canAttach).toBe(false);
+  });
+
+  it("probe 는 떠 있는 안내를 지우지 않는다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(401, {}), () => json(401, {})] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    await chat.submit("질문");
+    expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
+    await chat.probe();
+    expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
   });
 });

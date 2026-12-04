@@ -87,3 +87,11 @@ export function selectionPayload(attachment: Attachment): {
     paragraphs: attachment.paragraphs.map(({ id, start, end }) => ({ id, start, end })),
   };
 }
+
+/**
+ * 화면이 쓰는 첨부. 채팅을 쓸 수 있을 때만 붙어 있는 첨부를 돌려준다(2026-12-04 소유자 결정).
+ * 쓸 수 없으면 null 이라 첨부 줄도, 질문 줄을 위로 올리는 제안 순서도, 요청의 selection 도 없다
+ */
+export function activeAttachment(canAttach: boolean, attachment: Attachment | null): Attachment | null {
+  return canAttach ? attachment : null;
+}

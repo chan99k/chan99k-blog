@@ -5,9 +5,13 @@ import { usePathname } from "next/navigation";
 import { getRouteInfo } from "@/lib/routeInfo";
 import { TOO_MANY_NOTICE, buildAttachment, docForRoute, type SelectionRangeInput } from "@/lib/selection";
 import { clearAttachment, setAttachment, setSelectionNotice } from "./selectionStore";
+import { inviteChat } from "./useInviteChat";
 
-/** 빌드가 문단 id 를 붙인 본문 문단. 채팅바 안(대화창, 출처 패널)의 글은 고르지 않는다 */
-const PARAGRAPH_SELECTOR = 'article [id^="p-"]';
+/**
+ * 빌드가 문단 id 를 붙인 본문 문단(p 와 li 만, src/lib/paragraphs.ts). 제목 id 가 `p-` 로 시작해도 잡지 않는다.
+ * 채팅바 안(대화창, 출처 패널)의 글은 고르지 않는다
+ */
+const PARAGRAPH_SELECTOR = 'article p[id^="p-"], article li[id^="p-"]';
 
 /** 목록 항목 문단의 글자에서 빼는 중첩 목록. 빌드(src/lib/paragraphs.ts)가 같은 것을 뺀다 */
 function skipped(node: Node, paragraph: Element): boolean {
@@ -54,18 +58,25 @@ function rangesOf(range: Range): SelectionRangeInput[] {
 
 /**
  * 본문에서 글을 긁으면 채팅바에 그 부분을 첨부한다(조각 6, C9K-433). 글과 프로젝트 소개 화면에서만 돈다.
+ * enabled(채팅을 쓸 수 있는 방문자, inviteChat 의 canAttach)일 때만 선택을 읽는다. 그 화면에 오면 상태를 한 번 읽어
+ * (모델 호출 없음) 쓸 수 있는지 알아낸다. 알기 전에는 꺼진 쪽이다(2026-12-04 소유자 결정).
  *
  * 마우스를 떼거나 키(Shift+화살표)를 뗀 뒤 선택을 읽는다. 선택이 풀리는 것(입력 칸을 누르는 것)으로는 첨부를 지우지 않는다.
  * 첨부는 채팅바의 지우기 단추, 빈 입력 칸의 Backspace, 질문 보내기, 다른 화면으로 가기로만 사라진다.
  * 그림과 코드 블록은 문단 id 가 없어 고를 수 없다(범위 밖). 폰은 깨지지 않는 정도만 본다.
  */
-export default function SelectionWatcher() {
+export default function SelectionWatcher({ enabled }: { enabled: boolean }) {
   const pathname = usePathname() ?? "/";
   const doc = docForRoute(getRouteInfo(pathname));
 
+  // 글이나 프로젝트 화면에 오면 첨부를 켜도 되는지 알아본다. 이미 알면 읽지 않는다
+  useEffect(() => {
+    if (doc) void inviteChat().probe();
+  }, [doc]);
+
   useEffect(() => {
     clearAttachment();
-    if (!doc) return;
+    if (!doc || !enabled) return;
     const read = () => {
       const selection = window.getSelection();
       if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
@@ -76,8 +87,15 @@ export default function SelectionWatcher() {
       if (result.ok) setAttachment(result.attachment);
       else if (result.reason === "too_many") setSelectionNotice(TOO_MANY_NOTICE);
     };
-    // 선택이 바뀐 뒤에 읽도록 한 틀 미룬다
-    const later = () => window.setTimeout(read, 0);
+    // 선택이 바뀐 뒤에 읽도록 한 틀 미룬다. 화면이 바뀌거나 꺼지면 남은 예약을 지운다
+    const timers = new Set<number>();
+    const later = () => {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
+        read();
+      }, 0);
+      timers.add(id);
+    };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.shiftKey || e.key === "Shift") later();
     };
@@ -88,8 +106,9 @@ export default function SelectionWatcher() {
       document.removeEventListener("mouseup", later);
       document.removeEventListener("touchend", later);
       document.removeEventListener("keyup", onKeyUp);
+      timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [doc]);
+  }, [doc, enabled]);
 
   return null;
 }

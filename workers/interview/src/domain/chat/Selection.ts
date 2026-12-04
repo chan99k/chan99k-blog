@@ -85,12 +85,22 @@ export function resolveSelection(
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > paragraph.text.length) {
       return { ok: false, problem: "out_of_range" };
     }
+    // 서로게이트 쌍(이모지 등) 가운데를 자르는 위치는 거부한다. 화면의 선택으로는 생기지 않고 조작된 요청에서만 생긴다
+    if (splitsPair(paragraph.text, start) || splitsPair(paragraph.text, end)) return { ok: false, problem: "out_of_range" };
     quotes.push({ pid: paragraph.id, sectionTitle: titles.get(paragraph.section) ?? "", text: paragraph.text.slice(start, end) });
   }
   // 문서 순서로 둔다. 브라우저가 보낸 순서에 기대지 않는다
   const order = new Map(doc.paragraphs.map((p, i) => [p.id, i]));
   quotes.sort((a, b) => (order.get(a.pid) ?? 0) - (order.get(b.pid) ?? 0));
   return { ok: true, selection: { doc: request.doc, title: doc.title, quotes } };
+}
+
+/** i 가 서로게이트 쌍의 앞뒤 사이인가(UTF-16 위치) */
+function splitsPair(text: string, i: number): boolean {
+  if (i <= 0 || i >= text.length) return false;
+  const before = text.charCodeAt(i - 1);
+  const after = text.charCodeAt(i);
+  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
 }
 
 /** 거부 사유마다 방문자에게 보여 줄 문구 */

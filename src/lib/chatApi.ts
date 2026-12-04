@@ -231,6 +231,21 @@ export function decideBeforeAsk(result: StatusResult): BeforeAsk {
   return { type: "ask" };
 }
 
+/**
+ * 선택 첨부(조각 6)를 켜도 되는가(2026-12-04 소유자 결정). 채팅이 켜져 있고(status 가 enabled) 초대 쿠키가 유효해
+ * 상태를 받았으며, 회수, 만료, 질문 소진이 아닐 때만 켠다. owner 는 켠다. 동의는 묻지 않는다(첨부한 뒤 질문할 때 판이 뜬다).
+ * 익명(401), 꺼짐, 그 밖의 실패는 끈다
+ */
+export function attachAllowed(result: StatusResult): boolean {
+  if (!result.ok) return false;
+  const { status } = result;
+  if (status.role === "owner") return true;
+  if (status.revoked || status.expired) return false;
+  // 동의했는데 물을 수 없다: 회수로 본다(decideBeforeAsk 와 같다)
+  if (status.consent.transfer && status.consent.records && !status.canAsk) return false;
+  return status.turnsRemaining === null || status.turnsRemaining > 0;
+}
+
 /** 질문 문장의 화면 쪽 검사. 서버도 같은 규칙으로 막는다(ChatLimits.checkQuestion) */
 export function questionProblem(question: string): ChatProblem | null {
   const text = question.trim();

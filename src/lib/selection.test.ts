@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { getRouteInfo } from "./routeInfo";
+import { buildSuggestions } from "./chatbar";
 import {
   MAX_SELECTION_PARAGRAPHS,
+  activeAttachment,
   buildAttachment,
   docForRoute,
   selectionPayload,
@@ -67,5 +69,31 @@ describe("선택 첨부의 위치 계산 (조각 6, C9K-433)", () => {
     expect(docForRoute(getRouteInfo("/projects/giftify"))).toBe("project:giftify");
     expect(docForRoute(getRouteInfo("/blog"))).toBeNull();
     expect(docForRoute(getRouteInfo("/"))).toBeNull();
+  });
+});
+
+describe("채팅을 쓸 수 없으면 첨부는 없는 것과 같다 (2026-12-04 소유자 결정)", () => {
+  const result = buildAttachment("post:retry", [para("p-1", "글자 하나", "", "글자 하나")]);
+  if (!result.ok) throw new Error("첨부 실패");
+  const attachment = result.attachment;
+
+  it("canAttach 가 false 면 붙어 있는 첨부도 null 이다", () => {
+    expect(activeAttachment(false, attachment)).toBeNull();
+    expect(activeAttachment(true, attachment)).toBe(attachment);
+    expect(activeAttachment(true, null)).toBeNull();
+  });
+
+  it("꺼짐과 익명(canAttach false)이면 제안 순서가 그대로다", () => {
+    const base = buildSuggestions({ query: "projects", index: [], owner: false });
+    const off = buildSuggestions({
+      query: "projects",
+      index: [],
+      owner: false,
+      preferQuestion: activeAttachment(false, attachment) !== null,
+    });
+    expect(off).toEqual(base);
+    expect(base[0].kind).not.toBe("question");
+    const on = buildSuggestions({ query: "projects", index: [], owner: false, preferQuestion: activeAttachment(true, attachment) !== null });
+    expect(on[0].kind).toBe("question");
   });
 });

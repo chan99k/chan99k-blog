@@ -362,6 +362,14 @@ describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
     expect(resolve([{ id: "p-why-1", start, end }])).toEqual({ ok: false, problem: "out_of_range" });
   });
 
+  it("서로게이트 쌍(이모지) 가운데를 자르는 위치는 거부하고, 쌍 앞뒤는 받는다", () => {
+    const doc = { ...RETRY_DOC, paragraphs: [{ id: "p-why-1", section: "why", text: "a😀b" }] };
+    expect(resolve([{ id: "p-why-1", start: 0, end: 2 }], doc)).toEqual({ ok: false, problem: "out_of_range" });
+    expect(resolve([{ id: "p-why-1", start: 2, end: 4 }], doc)).toEqual({ ok: false, problem: "out_of_range" });
+    const whole = resolve([{ id: "p-why-1", start: 1, end: 3 }], doc);
+    expect(whole.ok && whole.selection.quotes[0].text).toBe("😀");
+  });
+
   it("끝이 문단 길이와 같으면 받는다(경계)", () => {
     const end = RETRY_DOC.paragraphs[0].text.length;
     expect(resolve([{ id: "p-why-1", start: end - 1, end }]).ok).toBe(true);

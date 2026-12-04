@@ -27,6 +27,7 @@ import {
   type HistoryTurn,
   type SelectionPayload,
   type StatusResult,
+  attachAllowed,
 } from "./chatApi";
 
 /** 질문에 붙이는 선택 첨부. 서버에는 payload 만 가고 preview 는 대화창의 질문 위에만 보인다 */
@@ -48,10 +49,8 @@ export interface ConversationPort {
 
 export interface ConsentState {
   open: boolean;
-  /** 동의 뒤에 보낼 질문 */
+  /** 동의 뒤에 보낼 질문. 첨부는 여기 붙잡지 않는다. 판이 열린 동안 지울 수 있어서 확인할 때의 것을 받는다 */
   question: string;
-  /** 동의 뒤에 질문과 함께 보낼 선택 첨부 */
-  attachment?: QuestionAttachment;
   /** 이미 동의한 항목(다시 묻지 않고 체크된 채로 보인다) */
   given: { transfer: boolean; records: boolean };
   sending: boolean;
@@ -66,6 +65,11 @@ export interface InviteChatState {
   consent: ConsentState;
   /** 남은 질문 수. 모르거나 owner 면 null */
   turnsRemaining: number | null;
+  /**
+   * 선택 첨부(조각 6)를 켜도 되는가. 상태를 읽어 채팅이 켜져 있고 쓸 수 있는 초대(또는 owner)로 확인됐을 때만 true 다.
+   * 모르는 동안, 익명, 꺼짐, 회수, 만료, 질문 소진이면 false 다(2026-12-04 소유자 결정, attachAllowed)
+   */
+  canAttach: boolean;
 }
 
 const CLOSED_CONSENT: ConsentState = {
@@ -76,7 +80,13 @@ const CLOSED_CONSENT: ConsentState = {
   error: "",
 };
 
-export const INITIAL_STATE: InviteChatState = { busy: false, notice: "", consent: CLOSED_CONSENT, turnsRemaining: null };
+export const INITIAL_STATE: InviteChatState = {
+  busy: false,
+  notice: "",
+  consent: CLOSED_CONSENT,
+  turnsRemaining: null,
+  canAttach: false,
+};
 
 /**
  * submit 의 결과. retry 는 보냈지만 줄(처리 중, 5초 간격)에 막혀 답을 받지 못한 것이다. 화면은 쓴 질문을 입력 칸에
@@ -88,7 +98,13 @@ export interface InviteChat {
   getState(): InviteChatState;
   subscribe(listener: () => void): () => void;
   submit(question: string, attachment?: QuestionAttachment): Promise<SubmitResult>;
-  confirmConsent(items: readonly ConsentItem[]): Promise<SubmitResult>;
+  /** attachment 는 확인하는 순간 채팅바에 붙어 있는 첨부다(판이 열린 동안 지웠으면 없다) */
+  confirmConsent(items: readonly ConsentItem[], attachment?: QuestionAttachment): Promise<SubmitResult>;
+  /**
+   * 첨부를 켜도 되는지 알려고 상태를 한 번 읽는다(모델은 부르지 않는다). 글과 프로젝트 화면에서 부른다.
+   * 이미 쓸 수 있는 상태를 알거나, 다시 물어도 소용없는 막힘을 알면 읽지 않는다
+   */
+  probe(): Promise<void>;
   cancelConsent(): void;
   clearNotice(): void;
   /** 오가는 요청을 끊는다(화면이 사라질 때) */
@@ -107,6 +123,11 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     state = { ...state, ...patch };
     listeners.forEach((l) => l());
   };
+  /** 기억한 상태로 첨부 허용을 다시 정한다. 막힘을 알면 꺼진다 */
+  const refreshAttach = () => {
+    const canAttach = !terminal && status !== null && attachAllowed(status);
+    if (canAttach !== state.canAttach) set({ canAttach });
+  };
 
   const turnsOf = (result: StatusResult) => (result.ok ? result.status.turnsRemaining : null);
 
@@ -122,6 +143,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     // 회수되거나 만료된 초대에는 남은 질문 수가 뜻이 없다. 안내 아래에 수를 남기지 않는다(C9K-469 L-b)
     if (problem.kind === "revoked" || problem.kind === "expired") set({ turnsRemaining: null });
     set({ notice: problemMessage(problem) });
+    refreshAttach();
     return "blocked";
   };
 
@@ -144,6 +166,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
       // 기억한 상태에도 남은 수를 반영한다. 0 이 되면 다음 질문은 보내기 전에 막혀 429 로 실패한 턴이 남지 않는다(리뷰 L1)
       if (status?.ok && turnsRemaining !== null) status = { ok: true, status: { ...status.status, turnsRemaining } };
       set({ busy: false, turnsRemaining });
+      refreshAttach();
       return "asked";
     }
     const problem = outcome.problem;
@@ -152,7 +175,8 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     if (problem.kind === "consent") {
       // 서버가 동의를 모른다(다른 탭에서 지웠거나 레코드가 바뀌었다). 판을 다시 연다
       status = null;
-      openConsent(question, { transfer: false, records: false }, attachment);
+      refreshAttach();
+      openConsent(question, { transfer: false, records: false });
       return "consent";
     }
     if (isTerminal(problem)) block(problem);
@@ -160,15 +184,27 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     return "failed";
   };
 
-  const openConsent = (question: string, given: ConsentState["given"], attachment?: QuestionAttachment) => {
-    set({ consent: { open: true, question, ...(attachment ? { attachment } : {}), given, sending: false, error: "" }, notice: "" });
+  const openConsent = (question: string, given: ConsentState["given"]) => {
+    set({ consent: { open: true, question, given, sending: false, error: "" }, notice: "" });
+  };
+
+  /** 상태를 읽어 기억한다. 일시적인 실패(연결)는 기억하지 않는다 */
+  const loadStatus = async (quiet = false): Promise<StatusResult> => {
+    // probe 는 조용히 읽는다. 떠 있는 안내를 지우지 않는다
+    set(quiet ? { busy: true } : { busy: true, notice: "" });
+    const loaded = await fetchChatStatus(deps.fetchFn);
+    set({ busy: false, turnsRemaining: turnsOf(loaded) });
+    if (loaded.ok || remembered(loaded.problem)) status = loaded;
+    if (!loaded.ok && remembered(loaded.problem)) terminal = loaded.problem;
+    refreshAttach();
+    return loaded;
   };
 
   const proceed = async (question: string, result: StatusResult, attachment?: QuestionAttachment): Promise<SubmitResult> => {
     const decision = decideBeforeAsk(result);
     if (decision.type === "blocked") return block(decision.problem);
     if (decision.type === "consent") {
-      openConsent(question, result.ok ? result.status.consent : { transfer: false, records: false }, attachment);
+      openConsent(question, result.ok ? result.status.consent : { transfer: false, records: false });
       return "consent";
     }
     return ask(question, attachment);
@@ -190,18 +226,12 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
       if (invalid) return block(invalid);
       if (terminal) return block(terminal);
       let current = status;
-      if (!current || !current.ok) {
-        set({ busy: true, notice: "" });
-        const loaded = await fetchChatStatus(deps.fetchFn);
-        set({ busy: false, turnsRemaining: turnsOf(loaded) });
-        // 일시적인 실패(연결)는 기억하지 않는다. 다음 질문에서 다시 읽는다
-        if (loaded.ok || remembered(loaded.problem)) status = loaded;
-        current = loaded;
-      }
+      // 일시적인 실패(연결)는 기억하지 않는다. 다음 질문에서 다시 읽는다
+      if (!current || !current.ok) current = await loadStatus();
       return proceed(question, current, attachment);
     },
 
-    async confirmConsent(items) {
+    async confirmConsent(items, attachment) {
       const consent = state.consent;
       if (!consent.open || consent.sending) return "busy";
       set({ consent: { ...consent, sending: true, error: "" } });
@@ -216,6 +246,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
       }
       status = result;
       set({ turnsRemaining: result.status.turnsRemaining });
+      refreshAttach();
       const decision = decideBeforeAsk(result);
       if (decision.type === "consent") {
         // 한 항목만 동의했다. 판을 연 채로 둔다(질문은 보내지 않는다)
@@ -223,7 +254,12 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
         return "consent";
       }
       set({ consent: CLOSED_CONSENT });
-      return proceed(consent.question, result, consent.attachment);
+      return proceed(consent.question, result, attachment);
+    },
+
+    async probe() {
+      if (terminal || status || state.busy || state.consent.sending) return;
+      await loadStatus(true);
     },
 
     cancelConsent() {
