@@ -123,6 +123,8 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
   // probe 가 익명을 받았는가. 이 탭이 살아 있는 동안 기억해 화면을 옮겨도 다시 묻지 않는다(초대 확인이 지운다)
   let probedAnonymous = false;
   let probing: Promise<void> | null = null;
+  // 쿠키의 세대. 초대 확인(inviteVerified)이 올린다. 옛 쿠키로 나간 probe 가 늦게 돌아오면 그 결과(익명 401 등)를 버린다(C9K-472)
+  let generation = 0;
   const listeners = new Set<() => void>();
 
   const set = (patch: Partial<InviteChatState>) => {
@@ -272,20 +274,27 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     probe() {
       if (terminal || status || probedAnonymous) return Promise.resolve();
       if (!probing) {
-        probing = (async () => {
+        const started = generation;
+        const current: Promise<void> = (async () => {
           const loaded = await fetchChatStatus(deps.fetchFn);
+          // 그사이 초대 확인이 새 쿠키를 받았다. 옛 쿠키의 판정은 버린다
+          if (started !== generation) return;
           // 그사이 질문 쪽이 상태를 읽었으면 그것을 둔다
           if (!status && !terminal) remember(loaded);
           if (!loaded.ok && loaded.problem.kind === "anonymous") probedAnonymous = true;
         })().finally(() => {
-          probing = null;
+          if (probing === current) probing = null;
         });
+        probing = current;
       }
       return probing;
     },
 
     inviteVerified() {
       // 새 쿠키다. 예전 쿠키로 알게 된 것(익명, 막힘, 상태)은 모두 버리고 다음에 다시 읽는다
+      generation += 1;
+      // 옛 쿠키로 나간 probe 를 기다리지 않는다. 다음 probe 는 새 쿠키로 다시 읽는다
+      probing = null;
       probedAnonymous = false;
       status = null;
       terminal = null;

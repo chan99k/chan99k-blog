@@ -20,6 +20,9 @@ import { inviteChat } from "./useInviteChat";
  */
 const PARAGRAPH_SELECTOR = 'article p[id^="p-"], article li[id^="p-"]';
 
+/** selectionchange 가 멈춘 뒤 읽기까지 기다리는 시간(ms). 핸들을 끄는 동안 매번 읽지 않게 모은다 */
+const SETTLE_MS = 300;
+
 /** 목록 항목 문단의 글자에서 빼는 중첩 목록. 빌드(src/lib/paragraphs.ts)가 같은 것을 뺀다 */
 function skipped(node: Node, paragraph: Element): boolean {
   for (let el = node.parentElement; el && el !== paragraph; el = el.parentElement) {
@@ -69,7 +72,9 @@ function rangesOf(range: Range): SelectionRangeInput[] {
  * 처음 긁은 순간에만 상태를 한 번 읽는다(handleSelection, 모델 호출 없음). 알기 전에는 꺼진 쪽이다(2026-12-04 소유자 결정).
  * enabled 가 꺼지면(막힘을 알게 됨) 붙어 있던 첨부를 내린다.
  *
- * 마우스를 떼거나 키(Shift+화살표)를 뗀 뒤 선택을 읽는다. 선택이 풀리는 것(입력 칸을 누르는 것)으로는 첨부를 지우지 않는다.
+ * 마우스를 떼거나 키(Shift+화살표, Ctrl/Cmd+A)를 뗀 뒤 선택을 읽는다. 그 밖의 선택 변화(모바일의 선택 핸들 조정, 키를
+ * 떼는 신호가 오지 않는 macOS 의 Cmd+A)는 selectionchange 를 잠시 모아 읽는다. 마우스나 손가락을 누르고 있는 동안은
+ * 끌기 중이라 읽지 않고 뗄 때 읽는다(C9K-472). 선택이 풀리는 것(입력 칸을 누르는 것)으로는 첨부를 지우지 않는다.
  * 첨부는 채팅바의 지우기 단추, 빈 입력 칸의 Backspace, 질문 보내기, 다른 화면으로 가기로만 사라진다.
  * 그림과 코드 블록은 문단 id 가 없어 고를 수 없다(범위 밖). 폰은 깨지지 않는 정도만 본다.
  */
@@ -91,8 +96,11 @@ export default function SelectionWatcher({ enabled }: { enabled: boolean }) {
       const ranges = rangesOf(selection.getRangeAt(0));
       return ranges.length === 0 ? null : buildAttachment(doc, ranges);
     };
+    // 이 화면의 효과가 살아 있는가. 상태를 읽는 동안 화면이 바뀌면 옛 doc 으로 첨부하지 않는다(C9K-472)
+    let alive = true;
     const read = () =>
       void handleSelection({
+        alive: () => alive,
         read: current,
         canAttach: () => inviteChat().getState().canAttach,
         probe: () => inviteChat().probe(),
@@ -109,16 +117,50 @@ export default function SelectionWatcher({ enabled }: { enabled: boolean }) {
       timers.add(id);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.shiftKey || e.key === "Shift") later();
+      const selectAll = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a";
+      if (e.shiftKey || e.key === "Shift" || selectAll) later();
     };
-    document.addEventListener("mouseup", later);
-    document.addEventListener("touchend", later);
+    // 누르고 있는 동안(끌어서 고르는 중)의 selectionchange 는 읽지 않는다. 뗄 때 mouseup, touchend 가 읽는다
+    let pressed = false;
+    let settle: number | undefined;
+    const cancelSettle = () => {
+      if (settle !== undefined) window.clearTimeout(settle);
+      settle = undefined;
+    };
+    const press = () => {
+      pressed = true;
+      cancelSettle();
+    };
+    const release = () => {
+      pressed = false;
+      later();
+    };
+    const onSelectionChange = () => {
+      if (pressed) return;
+      cancelSettle();
+      settle = window.setTimeout(() => {
+        settle = undefined;
+        read();
+      }, SETTLE_MS);
+    };
+    document.addEventListener("mousedown", press);
+    document.addEventListener("touchstart", press);
+    document.addEventListener("mouseup", release);
+    document.addEventListener("touchend", release);
+    document.addEventListener("touchcancel", release);
     document.addEventListener("keyup", onKeyUp);
+    document.addEventListener("selectionchange", onSelectionChange);
     return () => {
-      document.removeEventListener("mouseup", later);
-      document.removeEventListener("touchend", later);
+      alive = false;
+      document.removeEventListener("mousedown", press);
+      document.removeEventListener("touchstart", press);
+      document.removeEventListener("mouseup", release);
+      document.removeEventListener("touchend", release);
+      document.removeEventListener("touchcancel", release);
       document.removeEventListener("keyup", onKeyUp);
+      document.removeEventListener("selectionchange", onSelectionChange);
       timers.forEach((id) => window.clearTimeout(id));
+      cancelSettle();
     };
   }, [doc]);
 

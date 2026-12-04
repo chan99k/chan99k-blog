@@ -194,4 +194,46 @@ describe("게으른 probe: 본문을 긁을 때만 상태를 읽는다 (2026-12-
     await g.run();
     expect(g.attached).toEqual(["too_many"]);
   });
+
+  it("상태를 읽는 동안 선택이 바뀌면 그때의 선택을 첨부한다(처음 값이 아니다) (C9K-472)", async () => {
+    const f = fetchCounter(200, CONSENTED);
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    const before = buildAttachment("post:retry", [para("p-1", "처음 고른 글", "", "처음 고른 글")]) as AttachResult;
+    const after = buildAttachment("post:retry", [para("p-2", "나중에 고친 글", "", "나중에 고친 글")]) as AttachResult;
+    let current = before;
+    const attached: unknown[] = [];
+    await handleSelection({
+      read: () => current,
+      canAttach: () => chat.getState().canAttach,
+      probe: async () => {
+        await chat.probe();
+        // 응답을 기다리는 사이 방문자가 선택을 고쳤다
+        current = after;
+      },
+      attach: (a) => attached.push(a),
+      tooMany: () => attached.push("too_many"),
+    });
+    expect(attached).toEqual([after.ok && after.attachment]);
+  });
+
+  it("상태를 읽는 동안 화면이 바뀌면(alive 가 false) 첨부하지 않는다 (C9K-472)", async () => {
+    const f = fetchCounter(200, CONSENTED);
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    let alive = true;
+    const attached: unknown[] = [];
+    await handleSelection({
+      read: () => ok,
+      canAttach: () => chat.getState().canAttach,
+      probe: async () => {
+        await chat.probe();
+        alive = false;
+      },
+      attach: (a) => attached.push(a),
+      tooMany: () => attached.push("too_many"),
+      alive: () => alive,
+    });
+    expect(chat.getState().canAttach).toBe(true);
+    expect(attached).toEqual([]);
+  });
 });
+

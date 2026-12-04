@@ -105,12 +105,15 @@ export interface SelectionGateDeps {
   probe(): Promise<void>;
   attach(attachment: Attachment): void;
   tooMany(): void;
+  /** 이 선택을 읽기 시작한 화면이 아직 그대로인가. 상태를 읽는 동안 화면이 바뀌면 false 다(없으면 늘 true) */
+  alive?(): boolean;
 }
 
 /**
  * 본문에서 선택이 끝났을 때(마우스나 키를 뗐을 때) 할 일(2026-12-04 소유자 결정: 게으른 probe).
  * 본문 문단을 고르지 않았으면 아무것도 묻지 않는다. 그래서 읽기만 하는 방문자의 요청은 0건이다.
  * 처음 고른 순간 상태를 모르면 한 번 읽고, 쓸 수 있으면 그때의 선택을 다시 읽어 첨부한다.
+ * 읽는 동안 화면이 바뀌었으면(alive 가 false) 첨부하지 않는다.
  */
 export async function handleSelection(deps: SelectionGateDeps): Promise<void> {
   const first = deps.read();
@@ -119,6 +122,8 @@ export async function handleSelection(deps: SelectionGateDeps): Promise<void> {
     await deps.probe();
     if (!deps.canAttach()) return;
   }
+  // 상태를 읽는 동안 다른 화면으로 갔다. 옛 화면의 문서로 새 화면의 선택을 첨부하지 않는다
+  if (deps.alive && !deps.alive()) return;
   // 상태를 읽는 동안 선택이 바뀌었을 수 있다
   const result = deps.read();
   if (!result) return;
