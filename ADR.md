@@ -3351,7 +3351,7 @@ ADR-044 결정 4 는 빌드와 배포를 `workflow_dispatch` 로 돌리고 폰�
 3. **대상 커밋은 기본이 main 헤드다.** 롤백용으로 sha 를 받되 origin/main 의 조상(헤드 포함)만 허용한다(`scripts/deploy-target.mjs`). 배포 잡은 대상 커밋의 스크립트를 돌리므로, 이 워크플로가 main 에 들어오기 전 커밋으로는 롤백할 수 없다(렌더링 스크립트가 없어 렌더링 단계에서 실패한다). 그보다 오래된 상태로 되돌릴 때는 로컬 `npm run deploy -- --allow-unsynced` 나 Pages 도메인 되돌리기를 쓴다.
 4. **배포 단계는 로컬과 같은 `scripts/deploy.mjs` 를 `--ci` 로 부른다.** 단계 정의(`DEPLOY_STEPS`)와 업로드 실패 안내를 한 곳에 둔다. `--ci` 는 원격 동기 검사만 건너뛰고(3 이 대신한다), 미커밋 검사는 남긴다. GitHub Actions 밖에서는 `--ci` 를 거부한다. `--corpus-only` 는 velite 빌드 뒤 업로드만 다시 한다(워크플로 입력 `corpus_only`).
 5. **Cloudflare 토큰은 GitHub 시크릿 `CLOUDFLARE_API_TOKEN` 이다.** 권한은 이 계정으로 한정한 Workers Scripts 편집과 Workers KV Storage 편집이다. 계정 id 는 변수 `CLOUDFLARE_ACCOUNT_ID` 다. 배포 잡은 environment `production` 에서 돌고, environment 는 main 만 허용하며 소유자 승인을 필수로 건다. 테스트 잡은 시크릿을 읽지 않는다.
-6. **`wrangler.deploy.toml` 은 워크플로가 terraform 템플릿(`infra/terraform/templates/wrangler.deploy.toml.tftpl`)을 그대로 채워 만든다.** 사본 템플릿은 두지 않는다. `OWNER_EMAIL`, `ACCESS_AUD` 는 GitHub 시크릿, 나머지(worker 이름, KV id 5개, `ACCESS_TEAM_DOMAIN`, `ANTHROPIC_BASE_URL`)는 GitHub 변수다. 빈 값이나 채우지 못한 `${…}` 가 있으면 파일을 쓰지 않고 실패한다. 템플릿 변수, `wrangler.tf` 의 templatefile 키, 워크플로 입력이 어긋나면 테스트가 실패한다. 파일은 커밋하지 않고 내용을 로그에 찍지 않는다.
+6. **`wrangler.deploy.toml` 은 워크플로가 terraform 템플릿(`infra/terraform/templates/wrangler.deploy.toml.tftpl`)을 그대로 채워 만든다.** 사본 템플릿은 두지 않는다. `OWNER_EMAIL`, `ACCESS_AUD` 는 GitHub 시크릿, 나머지(worker 이름, KV id 5개, `ACCESS_TEAM_DOMAIN`, `ANTHROPIC_BASE_URL`)는 GitHub 변수다. `OWNER_EMAIL` 은 커밋된 `wrangler.toml` 에 이미 있는 공개 값이지만 실행 로그에서 가리려고 시크릿으로 둔다. 빈 값이나 채우지 못한 `${…}` 가 있으면 파일을 쓰지 않고 실패한다. `ANTHROPIC_BASE_URL` 도 비면 실패한다. 템플릿 주석은 "빈 문자열이면 직접 호출"이라고 하지만, Workers 에서 직접 호출하면 Anthropic 엣지가 403 으로 막고(`infra/terraform/variables.tf` 주석), GitHub 변수는 빈 문자열을 등록할 수 없어 미등록과 구분되지 않는다. 템플릿 변수, `wrangler.tf` 의 templatefile 키, 워크플로 입력이 어긋나면 테스트가 실패한다. 파일은 커밋하지 않고 내용을 로그에 찍지 않는다.
 7. **배포는 겹치지 않는다.** concurrency 그룹 하나에 `cancel-in-progress: false` 다. `wrangler deploy` 와 KV 업로드 중간에 끊지 않는다.
 8. **로컬 `npm run deploy` 는 비상용으로 남긴다.** Actions 나 GitHub 가 막혔을 때 쓴다. 가드(미커밋 검사, 원격 동기 검사)는 그대로다.
 
@@ -3369,7 +3369,6 @@ ADR-044 결정 4 는 빌드와 배포를 `workflow_dispatch` 로 돌리고 폰�
 - 배포 한 번에 테스트와 빌드가 돌아 Actions 분을 쓴다. 비공개 레포라 무료 한도에서 빠진다.
 - `wrangler deploy` 는 바인딩 목록에 `[vars]` 값을 출력한다. 시크릿으로 둔 두 값은 GitHub 가 가리고, KV id 와 worker 이름은 실행 로그에 보인다. 레포가 비공개라 접근 권한자만 로그를 보므로 수용한다(2026-12-04).
 - `deploy.mjs --ci` 한 프로세스가 빌드부터 업로드까지 이어서 돌기 때문에, 빌드 중에도 Cloudflare 토큰이 환경에 있다. 빌드 도구와 npm 의존성 코드가 토큰을 읽을 수 있다. 빌드 단계에서 토큰을 env 에서 빼는 일은 후속으로 넘긴다.
-- `ANTHROPIC_BASE_URL` 이 비면 렌더링이 실패한다. terraform 기본값은 빈 문자열이지만 Workers 에서 직접 호출하면 403 이 나고, GitHub 변수는 빈 값으로 등록할 수도 없어 이대로 둔다.
 - Next 빌드가 읽는 `NEXT_PUBLIC_GISCUS_*` 는 `Giscus.tsx` 의 `process.env` 에서만 오고 레포에 기본값이 없다. 로컬 빌드는 gitignore 된 `.env*` 에서 받는 것으로 보이고, 워크플로는 같은 이름의 GitHub 변수로 받는다(등록을 권한다). 비어 있으면 댓글 위젯이 빈 id 로 빌드된다. 레포가 지금 비공개라 Giscus 댓글이 라이브에서 동작하는지부터 확인이 필요하다.
 
 **확인하지 못한 것**: 실제 실행(시크릿과 environment 가 아직 없다), 계정 한정 토큰으로 `wrangler deploy` 가 계정 조회 없이 끝나는지(`CLOUDFLARE_ACCOUNT_ID` 를 넘기므로 될 것으로 본다), GitHub 모바일 앱에서의 수동 실행.
