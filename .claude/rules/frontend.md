@@ -80,3 +80,34 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지
 - 팔레트는 `globals.css`가 유일한 정의다. 면접 UI가 Next로 흡수되면서(2026-08-15)
   SPA의 팔레트 사본과 이중정의 부채가 함께 사라졌다
+
+### 폭 토큰 3티어
+
+폭은 `globals.css` `@theme` 의 토큰으로 정한다. 신규 코드는 임의 px 나 rem 을 `max-w-[...]` 에 쓰지 않는다.
+
+| 토큰 | 값 | 쓰는 곳 |
+|------|----|---------|
+| `--width-narrow` | 640px | 폼, 404, 정의형 값 컬럼 |
+| `--width-content` | 860px | 본문 읽기 폭 (글 상세, 프로젝트 상세의 article, `/write` 안내 화면) |
+| `--width-wide` | 1200px | 목록, 그리드, 페이지 셸 |
+
+- 페이지 구조는 둘로 나뉜다. 목록과 프로젝트 상세는 `--width-wide` 래퍼에 좌우 여백
+  `--spacing-page-mobile` / `--spacing-page` 를 두고, 프로젝트 상세는 그 안쪽 article 에 content 폭을 건다.
+  글 상세(`blog/[slug]`)는 wide 래퍼 없이 article 자체가 content 폭과 여백을 함께 가진다
+- 셸 크기 토큰 `--width-rail`, `--width-sidebar`, `--height-topbar` 는 폭 3티어와 별개다.
+  콘텐츠 폭을 거기서 빼 쓰지 않는다
+- 알려진 부채(기존 예외, 코드는 아직 고치지 않았다):
+  - 면접 계열 화면의 `max-w-[720px]` (`InterviewEntry`, `history/HistoryScreen`, `review/ReviewScreen`,
+    `today/TodayQuestion`)와 narrow 와 같은 값을 하드코딩한 `max-w-[640px]` (`InterviewEntry`)
+  - 텍스트 measure 용 `max-w-[34rem]`, `[38rem]` (`InterviewEntry`, `QuestionSpotlight`)
+  - `globals.css` 안의 `max-width` 860px, 1040px, `min(720px, 100%)`
+
+### 셸 flex 함정: mx-auto 자식에는 w-full
+
+`.shell-main` 은 `flex-direction: column` 이다(`globals.css`). 부모가 column flex 이면
+`mx-auto` 가 걸린 자식은 `align-self: stretch` 가 적용되지 않고 내용 폭에 맞춰 줄어든다(shrink-to-fit).
+`max-w-[var(--width-*)]` 만 쓰면 내용이 짧은 페이지가 가운데에서 좁게 쪼그라든다.
+
+- 부모가 flex 또는 grid 이면(`main` 의 직계 자식 포함) `mx-auto` 와 함께 `w-full` 을 붙인다.
+  인라인 스타일이면 `width: "100%"`
+- 부모가 일반 block 이면 해당 없다
