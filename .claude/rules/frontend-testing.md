@@ -14,7 +14,7 @@ paths:
 
 Vitest 도입됨 (대상: `content.ts` draft 필터링, `metadata.ts` 메타 생성). 건수는 `npm test` 결과를 본다.
 main 직커밋 + 로컬 워킹트리를 그대로 배포하는 구조(push는 배포가 아니다, `git.md`)이므로 **빌드+테스트 통과가 안전망**이다.
-CI가 없어 검증은 전부 로컬 책임이다.
+CI(GitHub Actions `test.yml`)가 push 와 PR 마다 `npm test`, eslint 를 돌리지만 배포를 막지 않는다. 커밋 전 검증은 여전히 로컬 책임이다.
 
 ## 커밋 전 필수 검증
 
