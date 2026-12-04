@@ -77,6 +77,8 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - Tailwind CSS 4 — 디자인 토큰은 `src/app/globals.css`의 `@theme` 블록에 정의 (별도 config 파일 없음)
 - 색상·타이포는 ADR-005/006/009 팔레트를 따른다. 임의 hex 하드코딩 금지
 - 다크모드는 hydration-safe 패턴 유지 (`suppressHydrationWarning` + 인라인 스크립트)
-- 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지
+- 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지.
+  `next/font/google` 도 금지(빌드마다 Google Fonts 접속이 필요해 받기 실패가 빌드 실패가 된다, C9K-421).
+  글꼴을 추가하면 지금 쓰는 굵기·서브셋만 넣고 OFL 라이선스 파일을 같은 폴더에 둔다
 - 팔레트는 `globals.css`가 유일한 정의다. 면접 UI가 Next로 흡수되면서(2026-08-15)
   SPA의 팔레트 사본과 이중정의 부채가 함께 사라졌다
