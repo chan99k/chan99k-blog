@@ -34,7 +34,7 @@ paths:
 ## 빌드 파이프라인
 
 ```bash
-npm run build   # velite build && next build (2단계, 순서 고정)
+npm run build   # velite build --strict && next build (2단계, 순서 고정)
 ```
 
 - Turbopack은 webpack() 훅을 무시하므로 Velite는 반드시 선행 별도 실행 (ADR-031)

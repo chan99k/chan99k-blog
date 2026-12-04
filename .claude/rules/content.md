@@ -52,7 +52,7 @@ paths:
   `status`(기본 draft), `updatedAt`. 본문이 미리 쓴 답이다. 스키마는 `velite.config.ts` 가 SSOT
 - **FAQ 의 실제 내용은 소유자가 쓴다.** AI 는 예시를 draft 로만 넣고 발행하지 않는다
 - 출처는 본문의 링크다: `[글자](/blog/<slug>#<문단 id 나 섹션 id>)`, `/projects/<slug>#...` 도 같다.
-  빌드가 문단 id 로 풀고, 없는 글이나 발행 전 글을 가리키면 `velite build` 가 실패한다.
+  빌드가 문단 id 로 풀고, 없는 글이나 발행 전 글을 가리키면 `npm run velite` 가 실패한다.
   가리킨 글이 `updatedAt` 보다 나중에 고쳐졌으면 경고한다
 - 문단 id 는 `p-<섹션 id>-<순번>` 이다(`src/lib/paragraphs.ts`). 글을 고치면 id 가 밀릴 수 있으므로
   FAQ 를 쓴 뒤 글을 고쳤다면 링크가 아직 같은 문단을 가리키는지 본다
