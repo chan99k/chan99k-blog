@@ -65,7 +65,7 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 
 - **Server Component가 기본.** `'use client'`는 상호작용이 필요한 말단에만
   (현재: 셸 `shell/*`, 채팅바 `chat/*`, `board/CardRow`, `TableOfContents`, `Giscus`,
-  `home/InviteNotice`, 면접 `interview/*`, 오늘의 질문 `today/*`)
+  `home/InviteNotice`, 면접 `interview/*`, 오늘의 질문 `today/*`, 운영 화면 `ops/*`)
 - 목록 페이지 패턴: 서버 페이지가 데이터를 조회해 카드 게시판(`board/*`)에 props로 전달.
   셸처럼 클라이언트에서 목록이 필요한 곳은 `/shell-index.json` 을 받아 쓴다
   (`@/lib/content` 를 클라이언트 컴포넌트에서 import 하면 draft 원본이 번들에 박힌다)

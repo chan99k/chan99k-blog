@@ -1,4 +1,4 @@
-import type { KeyRecord } from "../domain/access/KeyRecord";
+import type { KeyRecord, ReviewerKeyRecord } from "../domain/access/KeyRecord";
 import type { UsageSnapshot } from "../domain/access/UsagePolicy";
 import type { Drill } from "../domain/drill/Drill";
 import type { DrillCursor } from "../domain/drill/DrillCursor";
@@ -351,6 +351,47 @@ export interface ChatGate {
 export interface ChatRecordStore {
   saveTurn(record: ChatTurnRecord, retainUntil: Date): Promise<void>;
   saveUnanswered(question: UnansweredQuestion, retainUntil: Date): Promise<void>;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 운영 화면 (조각 8, C9K-434). 소유자만 부른다(routes/ops.ts 의 authMiddleware + ownerOnly).
+// 채팅 기록을 읽고 초대 링크마다 지운다. 새 저장 위치는 없다: 조각 5 가 쓴 키를 읽고 지우기만 한다
+// ─────────────────────────────────────────────────────────────
+
+/** KEYS 의 초대 레코드 목록과 삭제. 쓰기(회수)는 KeyStore.save 로 한다(만료 기한을 거는 곳이 거기다) */
+export interface InviteDirectory {
+  /** `invite:` 접두사의 reviewer 레코드 전부. 읽을 수 없거나 reviewer 가 아닌 값은 건너뛴다 */
+  list(): Promise<ReviewerKeyRecord[]>;
+  /** 레코드를 지운다. 없어도 성공이다. owner 레코드는 지우지 않는다(호출부가 막고 어댑터도 접두사로 막는다) */
+  remove(keyId: string): Promise<void>;
+}
+
+/** 조각 5 가 DRILLS 에 남긴 채팅 기록(chat-turn:, unanswered:)을 읽고 지운다 */
+export interface ChatRecordAdmin {
+  /** 모든 초대 링크의 턴 기록 */
+  listTurns(): Promise<ChatTurnRecord[]>;
+  /** 이 초대 링크의 턴 기록만 지운다. 지운 개수를 준다. 다른 링크의 키는 건드리지 않는다 */
+  removeTurns(keyId: string): Promise<number>;
+  listUnanswered(): Promise<UnansweredQuestion[]>;
+}
+
+/** COUNTERS 의 초대 링크마다 집계(turn:<keyId>:<uuid>). 전역 월 예산(budget:)은 건드리지 않는다 */
+export interface UsageAdmin {
+  /** 이 초대 링크의 집계 키를 모두 지운다. 지운 개수를 준다 */
+  clear(keyId: string): Promise<number>;
+}
+
+/** 초대 링크마다의 줄(ChatKeyGate) 상태 */
+export interface ChatGateAdmin {
+  /** 줄이 센 사용 턴 수. 상태가 없으면 0 */
+  used(keyId: string): Promise<number>;
+  /** 상태(사용 턴 수, 잠금, 마지막 질문 시각)와 지우기 알람을 모두 지운다 */
+  reset(keyId: string): Promise<void>;
+}
+
+/** 채팅 몫의 이번 달 지출(정산 + 잡아 둔 금액, 원). 읽기만 한다 */
+export interface ChatSpendReader {
+  spent(now: Date): Promise<number>;
 }
 
 export type ChatContentBlock =

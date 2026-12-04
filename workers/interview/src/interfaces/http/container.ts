@@ -5,7 +5,11 @@ import type {
   ChatGate,
   ChatLedger,
   ChatModel,
+  ChatGateAdmin,
+  ChatRecordAdmin,
   ChatRecordStore,
+  ChatSpendReader,
+  InviteDirectory,
   PublicCorpus,
   CorpusReader,
   DrillSelector,
@@ -19,25 +23,31 @@ import type {
   PostStore,
   SessionRecordStore,
   SessionStore,
+  UsageAdmin,
   UsageCounter,
 } from "../../application/ports";
 import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
-import { durableChatGate, durableChatLedger } from "../../infrastructure/chat/ChatDurableObjects";
+import {
+  durableChatGate,
+  durableChatGateAdmin,
+  durableChatLedger,
+  durableChatSpend,
+} from "../../infrastructure/chat/ChatDurableObjects";
 import { claudeChatModel } from "../../infrastructure/claude/ClaudeChatModel";
 import { claudeInterviewerModel } from "../../infrastructure/claude/ClaudeInterviewerModel";
 import { cyclicDrillSelector } from "../../infrastructure/drill/CyclicDrillSelector";
 import { hmacInviteTokenReader } from "../../infrastructure/crypto/InviteToken";
 import { relayFetch } from "../../infrastructure/egress/EgressRelay";
 import { kvBudgetLedger } from "../../infrastructure/kv/KvBudgetLedger";
-import { kvChatRecordStore } from "../../infrastructure/kv/KvChatRecordStore";
+import { kvChatRecordAdmin, kvChatRecordStore } from "../../infrastructure/kv/KvChatRecordStore";
 import { kvPublicCorpus } from "../../infrastructure/kv/KvPublicCorpus";
 import { kvCandidateStore } from "../../infrastructure/kv/KvCandidateStore";
 import { kvCorpusReader } from "../../infrastructure/kv/KvCorpusReader";
 import { kvDrillStore } from "../../infrastructure/kv/KvDrillStore";
-import { kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
+import { kvInviteDirectory, kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
 import { kvSessionRecordStore } from "../../infrastructure/kv/KvSessionRecordStore";
 import { kvSessionStore } from "../../infrastructure/kv/KvSessionStore";
-import { kvUsageCounter } from "../../infrastructure/kv/KvUsageCounter";
+import { kvUsageAdmin, kvUsageCounter } from "../../infrastructure/kv/KvUsageCounter";
 import { slackNotifier } from "../../infrastructure/slack/SlackNotifier";
 import type { Env } from "../../types";
 
@@ -80,6 +90,22 @@ export interface Container {
    * 자유 질문과 동의를 404 로 끝내고 모델을 부르지 않는다. 로컬 연습 런타임(local/server.ts)도 채우지 않는다.
    */
   chat?: ChatPorts;
+  /**
+   * 운영 화면(조각 8, C9K-434). 채팅 기록을 읽고 초대 링크마다 지운다. 채팅 플래그와 상관없이 워커가 채운다:
+   * 채팅을 끈 뒤에도 남은 기록을 보고 지울 수 있어야 한다(처리방침의 삭제 요청). 로컬 연습 런타임은 채우지 않아
+   * routes/ops.ts 가 404 로 끝난다. 소유자 검사는 라우트가 한다
+   */
+  ops?: OpsPorts;
+}
+
+export interface OpsPorts {
+  invites: InviteDirectory;
+  chatRecords: ChatRecordAdmin;
+  usageAdmin: UsageAdmin;
+  /** 줄 DO 바인딩이 없으면 비어 있다 */
+  gate?: ChatGateAdmin;
+  /** 장부 DO 바인딩이 없으면 비어 있다 */
+  chatSpend?: ChatSpendReader;
 }
 
 export interface ChatPorts {
@@ -118,6 +144,13 @@ export function containerFor(env: Env): Container {
       ? slackNotifier(env.SLACK_DRILL_WEBHOOK_URL)
       : unconfiguredNotifier,
     chat: chatPortsFor(env),
+    ops: {
+      invites: kvInviteDirectory(env.KEYS),
+      chatRecords: kvChatRecordAdmin(env.DRILLS),
+      usageAdmin: kvUsageAdmin(env.COUNTERS),
+      ...(env.CHAT_GATE ? { gate: durableChatGateAdmin(env.CHAT_GATE) } : {}),
+      ...(env.CHAT_BUDGET ? { chatSpend: durableChatSpend(env.CHAT_BUDGET) } : {}),
+    },
   };
 }
 
