@@ -111,8 +111,8 @@ next.config.ts:  turbopack: false
 | Asset Type | Location | Served From |
 |-----------|----------|-------------|
 | MDX images | `public/static/` | Cloudflare CDN (via Pages) |
-| Fonts (Pretendard) | `node_modules/@fontsource/` | Bundled in CSS |
-| Fonts (JetBrains, IBM Plex) | Google Fonts CDN | `next/font/google` optimized |
+| Fonts (JetBrains Mono, Pretendard latin) | `src/fonts/` (self-host) | `next/font/local`, bundled into `_next/static/media` |
+| Fonts (Pretendard Variable, IBM Plex Sans KR) | `src/fonts/` (self-host, unicode-range CSS) | CSS imported in `layout.tsx`, bundled into `_next/static/media` |
 | Favicon, OG image | `public/` | Cloudflare CDN |
 
 ### 1.7 Cost (Phase 1)
