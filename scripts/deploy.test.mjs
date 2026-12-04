@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG, CI_FLAG, CORPUS_ONLY_FLAG, CORPUS_ONLY_STEPS, parseMode } from './deploy.mjs'
+import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG, CI_FLAG, CORPUS_ONLY_FLAG, CORPUS_ONLY_STEPS, parseMode, stepEnv, execStep, CLOUDFLARE_ENV_PATTERN } from './deploy.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -466,6 +466,57 @@ describe('배포 단계', () => {
   it('빌드와 배포의 실패 안내에는 업로드 문구가 없다', () => {
     const build = DEPLOY_STEPS.find((s) => s.name === 'build')
     expect(failureMessage(build, 1)).not.toContain('CORPUS')
+  })
+})
+
+describe('단계별 Cloudflare 자격 env (C9K-486)', () => {
+  const CREDS = {
+    CLOUDFLARE_API_TOKEN: 'tok',
+    CLOUDFLARE_ACCOUNT_ID: 'acc',
+    CLOUDFLARE_API_KEY: 'key',
+    CLOUDFLARE_EMAIL: 'e',
+    CF_API_TOKEN: 'legacy',
+    CF_ACCOUNT_ID: 'legacy-acc',
+  }
+  const BASE = { PATH: '/usr/bin', HOME: '/home/x', GITHUB_ACTIONS: 'true', NODE_ENV: 'production' }
+  const env = { ...BASE, ...CREDS }
+
+  it('자격 env 를 받는 단계는 wrangler deploy 와 CORPUS 업로드뿐이다', () => {
+    expect(DEPLOY_STEPS.filter((s) => s.cloudflare).map((s) => s.name)).toEqual(['deploy', 'corpus'])
+    expect(CORPUS_ONLY_STEPS.filter((s) => s.cloudflare).map((s) => s.name)).toEqual(['corpus'])
+  })
+
+  it('빌드 단계(velite, next build, check-draft-leak)에는 자격 env 가 하나도 가지 않는다', () => {
+    const build = DEPLOY_STEPS.find((s) => s.name === 'build')
+    const velite = CORPUS_ONLY_STEPS.find((s) => s.name === 'velite')
+    for (const step of [build, velite]) {
+      const passed = stepEnv(step, env)
+      for (const key of Object.keys(CREDS)) expect(passed, `${step.name} 에 ${key}`).not.toHaveProperty(key)
+      expect(Object.keys(passed).filter((k) => CLOUDFLARE_ENV_PATTERN.test(k))).toEqual([])
+      // 나머지 env 는 그대로 넘긴다 (PATH 가 없으면 npm 을 못 찾는다)
+      expect(passed).toEqual(BASE)
+    }
+  })
+
+  it('wrangler 단계에는 받은 env 를 그대로 넘긴다 (로컬 동작과 CI 배포가 바뀌지 않는다)', () => {
+    for (const step of DEPLOY_STEPS.filter((s) => s.cloudflare)) expect(stepEnv(step, env)).toBe(env)
+  })
+
+  it('허용 표시가 없는 새 단계는 기본으로 토큰을 받지 못한다', () => {
+    expect(stepEnv({ name: 'new', cmd: 'x', args: [] }, env)).toEqual(BASE)
+  })
+
+  it('받은 env 를 고치지 않는다', () => {
+    const copy = { ...env }
+    stepEnv(DEPLOY_STEPS[0], env)
+    expect(env).toEqual(copy)
+  })
+
+  it('실제 자식 프로세스에서도 빌드 단계는 토큰을 보지 못하고 배포 단계는 본다', () => {
+    const probe = ['-e', 'process.exit(process.env.CLOUDFLARE_API_TOKEN || process.env.CF_API_TOKEN ? 3 : 0)']
+    const asStep = (name) => ({ ...DEPLOY_STEPS.find((s) => s.name === name), cmd: process.execPath, args: probe, cwd: undefined })
+    expect(execStep(asStep('build'), { ...process.env, ...CREDS })).toBe(0)
+    expect(execStep(asStep('deploy'), { ...process.env, ...CREDS })).toBe(3)
   })
 })
 
