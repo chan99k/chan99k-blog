@@ -3031,6 +3031,8 @@ D        구조가 안 맞다. 미루면 비용이 붙는다
 
 **상태**: 확정 (2026-12-01). 구현은 미착수. ADR-034(같은 오리진 전제)와 ADR-040(Keystatic 선택)을 부분 개정한다
 
+**ADR-048로 부분 개정** (2026-12-04): 결정 4 의 워크플로를 토글보다 먼저, 소유자가 수동 실행하는 배포의 기본 경로로 둔다. 로컬 `npm run deploy` 는 비상용으로 남긴다
+
 **맥락**
 
 글을 쓰고 발행하는 길은 Mac의 로컬 `/write`와 `npm run deploy`뿐이다. 폰에서는 쓸 수도 발행할 수도 없다. C9K-366이 이 문제를 열었고, 지도 C9K-368의 티켓 10개(C9K-369~376, 378, 379)로 결정을 모았다. 각 결정의 근거와 대안은 해당 티켓 댓글에 있다. 이 ADR은 되돌리기 어려운 것만 묶어 남긴다.
@@ -3329,3 +3331,44 @@ Worker에서 Redis까지 [W1-W3]
 - [E2] https://developers.cloudflare.com/workers-ai/models/
 - [E3] https://developers.cloudflare.com/workers-ai/platform/pricing/
 - [E4] https://docs.voyageai.com/docs/pricing
+
+---
+
+## ADR-048. 배포는 소유자가 GitHub Actions 에서 수동 실행한다: 발행 토글보다 실행 버튼을 먼저 둔다
+
+**상태**: 확정 (2026-12-04, C9K-474). ADR-044 결정 4 를 부분 개정한다. ADR-034 "push 는 배포가 아니다"는 그대로다
+
+**맥락**
+
+배포 경로는 로컬 `npm run deploy` 하나였다(가드, 빌드, `wrangler deploy`, CORPUS KV 업로드). 이 방식은 세 가지로 실패한다. 뒤처진 로컬 main 이 옛 코드를 내보냈고(C9K-462, 2026-12-03), 워킹트리를 그대로 내보내 허용 목록에 없는 미커밋 파일을 놓칠 수 있고, 배포가 노트북 한 대의 wrangler 로그인과 terraform 이 만든 `wrangler.deploy.toml` 에 묶여 있다.
+
+ADR-044 결정 4 는 빌드와 배포를 `workflow_dispatch` 로 돌리고 폰의 발행 토글이 K3s 쓰기 API 를 거쳐 이를 부르게 했다. 그 경로(Tunnel, Access 서비스 토큰, 쓰기 API)는 아직 하나도 없다. 결정 9 는 중간 단계로 "워크플로만 먼저 만들고 수동 실행"을 적어 두었다.
+
+**결정**
+
+1. **배포의 기본 경로는 `.github/workflows/deploy.yml` 이고 소유자가 수동으로 실행한다.** 트리거는 `workflow_dispatch` 하나다. push 와 pull_request 로는 배포하지 않는다(`scripts/deploy-workflow.test.mjs` 가 검사한다). 나중에 발행 토글이 생기면 같은 워크플로를 API 로 부른다. 토글은 이 버튼을 대체하지 않고 앞에 붙는다.
+2. **순서**: 대상 커밋 확인, 테스트(루트, 워커), 승인, `npm run build`(velite --strict, next build, check-draft-leak), `wrangler deploy`, CORPUS KV 업로드. 테스트나 누출 검사가 실패하면 `wrangler deploy` 전에 멈춘다.
+3. **대상 커밋은 기본이 main 헤드다.** 롤백용으로 sha 를 받되 origin/main 의 조상(헤드 포함)만 허용한다(`scripts/deploy-target.mjs`). 배포 잡은 대상 커밋의 스크립트를 돌리므로, 이 워크플로가 main 에 들어오기 전 커밋으로는 롤백할 수 없다(렌더링 스크립트가 없어 렌더링 단계에서 실패한다). 그보다 오래된 상태로 되돌릴 때는 로컬 `npm run deploy -- --allow-unsynced` 나 Pages 도메인 되돌리기를 쓴다.
+4. **배포 단계는 로컬과 같은 `scripts/deploy.mjs` 를 `--ci` 로 부른다.** 단계 정의(`DEPLOY_STEPS`)와 업로드 실패 안내를 한 곳에 둔다. `--ci` 는 원격 동기 검사만 건너뛰고(3 이 대신한다), 미커밋 검사는 남긴다. GitHub Actions 밖에서는 `--ci` 를 거부한다. `--corpus-only` 는 velite 빌드 뒤 업로드만 다시 한다(워크플로 입력 `corpus_only`).
+5. **Cloudflare 토큰은 GitHub 시크릿 `CLOUDFLARE_API_TOKEN` 이다.** 권한은 이 계정으로 한정한 Workers Scripts 편집과 Workers KV Storage 편집이다. 계정 id 는 변수 `CLOUDFLARE_ACCOUNT_ID` 다. 배포 잡은 environment `production` 에서 돌고, environment 는 main 만 허용하며 소유자 승인을 필수로 건다. 테스트 잡은 시크릿을 읽지 않는다.
+6. **`wrangler.deploy.toml` 은 워크플로가 terraform 템플릿(`infra/terraform/templates/wrangler.deploy.toml.tftpl`)을 그대로 채워 만든다.** 사본 템플릿은 두지 않는다. `OWNER_EMAIL`, `ACCESS_AUD` 는 GitHub 시크릿, 나머지(worker 이름, KV id 5개, `ACCESS_TEAM_DOMAIN`, `ANTHROPIC_BASE_URL`)는 GitHub 변수다. `OWNER_EMAIL` 은 커밋된 `wrangler.toml` 에 이미 있는 공개 값이지만 실행 로그에서 가리려고 시크릿으로 둔다. 빈 값이나 채우지 못한 `${…}` 가 있으면 파일을 쓰지 않고 실패한다. `ANTHROPIC_BASE_URL` 도 비면 실패한다. 템플릿 주석은 "빈 문자열이면 직접 호출"이라고 하지만, Workers 에서 직접 호출하면 Anthropic 엣지가 403 으로 막고(`infra/terraform/variables.tf` 주석), GitHub 변수는 빈 문자열을 등록할 수 없어 미등록과 구분되지 않는다. 템플릿 변수, `wrangler.tf` 의 templatefile 키, 워크플로 입력이 어긋나면 테스트가 실패한다. 파일은 커밋하지 않고 내용을 로그에 찍지 않는다.
+7. **배포는 겹치지 않는다.** concurrency 그룹 하나에 `cancel-in-progress: false` 다. `wrangler deploy` 와 KV 업로드 중간에 끊지 않는다.
+8. **로컬 `npm run deploy` 는 비상용으로 남긴다.** Actions 나 GitHub 가 막혔을 때 쓴다. 가드(미커밋 검사, 원격 동기 검사)는 그대로다.
+
+**기각**
+
+- **`wrangler.deploy.toml` 커밋**: 실제 KV namespace id 5개와 `ACCESS_AUD` 가 레포에 들어간다. 커밋된 `workers/interview/wrangler.toml` 은 이 값들을 placeholder 로만 둔다. `OWNER_EMAIL` 은 그 파일에 이미 평문으로 있어 근거가 아니다. 시크릿으로 받는 것은 실행 로그에서 가리기 위해서다.
+- **CI 에서 `terraform apply`**: state backend 와 자격이 더 필요하고, 배포마다 인프라를 건드린다.
+- **워크플로가 빌드와 배포 명령을 직접 나열**: 단계 순서와 업로드 실패 안내가 로컬과 갈라진다. 로컬 경로는 비상용이라 드물게 쓰이고, 갈라져도 늦게 알게 된다.
+- **로컬 `npm run deploy` 폐기**: GitHub 장애나 토큰 문제 때 배포할 길이 없어진다.
+
+**결과**
+
+- 배포되는 것은 커밋된 main 의 커밋뿐이다. 미커밋 변경과 뒤처진 로컬 main 이 라이브에 나가는 실패 모드는 기본 경로에서 사라진다. 비상용 로컬 경로에는 남고 가드가 막는다.
+- main 에 들어간 코드 커밋은 다음 배포 때 함께 나간다(ADR-044 결과와 같다).
+- 배포 한 번에 테스트와 빌드가 돌아 Actions 분을 쓴다. 비공개 레포라 무료 한도에서 빠진다.
+- `wrangler deploy` 는 바인딩 목록에 `[vars]` 값을 출력한다. 시크릿으로 둔 두 값은 GitHub 가 가리고, KV id 와 worker 이름은 실행 로그에 보인다. 레포가 비공개라 접근 권한자만 로그를 보므로 수용한다(2026-12-04).
+- `deploy.mjs --ci` 한 프로세스가 빌드부터 업로드까지 이어서 돌기 때문에, 빌드 중에도 Cloudflare 토큰이 환경에 있다. 빌드 도구와 npm 의존성 코드가 토큰을 읽을 수 있다. 빌드 단계에서 토큰을 env 에서 빼는 일은 후속으로 넘긴다.
+- Next 빌드가 읽는 `NEXT_PUBLIC_GISCUS_*` 는 `Giscus.tsx` 의 `process.env` 에서만 오고 레포에 기본값이 없다. 로컬 빌드는 gitignore 된 `.env*` 에서 받는 것으로 보이고, 워크플로는 같은 이름의 GitHub 변수로 받는다(등록을 권한다). 비어 있으면 댓글 위젯이 빈 id 로 빌드된다. 레포가 지금 비공개라 Giscus 댓글이 라이브에서 동작하는지부터 확인이 필요하다.
+
+**확인하지 못한 것**: 실제 실행(시크릿과 environment 가 아직 없다), 계정 한정 토큰으로 `wrangler deploy` 가 계정 조회 없이 끝나는지(`CLOUDFLARE_ACCOUNT_ID` 를 넘기므로 될 것으로 본다), GitHub 모바일 앱에서의 수동 실행.

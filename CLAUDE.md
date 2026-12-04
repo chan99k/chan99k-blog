@@ -23,14 +23,16 @@ npm run build    # velite build --strict && next build, 커밋 전 필수 통과
 npx eslint .     # lint
 ```
 
-주의: `git push`는 배포가 아니다 (2026-08-17 전환, ADR-034). 라이브 반영은 명시적으로 친다:
+주의: `git push`는 배포가 아니다 (2026-08-17 전환, ADR-034). 배포는 소유자가 GitHub Actions 의
+`deploy` 워크플로를 수동 실행하거나(기본, ADR-048), 비상시 로컬에서 친다:
 
 ```bash
-npm run deploy
+npm run deploy   # 비상용. 워킹트리를 그대로 내보낸다
 ```
 
-배포는 워킹트리를 그대로 내보낸다. `npm run deploy`가 빌드 입력의 미커밋 변경을 거부하고,
-통과하면 build 와 wrangler deploy 를 잇는다. 상세는 `git.md`.
+워크플로는 main 헤드(또는 롤백용으로 main 의 이전 커밋)를 테스트, 빌드한 뒤 소유자 승인을 받고 배포한다.
+로컬 `npm run deploy`는 빌드 입력의 미커밋 변경과 원격 뒤처짐을 거부하고, 통과하면 build 와 wrangler deploy 를
+잇는다. 에이전트는 어느 쪽도 실행하지 않는다. 상세는 `git.md`.
 
 ## Agent skills
 
