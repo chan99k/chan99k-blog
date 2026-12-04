@@ -79,6 +79,8 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - 다크모드는 hydration-safe 패턴 유지 (`suppressHydrationWarning` + 인라인 스크립트)
 - 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지.
   `next/font/google` 도 금지(빌드마다 Google Fonts 접속이 필요해 받기 실패가 빌드 실패가 된다, C9K-421).
-  글꼴을 추가하면 지금 쓰는 굵기·서브셋만 넣고 OFL 라이선스 파일을 같은 폴더에 둔다
+  글꼴을 추가하면 지금 쓰는 굵기와 스타일만 넣고 OFL 라이선스 파일을 같은 폴더에 둔다. 서브셋은 `next/font/google` 의
+  `subsets` 가 preload 범위일 뿐이라 실제 포함 범위(화면에 그리는 글리프 전부, 예: 한글 조각)를 기준으로 정한다.
+  `next/font/local` 은 unicode-range 를 못 받으므로 조각이 여럿이면 Pretendard 처럼 CSS 로 둔다
 - 팔레트는 `globals.css`가 유일한 정의다. 면접 UI가 Next로 흡수되면서(2026-08-15)
   SPA의 팔레트 사본과 이중정의 부채가 함께 사라졌다

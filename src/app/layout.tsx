@@ -1,18 +1,21 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "../fonts/pretendard-variable/pretendardvariable-dynamic-subset.css";
+import "../fonts/ibm-plex-sans-kr/ibm-plex-sans-kr.css";
 import "./globals.css";
 import AppShell from "@/components/shell/AppShell";
 import { RESOLVE_THEME_SOURCE } from "@/lib/themeInit";
 
 /* --- JetBrains Mono: UI 라벨, 날짜, 분류 표식, 코드, 로고 --- */
-/* 제목 글꼴 Pretendard Variable 은 위 CSS(공식 동적 서브셋, 한글 포함)로 self-host 한다 */
+/* 제목 글꼴 Pretendard Variable 은 위 CSS(공식 동적 서브셋, 한글 포함)로 self-host 한다.
+   IBM Plex Sans KR(한글 폴백)은 unicode-range CSS 로 한글 조각까지 self-host 한다(--font-ibm-plex-kr) */
 const jetbrainsMono = localFont({
   src: [
     /* 가변 글꼴 한 파일이 400~700 을 모두 맡는다 */
     { path: "../fonts/jetbrains-mono/jetbrains-mono-latin-wght-normal.woff2", weight: "400 700", style: "normal" },
-    /* 이탤릭은 모바일 로고의 's (400) 한 곳에서만 쓴다 */
+    /* 이전 설정(400, 700 의 normal, italic)과 같은 조합을 유지한다 */
     { path: "../fonts/jetbrains-mono/jetbrains-mono-latin-400-italic.woff2", weight: "400", style: "italic" },
+    { path: "../fonts/jetbrains-mono/jetbrains-mono-latin-700-italic.woff2", weight: "700", style: "italic" },
   ],
   variable: "--font-jetbrains-mono",
   display: "swap",
@@ -25,16 +28,6 @@ const pretendard = localFont({
     { path: "../fonts/pretendard-latin-500-normal.woff2", weight: "500", style: "normal" },
   ],
   variable: "--font-pretendard",
-  display: "swap",
-});
-
-/* --- IBM Plex Sans KR: 한글 폴백 (이전 설정과 같은 latin 서브셋만 self-host) --- */
-const ibmPlexSansKR = localFont({
-  src: [
-    { path: "../fonts/ibm-plex-sans-kr/ibm-plex-sans-kr-latin-400-normal.woff2", weight: "400", style: "normal" },
-    { path: "../fonts/ibm-plex-sans-kr/ibm-plex-sans-kr-latin-700-normal.woff2", weight: "700", style: "normal" },
-  ],
-  variable: "--font-ibm-plex-kr",
   display: "swap",
 });
 
@@ -56,7 +49,7 @@ export default function RootLayout({
   return (
     <html
       lang="ko"
-      className={`${jetbrainsMono.variable} ${pretendard.variable} ${ibmPlexSansKR.variable}`}
+      className={`${jetbrainsMono.variable} ${pretendard.variable}`}
       suppressHydrationWarning
     >
       <head>
