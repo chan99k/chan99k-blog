@@ -77,11 +77,19 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 - Tailwind CSS 4 — 디자인 토큰은 `src/app/globals.css`의 `@theme` 블록에 정의 (별도 config 파일 없음)
 - 색상·타이포는 ADR-005/006/009 팔레트를 따른다. 임의 hex 하드코딩 금지
 - 다크모드는 hydration-safe 패턴 유지 (`suppressHydrationWarning` + 인라인 스크립트)
-- 폰트는 `next/font/local` + `src/fonts/` woff2 (ADR-025) — @fontsource CSS import 금지.
-  `next/font/google` 도 금지(빌드마다 Google Fonts 접속이 필요해 받기 실패가 빌드 실패가 된다, C9K-421).
-  글꼴을 추가하면 지금 쓰는 굵기와 스타일만 넣고 OFL 라이선스 파일을 같은 폴더에 둔다. 서브셋은 `next/font/google` 의
-  `subsets` 가 preload 범위일 뿐이라 실제 포함 범위(화면에 그리는 글리프 전부, 예: 한글 조각)를 기준으로 정한다.
-  `next/font/local` 은 unicode-range 를 못 받으므로 조각이 여럿이면 Pretendard 처럼 CSS 로 둔다
+- 폰트 파일은 `src/fonts/` 에 두고 레포에서 서빙한다(self-host, ADR-025). 들이는 방식은 둘이다:
+  - 파일이 하나뿐이거나 굵기, 스타일별로 몇 개면 `next/font/local` (JetBrains Mono, Pretendard 라틴)
+  - unicode-range 조각이 여럿이면 `src/fonts/<글꼴>/` 에 넣은 CSS 를 `layout.tsx` 에서 import 한다
+    (Pretendard Variable 동적 서브셋, IBM Plex Sans KR). `next/font/local` 은 unicode-range 를 못 받는다
+  - 금지: `@fontsource/*` 패키지(node_modules)의 CSS import(render-blocking 2단계 체인, ADR-025),
+    `next/font/google`(빌드마다 Google Fonts 접속이 필요해 받기 실패가 빌드 실패가 된다, C9K-421)
+- 글꼴을 추가하면 지금 쓰는 굵기와 스타일만 넣고 OFL 라이선스 파일을 같은 폴더에 둔다. 서브셋은 `next/font/google` 의
+  `subsets` 가 preload 범위일 뿐이라 실제 포함 범위(화면에 그리는 글리프 전부, 예: 한글 조각)를 기준으로 정한다
+- 모든 페이지에서 쓰이지 않는 면(예: JetBrains Mono 이탤릭)은 별도 `localFont` 로 떼어 `preload: false` 를 준다.
+  같은 family 로 묶이도록 두 호출의 `declarations` 에 같은 `font-family` 를 준다(`layout.tsx`). Turbopack 은
+  `variable` 값을 이 이름이 아니라 JS 변수 이름으로 만들므로 `globals.css` 토큰에 family 이름을 직접 적는다
+- 라틴 전용 글꼴을 쓰는 스택(`--font-code`, `--font-label`)은 그 다음에 `var(--font-ibm-plex-kr)` 를 둔다.
+  빠지면 한글이 OS 글꼴로 그려진다(C9K-466)
 - 팔레트는 `globals.css`가 유일한 정의다. 면접 UI가 Next로 흡수되면서(2026-08-15)
   SPA의 팔레트 사본과 이중정의 부채가 함께 사라졌다
 
