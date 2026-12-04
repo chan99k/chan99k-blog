@@ -19,7 +19,7 @@
 
 ```bash
 npm run dev      # 개발 서버 (Velite watch — draft 포함 미리보기)
-npm run build    # velite build && next build — 커밋 전 필수 통과
+npm run build    # velite build --strict && next build, 커밋 전 필수 통과
 npx eslint .     # lint
 ```
 

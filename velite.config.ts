@@ -252,8 +252,10 @@ export default defineConfig({
   },
   collections: { posts, projects, faq, expressions },
   /**
-   * FAQ 의 출처를 문단 id 로 푼다. 발행된 FAQ 가 없는 글이나 발행 전 글을 가리키면 여기서 던져
-   * 빌드가 멈춘다. 결과(blocks, sources, answerText)를 FAQ 레코드에 채워 .velite/faq.json 에 쓴다.
+   * FAQ 의 출처를 문단 id 로 푼다. 발행된 FAQ 가 없는 글이나 발행 전 글을 가리키면 resolveFaqs 가
+   * 던져 빌드가 멈춘다(src/lib/faqBuild.ts). draft FAQ 의 오류와 "가리킨 글이 FAQ 보다 나중에
+   * 고쳐졌다"는 경고는 던지지 않고 아래에서 console.warn 으로만 남긴다.
+   * 결과(blocks, sources, answerText)를 FAQ 레코드에 채워 .velite/faq.json 에 쓴다.
    */
   prepare: ({ posts, projects, faq }) => {
     const docs: SourceDoc[] = [
