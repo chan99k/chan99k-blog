@@ -1,7 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { eraseInviteRecords, formatKrw, readOpsSummary, removeInvite, spendPercent, stamp } from "./opsApi";
+import {
+  KV_DELAY_NOTICE,
+  describeErase,
+  eraseInviteRecords,
+  formatKrw,
+  readOpsSummary,
+  removeInvite,
+  spendPercent,
+  stamp,
+} from "./opsApi";
 
 const ROOT = join(__dirname, "..", "..");
 
@@ -37,6 +46,31 @@ describe("운영 API 클라이언트", () => {
   it("403 은 소유자 로그인 안내로 가는 오류다", async () => {
     stubFetch(403, { error: "ACCESS_FORBIDDEN", message: "owner만 사용할 수 있습니다" });
     await expect(readOpsSummary()).rejects.toMatchObject({ status: 403, code: "ACCESS_FORBIDDEN" });
+  });
+});
+
+describe("지우기 결과 안내", () => {
+  const removed = { chatTurns: 2, tallies: 3, gate: "reset" as const };
+
+  it("지운 뒤에는 늘 KV 반영 지연을 알린다", () => {
+    expect(describeErase({ keyId: "invite:a", revoked: true, removed })).toBe(
+      `지운 것: 턴 기록 2건, 집계 3건, 줄 상태. ${KV_DELAY_NOTICE}`,
+    );
+  });
+
+  it("회수가 남지 않았거나 레코드가 다시 보이면 한 번 더 지우라고 한다", () => {
+    expect(describeErase({ keyId: "invite:a", revoked: false, removed })).toContain("회수가 남지 않았습니다");
+    expect(describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: false })).toContain(
+      "초대 레코드가 다시 보입니다",
+    );
+    expect(describeErase({ keyId: "invite:a", revoked: false, removed, recordRemoved: true })).not.toContain(
+      "회수가 남지 않았습니다",
+    );
+  });
+
+  it("회수 미확인(409)은 다시 시도 안내 문구로 바뀐다", async () => {
+    const { messageFor, ApiError } = await import("./interviewApi");
+    expect(messageFor(new ApiError("REVOKE_UNCONFIRMED", 409, "x"))).toContain("잠시 뒤 다시 시도");
   });
 });
 

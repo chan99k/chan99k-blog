@@ -97,3 +97,20 @@ export function spendPercent(spent: number, budget: number): number {
 export function stamp(iso: string | undefined): string {
   return iso ? iso.slice(0, 16).replace("T", " ") : "-";
 }
+
+/** 지운 직후 안내. KV 는 쓴 값이 곳곳에 보이기까지 시간이 걸려 목록이 예전 상태로 보일 수 있다(리뷰 M2 의 완화) */
+export const KV_DELAY_NOTICE = "KV 반영에 1분쯤 걸릴 수 있으니 잠시 뒤 새로고침해 회수 상태를 다시 확인하세요.";
+
+/** 지우기 결과를 화면 문장으로 바꾼다 */
+export function describeErase(result: EraseResult): string {
+  const parts = [
+    `턴 기록 ${result.removed.chatTurns}건`,
+    `집계 ${result.removed.tallies}건`,
+    result.removed.gate === "reset" ? "줄 상태" : "줄 상태(바인딩 없음)",
+  ];
+  let text = `지운 것: ${parts.join(", ")}.`;
+  if (result.recordRemoved === true) text += " 초대 레코드도 지웠습니다.";
+  if (result.recordRemoved === false) text += " 초대 레코드가 다시 보입니다. 한 번 더 지워 주세요.";
+  if (!result.revoked && result.recordRemoved !== true) text += " 회수가 남지 않았습니다. 한 번 더 지워 주세요.";
+  return `${text} ${KV_DELAY_NOTICE}`;
+}

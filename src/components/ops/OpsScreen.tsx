@@ -14,8 +14,8 @@ import {
   removeInvite,
   spendPercent,
   stamp,
+  describeErase,
   type CitedDoc,
-  type EraseResult,
   type InviteSummary,
   type OpsSummary,
 } from "@/lib/opsApi";
@@ -145,19 +145,6 @@ function Invites({ invites, onChanged }: { invites: InviteSummary[]; onChanged: 
 
 type Pending = null | "records" | "invite";
 
-function describe(result: EraseResult): string {
-  const parts = [
-    `턴 기록 ${result.removed.chatTurns}건`,
-    `집계 ${result.removed.tallies}건`,
-    result.removed.gate === "reset" ? "줄 상태" : "줄 상태(바인딩 없음)",
-  ];
-  let text = `${parts.join(", ")}을 지웠습니다.`;
-  if (result.recordRemoved === true) text += " 초대 레코드도 지웠습니다.";
-  if (result.recordRemoved === false) text += " 초대 레코드가 다시 보입니다. 한 번 더 지워 주세요.";
-  if (!result.revoked && result.recordRemoved !== true) text += " 회수가 남지 않았습니다. 한 번 더 지워 주세요.";
-  return text;
-}
-
 function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (message: string) => Promise<void> }) {
   const [confirming, setConfirming] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
@@ -169,7 +156,7 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
     try {
       const result = kind === "records" ? await eraseInviteRecords(invite.keyId) : await removeInvite(invite.keyId);
       setConfirming(null);
-      await onChanged(`${invite.company}: ${describe(result)}`);
+      await onChanged(`${invite.company}: ${describeErase(result)}`);
     } catch (e) {
       setError(messageFor(e));
     } finally {
