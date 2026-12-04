@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { fetchChatStatus } from "@/lib/chatApi";
 import { messageFor, verifyInvite } from "@/lib/interviewApi";
+import { inviteChat } from "@/components/chat/useInviteChat";
 
 type State =
   | { kind: "none" }
@@ -32,6 +33,8 @@ export default function InviteNotice() {
       setState({ kind: "checking" });
       try {
         await verifyInvite(invite);
+        // 채팅바가 기억한 익명 판정(선택 첨부의 probe)을 지운다. 새 쿠키로 다시 읽게 한다
+        inviteChat().inviteVerified();
         // 방금 받은 쿠키로 묻는다. 꺼져 있거나 읽지 못하면 준비 중 안내로 둔다
         const status = await fetchChatStatus((input, init) => fetch(input, init));
         setState({ kind: "accepted", chatOpen: status.ok });

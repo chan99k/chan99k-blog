@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createInviteChat } from "./inviteChat";
+import type { FetchLike } from "./chatApi";
 import { getRouteInfo } from "./routeInfo";
 import { buildSuggestions } from "./chatbar";
 import {
   MAX_SELECTION_PARAGRAPHS,
   activeAttachment,
+  handleSelection,
+  type AttachResult,
   buildAttachment,
   docForRoute,
   selectionPayload,
@@ -95,5 +99,99 @@ describe("채팅을 쓸 수 없으면 첨부는 없는 것과 같다 (2026-12-04
     expect(base[0].kind).not.toBe("question");
     const on = buildSuggestions({ query: "projects", index: [], owner: false, preferQuestion: activeAttachment(true, attachment) !== null });
     expect(on[0].kind).toBe("question");
+  });
+});
+
+describe("게으른 probe: 본문을 긁을 때만 상태를 읽는다 (2026-12-04 소유자 결정)", () => {
+  const ok = buildAttachment("post:retry", [para("p-1", "글자 하나", "", "글자 하나")]) as AttachResult;
+  const fetchCounter = (status: number, body: unknown) => {
+    const calls: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url);
+      return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    };
+    return { fetchFn, calls };
+  };
+  const port = { start: () => "k", append: () => undefined, finish: () => undefined, fail: () => undefined, history: () => [] };
+  const CONSENTED = {
+    enabled: true,
+    role: "reviewer",
+    consent: { transfer: true, records: true },
+    revoked: false,
+    expired: false,
+    canAsk: true,
+    turnsRemaining: 15,
+  };
+
+  function gate(chat: ReturnType<typeof createInviteChat>, read: () => AttachResult | null) {
+    const attached: unknown[] = [];
+    const run = () =>
+      handleSelection({
+        read,
+        canAttach: () => chat.getState().canAttach,
+        probe: () => chat.probe(),
+        attach: (a) => attached.push(a),
+        tooMany: () => attached.push("too_many"),
+      });
+    return { attached, run };
+  }
+
+  it("읽기만 하는 방문자(만들기만 하고 고르지 않음, 또는 본문 밖 선택)는 요청이 0건이다", async () => {
+    const f = fetchCounter(200, CONSENTED);
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    const g = gate(chat, () => null);
+    await g.run();
+    await g.run();
+    expect(f.calls).toEqual([]);
+    expect(g.attached).toEqual([]);
+  });
+
+  it("빈 선택도 묻지 않는다", async () => {
+    const f = fetchCounter(200, CONSENTED);
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    await gate(chat, () => ({ ok: false, reason: "empty" })).run();
+    expect(f.calls).toEqual([]);
+  });
+
+  it("처음 긁으면 상태를 한 번 읽고, 쓸 수 있으면 그때의 선택을 첨부한다. 다음 선택은 다시 묻지 않는다", async () => {
+    const f = fetchCounter(200, CONSENTED);
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    const g = gate(chat, () => ok);
+    await g.run();
+    await g.run();
+    expect(f.calls).toEqual(["/api/chat/status"]);
+    expect(g.attached).toHaveLength(2);
+  });
+
+  it("익명(401)이면 첨부하지 않고, 그 판정을 기억해 다음 선택(화면 이동 뒤 포함)에 다시 묻지 않는다", async () => {
+    const f = fetchCounter(401, { error: "UNAUTHORIZED" });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    const g = gate(chat, () => ok);
+    await g.run();
+    await g.run();
+    expect(f.calls).toEqual(["/api/chat/status"]);
+    expect(g.attached).toEqual([]);
+    // 초대 확인이 새 쿠키를 주면 기억을 지운다
+    chat.inviteVerified();
+    await g.run();
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it("채팅이 꺼져 있으면 첨부하지 않고 다시 묻지 않는다", async () => {
+    const f = fetchCounter(200, { enabled: false });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    const g = gate(chat, () => ok);
+    await g.run();
+    await g.run();
+    expect(f.calls).toHaveLength(1);
+    expect(g.attached).toEqual([]);
+  });
+
+  it("세 문단을 넘으면 첨부 대신 안내한다(쓸 수 있을 때만)", async () => {
+    const f = fetchCounter(200, CONSENTED);
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: port });
+    const g = gate(chat, () => ({ ok: false, reason: "too_many" }));
+    await g.run();
+    expect(g.attached).toEqual(["too_many"]);
   });
 });

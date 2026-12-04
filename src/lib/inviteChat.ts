@@ -101,10 +101,13 @@ export interface InviteChat {
   /** attachment 는 확인하는 순간 채팅바에 붙어 있는 첨부다(판이 열린 동안 지웠으면 없다) */
   confirmConsent(items: readonly ConsentItem[], attachment?: QuestionAttachment): Promise<SubmitResult>;
   /**
-   * 첨부를 켜도 되는지 알려고 상태를 한 번 읽는다(모델은 부르지 않는다). 글과 프로젝트 화면에서 부른다.
-   * 이미 쓸 수 있는 상태를 알거나, 다시 물어도 소용없는 막힘을 알면 읽지 않는다
+   * 첨부를 켜도 되는지 알려고 상태를 한 번 읽는다(모델은 부르지 않는다). 본문에서 처음 글을 긁었을 때만 부른다
+   * (2026-12-04 소유자 결정: 읽기만 하는 방문자의 요청은 0건). 상태를 알거나, 다시 물어도 소용없는 막힘을 알거나,
+   * 앞선 probe 가 익명(401)이었으면 읽지 않는다. 겹쳐 불러도 요청은 하나다. busy 를 세우지 않아 질문을 막지 않는다
    */
   probe(): Promise<void>;
+  /** 초대 확인(`/api/invite/verify`)이 쿠키를 새로 줬다. 기억한 익명 판정을 지운다 */
+  inviteVerified(): void;
   cancelConsent(): void;
   clearNotice(): void;
   /** 오가는 요청을 끊는다(화면이 사라질 때) */
@@ -117,6 +120,9 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
   // 다시 물어도 소용없는 막힘. 알게 된 뒤로는 서버를 부르지 않는다
   let terminal: ChatProblem | null = null;
   let controller: AbortController | null = null;
+  // probe 가 익명을 받았는가. 이 탭이 살아 있는 동안 기억해 화면을 옮겨도 다시 묻지 않는다(초대 확인이 지운다)
+  let probedAnonymous = false;
+  let probing: Promise<void> | null = null;
   const listeners = new Set<() => void>();
 
   const set = (patch: Partial<InviteChatState>) => {
@@ -173,9 +179,9 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     deps.conversation.fail(key, problemMessage(problem));
     set({ busy: false });
     if (problem.kind === "consent") {
-      // 서버가 동의를 모른다(다른 탭에서 지웠거나 레코드가 바뀌었다). 판을 다시 연다
+      // 서버가 동의를 모른다(다른 탭에서 지웠거나 레코드가 바뀌었다). 판을 다시 연다.
+      // canAttach 는 그대로 둔다. 판이 열린 동안 첨부 줄이 사라지면 확인 뒤 질문이 첨부 없이 간다(PR #65 재리뷰)
       status = null;
-      refreshAttach();
       openConsent(question, { transfer: false, records: false });
       return "consent";
     }
@@ -188,17 +194,23 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     set({ consent: { open: true, question, given, sending: false, error: "" }, notice: "" });
   };
 
-  /** 상태를 읽어 기억한다. 일시적인 실패(연결)는 기억하지 않는다 */
-  const loadStatus = async (quiet = false): Promise<StatusResult> => {
-    // probe 는 조용히 읽는다. 떠 있는 안내를 지우지 않는다
-    set(quiet ? { busy: true } : { busy: true, notice: "" });
-    const loaded = await fetchChatStatus(deps.fetchFn);
-    set({ busy: false, turnsRemaining: turnsOf(loaded) });
+  /** 읽은 상태를 기억한다. 일시적인 실패(연결)는 기억하지 않는다. 받아들였으면 익명 판정은 지운다 */
+  const remember = (loaded: StatusResult) => {
     if (loaded.ok || remembered(loaded.problem)) status = loaded;
     if (!loaded.ok && remembered(loaded.problem)) terminal = loaded.problem;
+    if (loaded.ok) probedAnonymous = false;
+    set({ turnsRemaining: turnsOf(loaded) });
     refreshAttach();
+  };
+
+  const loadStatus = async (): Promise<StatusResult> => {
+    set({ busy: true, notice: "" });
+    const loaded = await fetchChatStatus(deps.fetchFn);
+    set({ busy: false });
+    remember(loaded);
     return loaded;
   };
+
 
   const proceed = async (question: string, result: StatusResult, attachment?: QuestionAttachment): Promise<SubmitResult> => {
     const decision = decideBeforeAsk(result);
@@ -257,9 +269,27 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
       return proceed(consent.question, result, attachment);
     },
 
-    async probe() {
-      if (terminal || status || state.busy || state.consent.sending) return;
-      await loadStatus(true);
+    probe() {
+      if (terminal || status || probedAnonymous) return Promise.resolve();
+      if (!probing) {
+        probing = (async () => {
+          const loaded = await fetchChatStatus(deps.fetchFn);
+          // 그사이 질문 쪽이 상태를 읽었으면 그것을 둔다
+          if (!status && !terminal) remember(loaded);
+          if (!loaded.ok && loaded.problem.kind === "anonymous") probedAnonymous = true;
+        })().finally(() => {
+          probing = null;
+        });
+      }
+      return probing;
+    },
+
+    inviteVerified() {
+      // 새 쿠키다. 예전 쿠키로 알게 된 것(익명, 막힘, 상태)은 모두 버리고 다음에 다시 읽는다
+      probedAnonymous = false;
+      status = null;
+      terminal = null;
+      refreshAttach();
     },
 
     cancelConsent() {

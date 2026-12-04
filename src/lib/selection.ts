@@ -95,3 +95,33 @@ export function selectionPayload(attachment: Attachment): {
 export function activeAttachment(canAttach: boolean, attachment: Attachment | null): Attachment | null {
   return canAttach ? attachment : null;
 }
+
+export interface SelectionGateDeps {
+  /** 지금 선택으로 첨부를 만든다. 본문 문단에 걸친 선택이 없으면 null */
+  read(): AttachResult | null;
+  /** 채팅을 쓸 수 있는가(inviteChat 의 canAttach) */
+  canAttach(): boolean;
+  /** 상태를 한 번 읽는다(inviteChat.probe) */
+  probe(): Promise<void>;
+  attach(attachment: Attachment): void;
+  tooMany(): void;
+}
+
+/**
+ * 본문에서 선택이 끝났을 때(마우스나 키를 뗐을 때) 할 일(2026-12-04 소유자 결정: 게으른 probe).
+ * 본문 문단을 고르지 않았으면 아무것도 묻지 않는다. 그래서 읽기만 하는 방문자의 요청은 0건이다.
+ * 처음 고른 순간 상태를 모르면 한 번 읽고, 쓸 수 있으면 그때의 선택을 다시 읽어 첨부한다.
+ */
+export async function handleSelection(deps: SelectionGateDeps): Promise<void> {
+  const first = deps.read();
+  if (!first || (!first.ok && first.reason === "empty")) return;
+  if (!deps.canAttach()) {
+    await deps.probe();
+    if (!deps.canAttach()) return;
+  }
+  // 상태를 읽는 동안 선택이 바뀌었을 수 있다
+  const result = deps.read();
+  if (!result) return;
+  if (result.ok) deps.attach(result.attachment);
+  else if (result.reason === "too_many") deps.tooMany();
+}

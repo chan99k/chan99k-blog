@@ -445,3 +445,47 @@ describe("선택 첨부를 켜는 조건 (2026-12-04 소유자 결정)", () => {
     expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
   });
 });
+
+describe("probe 와 동의 재요청 (PR #65 재리뷰)", () => {
+  it("probe 는 busy 를 세우지 않는다. probe 중에 보낸 질문이 막히지 않는다", async () => {
+    let release: () => void = () => undefined;
+    const gateRes = new Promise<void>((r) => (release = r));
+    const calls: string[] = [];
+    const fetchFn: FetchLike = async (url) => {
+      calls.push(url);
+      if (url === "/api/chat/status" && calls.length === 1) await gateRes;
+      if (url === "/api/chat/ask") return answerStream()();
+      return json(200, CONSENTED);
+    };
+    const chat = createInviteChat({ fetchFn, conversation: fakeConversation().port });
+    const probing = chat.probe();
+    expect(chat.getState().busy).toBe(false);
+    expect(await chat.submit("질문")).toBe("asked");
+    release();
+    await probing;
+    expect(chat.getState().canAttach).toBe(true);
+  });
+
+  it("겹쳐 부른 probe 는 요청 하나다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(200, CONSENTED)] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    await Promise.all([chat.probe(), chat.probe()]);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("질문 중 서버가 동의를 다시 요구해도 canAttach 를 유지하고, 확인 뒤 질문에 첨부가 실린다", async () => {
+    const attachment = { payload: { doc: "post:retry", paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] }, preview: "멱등 키로" };
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, CONSENTED)],
+      "/api/chat/ask": [() => json(403, { error: "CONSENT_REQUIRED" }), answerStream()],
+      "/api/chat/consent": [() => json(200, CONSENTED)],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    await chat.probe();
+    expect(await chat.submit("이 부분은?", attachment)).toBe("consent");
+    expect(chat.getState().consent.open).toBe(true);
+    expect(chat.getState().canAttach).toBe(true);
+    expect(await chat.confirmConsent(["transfer", "records"], attachment)).toBe("asked");
+    expect((f.asked()[1].body as { selection: unknown }).selection).toEqual(attachment.payload);
+  });
+});

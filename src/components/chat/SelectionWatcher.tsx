@@ -3,7 +3,14 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { getRouteInfo } from "@/lib/routeInfo";
-import { TOO_MANY_NOTICE, buildAttachment, docForRoute, type SelectionRangeInput } from "@/lib/selection";
+import {
+  TOO_MANY_NOTICE,
+  buildAttachment,
+  docForRoute,
+  handleSelection,
+  type AttachResult,
+  type SelectionRangeInput,
+} from "@/lib/selection";
 import { clearAttachment, setAttachment, setSelectionNotice } from "./selectionStore";
 import { inviteChat } from "./useInviteChat";
 
@@ -58,8 +65,9 @@ function rangesOf(range: Range): SelectionRangeInput[] {
 
 /**
  * 본문에서 글을 긁으면 채팅바에 그 부분을 첨부한다(조각 6, C9K-433). 글과 프로젝트 소개 화면에서만 돈다.
- * enabled(채팅을 쓸 수 있는 방문자, inviteChat 의 canAttach)일 때만 선택을 읽는다. 그 화면에 오면 상태를 한 번 읽어
- * (모델 호출 없음) 쓸 수 있는지 알아낸다. 알기 전에는 꺼진 쪽이다(2026-12-04 소유자 결정).
+ * 채팅을 쓸 수 있는 방문자(inviteChat 의 canAttach)에게만 첨부한다. 페이지를 열 때는 아무것도 묻지 않고, 본문 문단을
+ * 처음 긁은 순간에만 상태를 한 번 읽는다(handleSelection, 모델 호출 없음). 알기 전에는 꺼진 쪽이다(2026-12-04 소유자 결정).
+ * enabled 가 꺼지면(막힘을 알게 됨) 붙어 있던 첨부를 내린다.
  *
  * 마우스를 떼거나 키(Shift+화살표)를 뗀 뒤 선택을 읽는다. 선택이 풀리는 것(입력 칸을 누르는 것)으로는 첨부를 지우지 않는다.
  * 첨부는 채팅바의 지우기 단추, 빈 입력 칸의 Backspace, 질문 보내기, 다른 화면으로 가기로만 사라진다.
@@ -69,24 +77,28 @@ export default function SelectionWatcher({ enabled }: { enabled: boolean }) {
   const pathname = usePathname() ?? "/";
   const doc = docForRoute(getRouteInfo(pathname));
 
-  // 글이나 프로젝트 화면에 오면 첨부를 켜도 되는지 알아본다. 이미 알면 읽지 않는다
+  // 쓸 수 없게 되면 붙어 있던 첨부를 내린다
   useEffect(() => {
-    if (doc) void inviteChat().probe();
-  }, [doc]);
+    if (!enabled) clearAttachment();
+  }, [enabled]);
 
   useEffect(() => {
     clearAttachment();
-    if (!doc || !enabled) return;
-    const read = () => {
+    if (!doc) return;
+    const current = (): AttachResult | null => {
       const selection = window.getSelection();
-      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
-      const range = selection.getRangeAt(0);
-      const ranges = rangesOf(range);
-      if (ranges.length === 0) return;
-      const result = buildAttachment(doc, ranges);
-      if (result.ok) setAttachment(result.attachment);
-      else if (result.reason === "too_many") setSelectionNotice(TOO_MANY_NOTICE);
+      if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+      const ranges = rangesOf(selection.getRangeAt(0));
+      return ranges.length === 0 ? null : buildAttachment(doc, ranges);
     };
+    const read = () =>
+      void handleSelection({
+        read: current,
+        canAttach: () => inviteChat().getState().canAttach,
+        probe: () => inviteChat().probe(),
+        attach: setAttachment,
+        tooMany: () => setSelectionNotice(TOO_MANY_NOTICE),
+      });
     // 선택이 바뀐 뒤에 읽도록 한 틀 미룬다. 화면이 바뀌거나 꺼지면 남은 예약을 지운다
     const timers = new Set<number>();
     const later = () => {
@@ -108,7 +120,7 @@ export default function SelectionWatcher({ enabled }: { enabled: boolean }) {
       document.removeEventListener("keyup", onKeyUp);
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [doc, enabled]);
+  }, [doc]);
 
   return null;
 }
