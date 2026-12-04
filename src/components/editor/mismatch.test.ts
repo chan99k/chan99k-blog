@@ -23,3 +23,14 @@ describe("mismatchNoticeFor", () => {
     expect(mismatchNoticeFor({ record: record("draft") })).toBeNull();
   });
 });
+
+describe("brokenNoticeFor", () => {
+  it("깨진 기록은 어긋남과 다른 안내(로그 파일을 고치거나 지우기)를 돌려준다", async () => {
+    const { brokenNoticeFor } = await import("./mismatch");
+    const notice = brokenNoticeFor({ record: record("draft"), eventsBroken: true });
+    expect(notice).toContain("읽을 수 없습니다");
+    expect(notice).toContain("content/.events/demoted.jsonl");
+    expect(notice).not.toContain("기록에 맞추거나");
+    expect(brokenNoticeFor({ record: record("draft") })).toBeNull();
+  });
+});

@@ -252,6 +252,20 @@ export function stateMismatchNotice(slug: string, frontmatter: AdoptableStatus |
 }
 
 /**
+ * 로그가 깨져 다시 접을 수 없을 때의 안내 문구(C9K-366 후속). 서버의 409(POST_EVENTS_BROKEN)와 편집기의
+ * 읽기 시 안내가 같은 문구를 쓴다. 어긋남과 달리 status 를 맞춰도 풀리지 않는다 - 로그 자체를 고쳐야 한다.
+ * 복구 길은 둘이다: 로그 파일을 열어 잘린 줄이나 순서가 틀린 줄을 고치거나(이력 유지),
+ * 로그 파일을 지워 지금 frontmatter 로 다시 시작한다(이력을 잃는다). 어긋남 안내와 톤을 맞춘다.
+ */
+export function eventsBrokenNotice(slug: string): string {
+  return (
+    `이벤트 기록을 읽을 수 없습니다(잘린 줄이거나 순서가 상태 규칙과 맞지 않습니다). 상태의 정본은 frontmatter 입니다. ` +
+    `content/.events/${slug}.jsonl 의 깨진 줄을 고치거나, 그 파일을 지우면 ` +
+    `현재 frontmatter 상태로 다시 기록을 시작합니다(지우면 그 글의 이력을 잃습니다).`
+  );
+}
+
+/**
  * 파일에서 읽은 frontmatter.status 를 기점 상태로 좁힌다. velite 는 status 가 없으면 draft 로 보므로
  * (velite.config.ts posts 컬렉션 `default('draft')`) published 가 아닌 값은 모두 draft 다.
  */

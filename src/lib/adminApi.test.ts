@@ -4,6 +4,7 @@ import {
   isNotLocalServer,
   isPostNotFound,
   isStateMismatch,
+  isEventsBroken,
   isUnauthorized,
   listPosts,
   readPost,
@@ -128,6 +129,14 @@ describe("isNotLocalServer / isPostNotFound", () => {
     expect(isNotLocalServer(new ApiError("POST_NOT_FOUND", 404, ""))).toBe(false);
     expect(isPostNotFound(new ApiError("POST_NOT_FOUND", 404, ""))).toBe(true);
     expect(isPostNotFound(new ApiError("NOT_LOCAL_SERVER", 404, ""))).toBe(false);
+  });
+});
+
+describe("isEventsBroken", () => {
+  it("POST_EVENTS_BROKEN 에만 참 (어긋남 코드와 구분된다)", () => {
+    expect(isEventsBroken(new ApiError("POST_EVENTS_BROKEN", 409, ""))).toBe(true);
+    expect(isEventsBroken(new ApiError("POST_STATE_MISMATCH", 409, ""))).toBe(false);
+    expect(isEventsBroken(new Error("boom"))).toBe(false);
   });
 });
 

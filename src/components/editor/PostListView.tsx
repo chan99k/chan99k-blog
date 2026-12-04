@@ -139,6 +139,11 @@ export default function PostListView() {
                     >
                       {STATE_LABELS[post.state]}
                     </span>
+                    {post.eventsBroken && (
+                      <span className="text-meta" style={{ color: "var(--accent)" }} title="이벤트 기록을 읽을 수 없습니다">
+                        기록 깨짐
+                      </span>
+                    )}
                     {post.stateMismatch && (
                       <span className="text-meta" style={{ color: "var(--accent)" }} title="이벤트 기록과 frontmatter status 가 다릅니다">
                         기록 어긋남
