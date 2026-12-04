@@ -12,6 +12,11 @@ import type {
 } from "../domain/interview/SessionRecord";
 import type { CandidateCounts, CandidateSet } from "../domain/interview/Candidate";
 import type { PostEvent } from "../domain/post/PostLifecycle";
+import type { TokenUsage } from "../domain/budget/BudgetPolicy";
+import type { DocRef, PublicBundle, PublicDoc } from "../domain/chat/PublicCorpus";
+import type { ChatTurnRecord } from "../domain/chat/ChatRecord";
+import type { UnansweredQuestion } from "../domain/chat/Unanswered";
+import type { GateRefusal } from "../domain/chat/ChatGate";
 
 /**
  * 유스케이스가 바깥 세계에 요구하는 것들. 구현은 infrastructure/에 있고,
@@ -282,4 +287,94 @@ export interface PostStore {
 export interface PostEventLog {
   append(slug: string, event: PostEvent): Promise<void>;
   read(slug: string): Promise<PostEvent[]>;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 채팅 (ADR-045, 조각 5 C9K-432). 면접과 다른 도메인 묶음이다. 예산(BudgetLedger)과 접근(KeyStore, UsageCounter)은 공유한다
+// ─────────────────────────────────────────────────────────────
+
+/** CORPUS KV 의 `public:` 자료. 읽을 수 없거나 판이 다르면 null 이다 */
+export interface PublicCorpus {
+  bundle(): Promise<PublicBundle | null>;
+  doc(ref: DocRef): Promise<PublicDoc | null>;
+}
+
+/**
+ * 채팅 몫의 월 예산 장부. 실제 토큰으로 계산한 금액을 쌓는다(ADR-045 결정 6).
+ * 턴을 시작할 때 추정 금액을 잡아 두고(tryReserve), 끝나면 실제 금액으로 바꾸고(settle), 실패하면 지운다(release).
+ * 선점은 "상한 안인가 확인하고 잡기"를 한 번에 한다(어댑터는 전역 Durable Object 하나). 따로 하면 동시에 들어온 턴들이
+ * 모두 "아직 여유 있음"을 보고 몫을 넘긴다(PR #44 리뷰 H1).
+ */
+export interface ChatLedger {
+  /** 잡아 둔 금액을 포함한 지출에 costKrw 를 더해 ceilingKrw 를 넘지 않으면 잡고 영수증을 준다. 넘으면 null */
+  tryReserve(costKrw: number, now: Date, ceilingKrw: number): Promise<TurnReceipt | null>;
+  /**
+   * 잡아 둔 금액을 실제 금액으로 바꾼다. 이미 지워진 영수증이어도 실제 금액은 쌓는다.
+   * 돌려주는 값은 이 턴을 빼고 본 지출(before)과 정산 뒤 지출(after)이다. 알림 비율 계산에 쓴다
+   */
+  settle(receipt: TurnReceipt, costKrw: number): Promise<{ beforeKrw: number; afterKrw: number }>;
+  /** 잡아 둔 금액을 지운다(환불). 이미 없어도 조용히 성공한다 */
+  release(receipt: TurnReceipt): Promise<void>;
+}
+
+export type GateAcquired = { ok: true; lease: string; used: number };
+export type GateRefused = { ok: false; reason: GateRefusal };
+
+/**
+ * 초대 링크(keyId)마다 채팅 턴을 한 줄로 세운다(PR #44 리뷰 H1). 처리 중인 턴은 하나뿐이고, 5초 간격과
+ * 사용 턴 수를 함께 지킨다. 어댑터는 초대 링크마다 하나인 Durable Object 다. owner 도 같은 줄을 선다.
+ */
+export interface ChatGate {
+  /** 처리 중이 있거나(busy) 5초가 안 됐으면(too_soon) 거절한다. 받아들이면 잠금과 이 줄이 센 사용 턴 수를 준다 */
+  acquire(keyId: string, now: Date): Promise<GateAcquired | GateRefused>;
+  /**
+   * 잠금을 푼다. consumed 면 사용 턴 수를 하나 올린다. 다른 잠금이거나 이미 풀렸으면 아무 일도 없다.
+   * 잠금은 일정 시간(GATE_LEASE_MS)이 지나면 저절로 풀린다(워커가 도중에 죽었을 때)
+   */
+  release(keyId: string, lease: string, consumed: boolean): Promise<void>;
+}
+
+/** 채팅의 기록. 본문은 담지 않는다. 기한(retainUntil)이 지나면 저장소가 지운다 */
+export interface ChatRecordStore {
+  saveTurn(record: ChatTurnRecord, retainUntil: Date): Promise<void>;
+  saveUnanswered(question: UnansweredQuestion, retainUntil: Date): Promise<void>;
+}
+
+export type ChatContentBlock =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "tool_result"; tool_use_id: string; content: string };
+
+export interface ChatModelMessage {
+  role: "user" | "assistant";
+  content: ChatContentBlock[];
+}
+
+export interface ChatModelRequest {
+  /** 시스템 프롬프트 덩어리. cache 가 true 인 덩어리 끝에 프롬프트 캐시 표시를 단다 */
+  system: { text: string; cache: boolean }[];
+  messages: ChatModelMessage[];
+  tools: { name: string; description: string; inputSchema: Record<string, unknown> }[];
+  /** none 이면 도구를 부르지 못한다. 마지막 호출이 답만 내게 할 때 쓴다 */
+  toolChoice: "auto" | "none";
+  maxTokens: number;
+  /**
+   * 턴을 버릴 때(방문자가 연결을 끊었을 때) 상류 요청을 끊는다. 끊긴 뒤에도 상류가 토큰을 계속 만들면
+   * 비용이 새고, 응답 본문을 붙잡고 있으면 워커가 일을 마치지 못한다
+   */
+  signal?: AbortSignal;
+}
+
+export type ChatModelEvent =
+  | { type: "text"; text: string }
+  | { type: "tool_use"; id: string; name: string; input: unknown }
+  | { type: "usage"; usage: TokenUsage };
+
+/**
+ * 채팅 모델 한 번의 호출. 상류가 거절하면 스트림을 돌려주기 전에 던진다(그때는 비용이 없어 환불한다).
+ * 스트림은 글자, 도구 호출, 사용량을 낸다. 사용량은 호출마다 한 번 이상 올 수 있고 더해서 쓴다.
+ * 스트림 도중의 상류 오류(overloaded 등)와 끝 표시 없이 끊긴 스트림은 스트림이 던진다(유스케이스가 환불한다).
+ */
+export interface ChatModel {
+  call(request: ChatModelRequest): Promise<AsyncIterable<ChatModelEvent>>;
 }

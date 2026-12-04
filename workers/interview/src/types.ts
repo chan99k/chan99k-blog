@@ -30,6 +30,15 @@ export interface Env {
    * 워커 colo에서 그대로 나간다 — 단위 테스트가 그 경로다.
    */
   EGRESS?: DurableObjectNamespace;
+  /**
+   * 초대 채팅의 기능 플래그. "true" 일 때만 자유 질문과 동의 경로가 열린다. 기본은 꺼짐(화면이 나오기 전, 2026-12-04 소유자 결정).
+   * 켜는 방법은 ops.md
+   */
+  CHAT_ENABLED?: string;
+  /** 초대 링크마다의 채팅 줄(처리 중 1건, 5초 간격, 사용 턴 수). PR #44 리뷰 H1 */
+  CHAT_GATE?: DurableObjectNamespace<import("./infrastructure/chat/ChatDurableObjects").ChatKeyGate>;
+  /** 채팅 몫의 월 장부(전역 하나) */
+  CHAT_BUDGET?: DurableObjectNamespace<import("./infrastructure/chat/ChatDurableObjects").ChatBudget>;
   /** 오늘의 질문 알림을 보낼 Slack webhook. 시크릿이며 로그에 남기지 않는다 */
   SLACK_DRILL_WEBHOOK_URL?: string;
   ASSETS: Fetcher; // 블로그 정적 산출물 서빙

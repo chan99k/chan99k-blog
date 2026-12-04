@@ -110,3 +110,48 @@ export function withoutClosingTail(source: AsyncIterable<string>): {
   }
   return { stream: strip(), raw: () => full };
 }
+
+/**
+ * 채팅의 SSE(C9K-432). 글은 글자 단위로 흘리고(`text`), 끝에 검증한 답 전체를 한 덩어리로 보낸다(`answer`).
+ *
+ * 계약: `text` 는 검증 전 글자다(인용 표시만 걷었다). 화면은 `answer` 를 받으면 흘린 글자를 반드시 그것으로 바꾼다.
+ * 인용 칩과 카드는 `answer` 에만 있다. 도중에 실패하면 `answer` 대신 `error` 가 오고, 흘린 글자는 버린다
+ * (턴은 유스케이스가 이미 환불했다). 남은 질문 수는 헤더(x-turns-remaining)와 `answer` 둘 다에 싣는다.
+ *
+ * 당겨 쓰는(pull) 스트림이다. 방문자가 연결을 끊으면 cancel 이 불리고, 그때 onCancel(유스케이스의 abandon)로
+ * 턴을 환불하고 상류를 끊는다. 밀어 넣는 방식이면 끊긴 뒤의 enqueue 가 던져 정리 경로가 꼬인다.
+ */
+export function chatStreamResponse(
+  events: AsyncIterable<{ type: "text"; text: string } | { type: "answer"; [k: string]: unknown }>,
+  turnsRemaining: number | null,
+  onCancel: () => Promise<void> = async () => undefined,
+): Response {
+  const encoder = new TextEncoder();
+  const frame = (data: unknown) => encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
+  const iterator = events[Symbol.asyncIterator]();
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await iterator.next();
+        if (next.done) controller.close();
+        else controller.enqueue(frame(next.value));
+      } catch {
+        controller.enqueue(frame({ type: "error", message: "답을 만들지 못했습니다. 질문 수는 차감되지 않았습니다" }));
+        controller.close();
+      }
+    },
+    // onCancel(상류 abort)을 먼저 부른다. pull 이 모델 응답을 기다리는 중이면 iterator.return() 은 다음 yield 까지
+    // 끝나지 않아서, 그 순서로는 상류가 계속 돈다(PR #44 재리뷰 N2). abort 하면 기다리던 읽기가 던져 반복이 끝난다
+    async cancel() {
+      await onCancel().catch(() => undefined);
+      await iterator.return?.().catch(() => undefined);
+    },
+  });
+  const headers: Record<string, string> = {
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache",
+    "x-accel-buffering": "no",
+  };
+  if (turnsRemaining !== null) headers["x-turns-remaining"] = String(turnsRemaining);
+  return new Response(stream, { headers });
+}

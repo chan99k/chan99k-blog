@@ -146,24 +146,26 @@ describe('refInFile', () => {
 })
 
 describe('KV 의 후보에서 CORPUS 업로드 목록까지 (끝났다는 기준: 승인하지 않은 후보와 답변 원문은 없다)', async () => {
-  const { planCorpus } = await import('../workers/interview/scripts/corpus-plan.mjs')
+  const { planPublicCorpus } = await import('../workers/interview/scripts/corpus-plan.mjs')
+  const bundleOf = (expressions) => JSON.parse(planPublicCorpus({ posts: [], expressions }, []).put[0].body)
   const sets = [set([candidate('c1', 'approved'), candidate('c2', 'pending'), candidate('c3', 'discarded')])]
   const { write } = planExpressions(sets, [], LIVE)
   // velite 가 읽는 모양으로 옮긴다. status 는 파일의 frontmatter 그대로다
   const asVelite = write.map((w) => ({
     slug: w.name.replace(/\.md$/, ''),
     status: /^status: (\w+)$/m.exec(w.body)[1],
+    approvedAt: '2026-12-03',
     raw: w.body.split('\n---\n')[1],
   }))
 
   it('스크립트가 만든 파일은 draft 라서 업로드 목록에 아무것도 없다', () => {
     expect(asVelite.map((e) => e.status)).toEqual(['draft'])
-    expect(planCorpus([], [], [], asVelite).put).toEqual([])
+    expect(bundleOf(asVelite).expressions).toEqual([])
   })
 
   it('소유자가 published 로 바꾼 뒤에도 업로드되는 것은 승인한 문단뿐이다', () => {
     const published = asVelite.map((e) => ({ ...e, status: 'published' }))
-    const bodies = planCorpus([], [], [], published).put.map((p) => p.body).join('\n')
+    const bodies = bundleOf(published).expressions.map((e) => e.text).join('\n')
     expect(bodies).toBe('승인한 문단 c1')
     expect(bodies).not.toContain('답변 원문')
     expect(bodies).not.toContain('모델 초안')

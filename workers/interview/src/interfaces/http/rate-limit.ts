@@ -28,8 +28,9 @@ import type { AppEnv } from "./app";
  * 검사의 빈 곳: 핸들러가 직접 만든 Response(SSE 스트림)에 이 헤더가 실리는지는 지금
  * 검사되지 않는다. 그 검사는 reviewer 쿠키로 면접 답변 경로를 지나는 테스트였는데, 면접이
  * owner 전용이 되면서(C9K-426) reviewer 가 SSE 경로에 닿지 못해 함께 사라졌다. 남은
- * 테스트(test/http/rate-limit.test.ts)는 c.json 응답만 본다. 초대 채팅 라우트를 붙일 때
- * 되살린다(C9K-423 조각 5).
+ * 테스트(test/http/rate-limit.test.ts)는 c.json 응답만 본다. 초대 채팅(조각 5)은 이 미들웨어를
+ * 쓰지 않는다. 턴을 유스케이스(AnswerChat)가 검사를 다 통과한 뒤에 소비하고 환불하며, 잔여 헤더는
+ * chatStreamResponse 가 직접 단다(test/http/chat.test.ts 가 SSE 응답의 헤더를 본다).
  */
 export const rateLimitMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.set("stage", "limit");

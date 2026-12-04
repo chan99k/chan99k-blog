@@ -16,9 +16,23 @@
   JSON에 얹어 덮어쓰면 워커가 그사이 기록한 `firstSeenAt`/`lastSeenAt`이 날아간다
   (2026-08-17 셀프테스트 초대에서 실제로 유실). 회수는 `kv key get` → 편집 → `kv key put`
   순서다. 회사 초대에서 이러면 방문 추적을 잃는다
+- **초대 레코드를 손으로 다시 쓸 때는 기한을 붙인다(`--expiration`).** 초대 레코드는 만료일로부터 90일 뒤에
+  KV 가 지운다(ADR-045 결정 4, 조각 5). `kv key put` 은 기한을 함께 쓰지 않으면 기한 없는 값으로 덮어써서
+  회수한 레코드가 영영 남는다. 값은 `만료 시각 + 90일` 의 epoch 초다
+  (`node -e 'console.log(Math.floor((Date.parse(process.argv[1]) + 90*86400000)/1000))' <expiresAt>`).
+  워커가 레코드를 다시 쓸 때(방문 기록, 채팅 동의)는 `KvKeyStore` 가 같은 기한을 건다
+- **회수 직후에 다시 읽어 `revoked: true` 가 남았는지 확인한다.** 채팅 동의(`/api/chat/consent`)와 초대 확인도
+  레코드를 읽어 얹어 쓰므로, 회수와 거의 같은 순간에 들어온 요청이 회수 전 레코드로 덮어쓸 수 있다
+  (KV 에 조건부 쓰기가 없다). 사라졌으면 회수를 한 번 더 한다
 - **KV에 갓 쓴 키는 즉시 안 보일 수 있다.** 발급 직후 초대 링크가 401을 내는 일이 실제로
   있었다(2026-08-31). 회사에 링크를 주기 전에 시간을 두거나, 발급 직후 실패를 만료·회수로
   오진하지 않는다
+- **초대 채팅은 기능 플래그 `CHAT_ENABLED` 로 켠다(기본 꺼짐, 2026-12-04 소유자 결정).** `"true"` 가 아니면
+  `/api/chat/ask`, `/api/chat/consent` 는 404 이고 모델을 부르지 않는다(`/api/chat/status` 는 `enabled:false`).
+  켜는 순서: 화면(동의 판)과 처리방침이 배포된 뒤, `infra/terraform/templates/wrangler.deploy.toml.tftpl` 의
+  `[vars] CHAT_ENABLED` 를 `"true"` 로 바꾸고 `terraform apply` 로 `wrangler.deploy.toml` 을 다시 만든 뒤
+  `npm run deploy`. 급히 끌 때는 같은 값을 `"false"` 로 되돌려 배포한다. 플래그와 함께 Durable Object 바인딩
+  (`CHAT_GATE`, `CHAT_BUDGET`, 마이그레이션 tag v2)이 있어야 열린다(ADR-046)
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면

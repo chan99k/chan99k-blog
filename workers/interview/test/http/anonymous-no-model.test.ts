@@ -1,5 +1,6 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { BUNDLE } from "../fixtures/chat";
 
 /**
  * 익명 방문자는 모델을 부르지 않는다(ADR-036, ADR-045 의 전제).
@@ -20,6 +21,8 @@ let modelCalls = 0;
 
 beforeAll(async () => {
   await env.CORPUS.put("persona:default", "너는 채용 면접관이다");
+  // 채팅도 자료가 없으면 모델 직전에서 멈춘다. 인증 말고는 막는 것이 없게 공개 자료를 심는다
+  await env.CORPUS.put("public:bundle", JSON.stringify(BUNDLE));
   fetchMock.activate();
   fetchMock.disableNetConnect();
   fetchMock
@@ -77,6 +80,17 @@ const REQUESTS: Array<{ name: string; path: string; init?: RequestInit }> = [
   { name: "오늘의 질문 내보내기", path: "/api/admin/drill/export" },
   { name: "글 관리 목록", path: "/api/admin/posts" },
   { name: "없는 API", path: "/api/chat" },
+  { name: "채팅 상태", path: "/api/chat/status" },
+  {
+    name: "채팅 동의",
+    path: "/api/chat/consent",
+    init: { method: "POST", headers: json, body: JSON.stringify({ transfer: true, records: true }) },
+  },
+  {
+    name: "채팅 자유 질문",
+    path: "/api/chat/ask",
+    init: { method: "POST", headers: json, body: JSON.stringify({ question: "자유롭게 물어봐도 되나요?" }) },
+  },
 ];
 
 describe("익명 요청은 모델을 부르지 않는다", () => {
@@ -86,7 +100,11 @@ describe("익명 요청은 모델을 부르지 않는다", () => {
     expect(res.status).toBeLessThan(500);
     // 면접과 오늘의 질문의 API 는 쿠키 없이 401 이다. 500 미만만 보면 인증을 떼어 내 200 이
     // 되어도 통과한다
-    if (path.startsWith("/api/admin/interview/") || path.startsWith("/api/admin/drill/")) {
+    if (
+      path.startsWith("/api/admin/interview/") ||
+      path.startsWith("/api/admin/drill/") ||
+      path.startsWith("/api/chat/")
+    ) {
       expect(res.status).toBe(401);
     }
     // 스트림으로 답하는 경로가 익명에게 열려 있지 않다

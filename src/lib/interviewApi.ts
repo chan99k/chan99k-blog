@@ -209,6 +209,10 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   CLASSIFIER_UNREADABLE: "모델의 답을 읽지 못했습니다. 저장하지 않았으니 다시 시도할 수 있습니다.",
   CANDIDATE_NOT_FOUND: "표현 후보를 찾지 못했습니다. 목록을 새로 고쳐 주세요.",
   CANDIDATE_DECIDED: "이미 승인했거나 버린 후보입니다. 목록을 새로 고쳐 주세요.",
+  CONSENT_REQUIRED: "자유 질문 전에 안내 판의 두 항목에 동의해 주세요. 검색과 미리 쓴 답은 동의 없이 쓸 수 있습니다.",
+  TOO_SOON: "질문은 5초에 한 번 보낼 수 있습니다. 잠시 뒤에 다시 보내 주세요.",
+  CHAT_BUSY: "앞의 질문에 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.",
+  CHAT_UNAVAILABLE: "답에 쓸 공개 자료가 아직 없습니다. 검색과 미리 쓴 답은 쓸 수 있습니다.",
   INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
 

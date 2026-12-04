@@ -1,0 +1,264 @@
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ChatModelEvent } from "../src/application/ports";
+import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
+import { durableChatGate, durableChatLedger } from "../src/infrastructure/chat/ChatDurableObjects";
+import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
+import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
+import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
+import { BUNDLE, RETRY_DOC } from "./fixtures/chat";
+
+
+describe("ChatBudget(Durable Object): 채팅 몫 장부", () => {
+  // 테스트마다 다른 달을 써서 전역 장부의 상태가 섞이지 않게 한다
+  let n = 0;
+  const nextNow = () => {
+    const i = n++;
+    return new Date(Date.UTC(2030 + Math.floor(i / 12), i % 12, 3));
+  };
+
+  it("상한 안에서만 잡는다 (경계값)", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    expect(await ledger.tryReserve(250, now, 500)).not.toBeNull();
+    expect(await ledger.tryReserve(250, now, 500)).not.toBeNull();
+    expect(await ledger.tryReserve(0.01, now, 500)).toBeNull();
+  });
+
+  it("정산은 잡아 둔 금액을 실제 금액으로 바꾸고, 이 턴을 뺀 전후 금액을 돌려준다", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    const other = await ledger.tryReserve(250, now, 10000);
+    const mine = (await ledger.tryReserve(250, now, 10000))!;
+    expect(await ledger.settle(mine, 3.78)).toEqual({ beforeKrw: 250, afterKrw: 253.78 });
+    await ledger.release(other!);
+    // 이제 남은 것은 정산한 3.78원뿐이라 상한 3.78 에서 더 잡지 못한다
+    expect(await ledger.tryReserve(0.01, now, 3.78)).toBeNull();
+    expect(await ledger.tryReserve(0, now, 3.78)).not.toBeNull();
+  });
+
+  it("환불하면 잡아 둔 금액이 사라진다. 두 번 환불해도 조용하다", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    const r = (await ledger.tryReserve(250, now, 250))!;
+    await ledger.release(r);
+    await ledger.release(r);
+    expect(await ledger.tryReserve(250, now, 250)).not.toBeNull();
+  });
+
+  it("동시에 잡아도 상한을 넘지 않는다(10개 중 4개만)", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const now = nextNow();
+    const results = await Promise.all(Array.from({ length: 10 }, () => ledger.tryReserve(250, now, 1000)));
+    expect(results.filter((r) => r !== null)).toHaveLength(4);
+  });
+
+  it("선점 수명(10분)이 지난 뒤 정산해도 실제 금액은 쌓이고, 지난 선점은 지출에서 빠져 있다", async () => {
+    const stub = env.CHAT_BUDGET!.get(env.CHAT_BUDGET!.idFromName("chat-budget"));
+    const month = "2040-01";
+    const t = Date.UTC(2040, 0, 3);
+    const a = (await stub.tryReserve(month, 250, 10000, t))!;
+    await stub.tryReserve(month, 250, 10000, t);
+    // 11분 뒤: 두 선점 모두 수명이 지났다
+    expect(await stub.spent(month, t + 11 * 60_000)).toBe(0);
+    expect(await stub.settle(month, a, 3.5, t + 11 * 60_000)).toEqual({ beforeKrw: 0, afterKrw: 3.5 });
+    expect(await stub.spent(month, t + 11 * 60_000)).toBe(3.5);
+  });
+
+  it("면접 장부(KV)와 섞이지 않는다", async () => {
+    const now = nextNow();
+    await durableChatLedger(env.CHAT_BUDGET!).tryReserve(250, now, 10000);
+    expect(await kvBudgetLedger(env.COUNTERS).spent(now)).toBe(0);
+  });
+});
+
+describe("ChatKeyGate(Durable Object): 초대 링크의 줄", () => {
+  const gate = () => durableChatGate(env.CHAT_GATE!);
+  const T = new Date("2030-01-01T00:00:00Z");
+  const at = (ms: number) => new Date(T.getTime() + ms);
+
+  it("동시에 10개를 세우면 1개만 받는다", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    const results = await Promise.all(Array.from({ length: 10 }, () => gate().acquire(key, T)));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.reason === "busy")).toHaveLength(9);
+  });
+
+  it("풀면 5초 뒤에 다시 받고, 쓴 턴을 센다", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    const first = await gate().acquire(key, T);
+    if (!first.ok) throw new Error("첫 줄을 받지 못했다");
+    expect(first.used).toBe(0);
+    await gate().release(key, first.lease, true);
+    expect(await gate().acquire(key, at(4999))).toEqual({ ok: false, reason: "too_soon" });
+    const second = await gate().acquire(key, at(5000));
+    expect(second).toMatchObject({ ok: true, used: 1 });
+  });
+
+  it("풀지 않은 잠금은 수명이 지나면 풀린다", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    await gate().acquire(key, T);
+    expect(await gate().acquire(key, at(GATE_LEASE_MS - 1))).toEqual({ ok: false, reason: "busy" });
+    expect(await gate().acquire(key, at(GATE_LEASE_MS))).toMatchObject({ ok: true });
+  });
+
+  it("받아들일 때마다 마지막 질문 + 90일로 지우기 알람을 미루고, 알람이 울리면 상태를 지운다 (PR #44 재리뷰 N5)", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    const first = await gate().acquire(key, T);
+    if (!first.ok) throw new Error("x");
+    await gate().release(key, first.lease, true);
+    await gate().acquire(key, at(10_000));
+    const stub = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).toBe(T.getTime() + 10_000 + 90 * 86_400_000);
+    });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.get("gate")).toBeUndefined();
+    });
+  });
+
+  it("초대 링크가 다르면 줄도 다르다", async () => {
+    const a = await gate().acquire(`invite:gate-${crypto.randomUUID()}`, T);
+    const b = await gate().acquire(`invite:gate-${crypto.randomUUID()}`, T);
+    expect([a.ok, b.ok]).toEqual([true, true]);
+  });
+});
+
+describe("KvPublicCorpus: public: 자료만 읽는다", () => {
+  beforeEach(async () => {
+    for (const k of ["public:bundle", "public:doc:post:retry", "posts:retry"]) await env.CORPUS.delete(k);
+  });
+
+  it("묶음과 문서를 읽는다", async () => {
+    await env.CORPUS.put("public:bundle", JSON.stringify(BUNDLE));
+    await env.CORPUS.put("public:doc:post:retry", JSON.stringify(RETRY_DOC));
+    const corpus = kvPublicCorpus(env.CORPUS);
+    expect((await corpus.bundle())?.faqs).toHaveLength(2);
+    expect((await corpus.doc({ kind: "post", slug: "retry" }))?.paragraphs).toHaveLength(2);
+  });
+
+  it("면접의 posts: 키에 있는 글은 열지 않는다", async () => {
+    await env.CORPUS.put("posts:retry", "면접관용 본문");
+    expect(await kvPublicCorpus(env.CORPUS).doc({ kind: "post", slug: "retry" })).toBeNull();
+  });
+
+  it("판이 다르거나 JSON 이 아니면 없는 것으로 본다", async () => {
+    await env.CORPUS.put("public:bundle", JSON.stringify({ ...BUNDLE, v: 99 }));
+    expect(await kvPublicCorpus(env.CORPUS).bundle()).toBeNull();
+    await env.CORPUS.put("public:bundle", "not json");
+    expect(await kvPublicCorpus(env.CORPUS).bundle()).toBeNull();
+  });
+
+  it("키와 본문의 문서가 다르면 쓰지 않는다", async () => {
+    await env.CORPUS.put("public:doc:post:retry", JSON.stringify({ ...RETRY_DOC, slug: "other" }));
+    expect(await kvPublicCorpus(env.CORPUS).doc({ kind: "post", slug: "retry" })).toBeNull();
+  });
+});
+
+describe("ClaudeChatModel: 요청과 스트림", () => {
+  it("묶음에 캐시 표시를 달고 도구 선택을 싣는다", () => {
+    const body = toRequestBody({
+      system: [
+        { text: "지시", cache: false },
+        { text: "묶음", cache: true },
+      ],
+      messages: [{ role: "user", content: [{ type: "text", text: "q" }] }],
+      tools: [{ name: "read_section", description: "d", inputSchema: { type: "object" } }],
+      toolChoice: "none",
+      maxTokens: 600,
+    });
+    expect(body.system).toEqual([
+      { type: "text", text: "지시" },
+      { type: "text", text: "묶음", cache_control: { type: "ephemeral" } },
+    ]);
+    expect(body.tool_choice).toEqual({ type: "none" });
+    expect(body.max_tokens).toBe(600);
+    expect(body.tools).toEqual([{ name: "read_section", description: "d", input_schema: { type: "object" } }]);
+  });
+
+  it("글자, 조각으로 온 도구 입력, 사용량을 읽는다", async () => {
+    const frames = [
+      { type: "message_start", message: { usage: { input_tokens: 100, output_tokens: 1, cache_read_input_tokens: 2000, cache_creation_input_tokens: 5 } } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "찾아본다" } },
+      { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "t1", name: "read_section" } },
+      { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"doc":"post:re' } },
+      { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: 'try","section":"why"}' } },
+      { type: "content_block_stop", index: 1 },
+      { type: "message_delta", usage: { output_tokens: 40 } },
+      { type: "message_stop" },
+    ];
+    const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("");
+    const body = new Response(text).body!;
+    const events: ChatModelEvent[] = [];
+    for await (const e of parseChatStream(body)) events.push(e);
+    expect(events).toEqual([
+      { type: "usage", usage: { input: 100, output: 0, cacheRead: 2000, cacheWrite: 5 } },
+      { type: "text", text: "찾아본다" },
+      { type: "tool_use", id: "t1", name: "read_section", input: { doc: "post:retry", section: "why" } },
+      { type: "usage", usage: { input: 0, output: 40, cacheRead: 0, cacheWrite: 0 } },
+    ]);
+  });
+
+  const streamOf = (...frames: unknown[]) =>
+    new Response(frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")).body!;
+  const drain = async (body: ReadableStream<Uint8Array>) => {
+    const out: ChatModelEvent[] = [];
+    for await (const e of parseChatStream(body)) out.push(e);
+    return out;
+  };
+
+  it("error 사건 하나만으로 던진다(message_stop 검사와 따로)", () => {
+    const open = new Map();
+    expect(() => [...eventsOf({ type: "error", error: { type: "overloaded_error" } }, open, { stopped: true })]).toThrow(
+      /overloaded_error/,
+    );
+  });
+
+  it("상류 호출을 끊으면(끊김, 마감) 상류 실패(AppError)로 던진다", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const model = claudeChatModel("k", undefined, async () => {
+      throw new DOMException("aborted", "AbortError");
+    });
+    await expect(
+      model.call({ system: [], messages: [], tools: [], toolChoice: "auto", maxTokens: 1, signal: controller.signal }),
+    ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 504 });
+  });
+
+  it("스트림 도중의 상류 오류(overloaded)는 던진다", async () => {
+    const body = streamOf(
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "반쯤" } },
+      { type: "error", error: { type: "overloaded_error", message: "Overloaded" } },
+    );
+    await expect(drain(body)).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
+  });
+
+  it("끝 표시(message_stop) 없이 끝난 스트림은 던진다", async () => {
+    const body = streamOf({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "잘린 답" } });
+    await expect(drain(body)).rejects.toMatchObject({ code: "CLAUDE_API_ERROR" });
+  });
+
+  it("소비자가 멈추면 상류 본문을 취소한다", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } })}\n\n`));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const it = parseChatStream(body)[Symbol.asyncIterator]();
+    await it.next();
+    await it.return?.();
+    expect(cancelled).toBe(true);
+  });
+
+  it("깨진 도구 입력은 빈 객체가 된다", () => {
+    const open = new Map([[0, { id: "t", name: "read_section", json: "{깨짐" }]]);
+    expect([...eventsOf({ type: "content_block_stop", index: 0 }, open)]).toEqual([
+      { type: "tool_use", id: "t", name: "read_section", input: {} },
+    ]);
+  });
+});

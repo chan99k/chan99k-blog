@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { stubStreamer, streamResponse } from "../../src/interfaces/http/sse";
-import { withoutClosingTail } from "../../src/interfaces/http/sse";
+import { chatStreamResponse, withoutClosingTail } from "../../src/interfaces/http/sse";
 
 async function readAll(res: Response): Promise<string> {
   const reader = res.body!.getReader();
@@ -153,5 +153,55 @@ describe("sse", () => {
     // 이미 내보낸 끝 공백은 되돌릴 수 없어 공백이 중복될 수 있지만, 글자는 빠지면 안 된다
     expect(out).toContain("뒤에");
     expect(out).toBe("본문\n\n\n\n\n뒤에");
+  });
+});
+
+describe("chatStreamResponse (C9K-432, PR #44 리뷰 M1)", () => {
+  it("방문자가 끊으면(cancel) 사건 반복을 멈추고 onCancel 을 부른다", async () => {
+    let cancelled = 0;
+    let finalized = false;
+    async function* events() {
+      try {
+        yield { type: "text" as const, text: "a" };
+        yield { type: "text" as const, text: "b" };
+      } finally {
+        finalized = true;
+      }
+    }
+    const res = chatStreamResponse(events(), 3, async () => void (cancelled += 1));
+    expect(res.headers.get("x-turns-remaining")).toBe("3");
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(cancelled).toBe(1);
+    expect(finalized).toBe(true);
+  });
+
+  it("pull 이 상류를 기다리는 중에 끊겨도 onCancel(abort)이 먼저 불려 기다림이 풀린다 (PR #44 재리뷰 N2)", async () => {
+    const upstream = new AbortController();
+    async function* events(): AsyncGenerator<{ type: "text"; text: string }> {
+      yield { type: "text", text: "a" };
+      // 상류 응답을 기다리는 모습. abort 되기 전에는 끝나지 않는다
+      await new Promise((_, reject) => upstream.signal.addEventListener("abort", () => reject(new Error("abort"))));
+      yield { type: "text", text: "b" };
+    }
+    const res = chatStreamResponse(events(), null, async () => upstream.abort());
+    const reader = res.body!.getReader();
+    await reader.read();
+    // 두 번째 pull 이 기다리는 중
+    const pending = reader.read();
+    await reader.cancel();
+    expect(upstream.signal.aborted).toBe(true);
+    await pending.catch(() => undefined);
+  });
+
+  it("사건이 던지면 error 프레임으로 닫는다", async () => {
+    async function* events(): AsyncGenerator<{ type: "text"; text: string }> {
+      yield { type: "text", text: "a" };
+      throw new Error("끊김");
+    }
+    const text = await chatStreamResponse(events(), null).text();
+    expect(text).toContain('"type":"text"');
+    expect(text).toContain('"type":"error"');
   });
 });

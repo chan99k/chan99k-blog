@@ -32,6 +32,8 @@ id = "placeholder_drills"
 ACCESS_TEAM_DOMAIN = "chan99k.cloudflareaccess.com"
 ACCESS_AUD = "placeholder_access_aud"
 OWNER_EMAIL = "kjkj5868@gmail.com"
+# 초대 채팅의 기능 플래그. "true" 일 때만 /api/chat/ask, consent 가 열린다(ops.md)
+CHAT_ENABLED = "false"
 
 # 모델 호출의 egress colo를 도쿄로 고정하는 릴레이(ADR-042).
 # DO 안에서 나가는 subrequest는 DO가 놓인 colo에서 나가고, 그 위치는 코드가 지정한다.
@@ -39,11 +41,25 @@ OWNER_EMAIL = "kjkj5868@gmail.com"
 name = "EGRESS"
 class_name = "EgressRelay"
 
+# 초대 채팅의 동시성 대책(PR #44 리뷰 H1). 초대 링크마다의 줄과 채팅 몫 장부(전역 하나).
+[[durable_objects.bindings]]
+name = "CHAT_GATE"
+class_name = "ChatKeyGate"
+
+[[durable_objects.bindings]]
+name = "CHAT_BUDGET"
+class_name = "ChatBudget"
+
 # 무료 플랜의 Durable Object는 SQLite 백엔드만 지원한다. 이 릴레이는 상태를
 # 저장하지 않지만, 클래스를 등록하려면 마이그레이션이 필요하다.
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["EgressRelay"]
+
+# 채팅 DO 두 종류를 등록한다. v1 은 이미 배포됐으므로 고치지 않고 새 태그를 더한다.
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ChatKeyGate", "ChatBudget"]
 
 [assets]
 # 블로그 Next SSG 산출물을 이 Worker가 서빙한다 — 정적 페이지와 /api/*가 같은
