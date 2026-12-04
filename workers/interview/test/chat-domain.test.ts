@@ -301,6 +301,14 @@ describe("동의", () => {
     expect(CONSENT_TEXT.records).toContain("본문은 남기지 않습니다");
     expect(CONSENT_TEXT.transfer).toContain("Anthropic");
   });
+
+  it("전송 문구는 소유자가 확정한 문장이고, 붙인 글의 문단 수가 선택 상한과 같다(C9K-472)", () => {
+    expect(CONSENT_TEXT.transfer).toBe(
+      "질문과 질문에 붙인 글의 부분(최대 세 문단), 이 대화의 앞선 질문과 답이, 답을 만들기 위해 해외의 AI 서비스(Anthropic)로 전송됩니다.",
+    );
+    const korean = ["", "한", "두", "세", "네", "다섯"];
+    expect(CONSENT_TEXT.transfer).toContain(`최대 ${korean[MAX_SELECTION_PARAGRAPHS]} 문단`);
+  });
 });
 
 describe("프롬프트", () => {
