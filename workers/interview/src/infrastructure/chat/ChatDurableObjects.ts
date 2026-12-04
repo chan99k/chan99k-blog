@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import type { ChatGate, ChatLedger } from "../../application/ports";
+import type { ChatGate, ChatGateAdmin, ChatLedger, ChatSpendReader } from "../../application/ports";
 import { canReserve } from "../../domain/budget/BudgetPolicy";
 import { acquired, gateRefusal, gateRetainUntilMs, released, type GateState } from "../../domain/chat/ChatGate";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
@@ -36,6 +36,20 @@ export class ChatKeyGate extends DurableObject {
     const state = await this.ctx.storage.get<GateState>("gate");
     if (!state) return;
     await this.ctx.storage.put("gate", released(state, lease, consumed));
+  }
+
+  /** 줄이 센 사용 턴 수(운영 화면, C9K-434). 읽기만 하고 상태를 만들지 않는다 */
+  async used(): Promise<number> {
+    return (await this.ctx.storage.get<GateState>("gate"))?.used ?? 0;
+  }
+
+  /**
+   * 상태와 지우기 알람을 모두 지운다(운영자의 기록 지우기, C9K-434). 처리 중인 턴이 있으면 그 턴의 release 는
+   * 상태가 없어 아무 일도 하지 않는다(위 release). 링크는 지우기 전에 회수되므로 다음 질문은 턴 소비에서 거절된다
+   */
+  async reset(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
   }
 }
 
@@ -134,5 +148,21 @@ export function durableChatLedger(namespace: DurableObjectNamespace<ChatBudget>)
       const { month, id } = split(receipt);
       return stub().release(month, id, Date.now());
     },
+  };
+}
+
+/** 운영 화면이 줄을 읽고 지운다. 채팅 플래그(CHAT_ENABLED)와 상관없이 바인딩만 있으면 만든다(container.ts) */
+export function durableChatGateAdmin(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGateAdmin {
+  const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
+  return {
+    used: (keyId) => stub(keyId).used(),
+    reset: (keyId) => stub(keyId).reset(),
+  };
+}
+
+/** 이번 달 채팅 몫 지출. 장부는 UTC 달(monthOf)로 나눈다 */
+export function durableChatSpend(namespace: DurableObjectNamespace<ChatBudget>): ChatSpendReader {
+  return {
+    spent: (now) => namespace.get(namespace.idFromName(BUDGET_NAME)).spent(monthOf(now), now.getTime()),
   };
 }

@@ -9,6 +9,7 @@ import drill from "./routes/drill";
 import interview from "./routes/interview";
 import invite from "./routes/invite";
 import legacy from "./routes/legacy";
+import ops from "./routes/ops";
 import posts from "./routes/posts";
 import type { Env } from "../../types";
 
@@ -56,6 +57,8 @@ export function createApp(options: AppOptions): Hono<AppEnv> {
   app.route("/", legacy);
   // 로컬 전용(저작 어드민) - container.posts/postEvents가 없으면 404로 끝난다(routes/posts.ts)
   app.route("/", posts);
+  // 운영 화면(C9K-434). 하위 앱의 `*` 미들웨어가 이 접두사 아래 모든 요청에 소유자 검사를 건다(routes/ops.ts)
+  app.route("/api/admin/ops", ops);
 
   // 매칭되지 않은 /api/* 는 오타/미지 엔드포인트 — HTML 대신 404 JSON을 준다.
   app.all("/api/*", (c) => c.notFound());

@@ -73,3 +73,28 @@ export async function addTally(
 export async function removeTally(counters: KVNamespace, name: string): Promise<void> {
   await counters.delete(name);
 }
+
+/** 접두사 아래 키 이름을 모두 모은다. 페이지를 끝까지 따라간다(운영 화면의 읽기와 지우기, C9K-434) */
+export async function listKeyNames(ns: KVNamespace, prefix: string): Promise<string[]> {
+  const names: string[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await ns.list({ prefix, cursor });
+    for (const k of page.keys) names.push(k.name);
+    if (page.list_complete) return names;
+    cursor = page.cursor;
+  }
+}
+
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/**
+ * 접두사가 `turn:<keyId>:` 라도 다른 초대 링크(`<keyId>:x`)의 키가 걸릴 수 있다. 접두사 뒤가 정확히 uuid 하나인
+ * 키만 이 링크의 집계다(addTally 가 만드는 모양)
+ */
+export function isTallyOf(name: string, key: string): boolean {
+  const prefix = tallyPrefix(key);
+  return name.startsWith(prefix) && new RegExp(`^${UUID}$`).test(name.slice(prefix.length));
+}
+
+export const UUID_PATTERN = UUID;

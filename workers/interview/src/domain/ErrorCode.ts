@@ -39,6 +39,7 @@ export const INTERVIEW_ERROR_CODES = [
   "TOO_SOON",
   "CHAT_BUSY",
   "CHAT_UNAVAILABLE",
+  "INVITE_NOT_FOUND",
   "INTERNAL_ERROR",
 ] as const;
 

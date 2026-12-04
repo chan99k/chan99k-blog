@@ -214,6 +214,7 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   TOO_SOON: "질문은 5초에 한 번 보낼 수 있습니다. 잠시 뒤에 다시 보내 주세요.",
   CHAT_BUSY: "앞의 질문에 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.",
   CHAT_UNAVAILABLE: "답에 쓸 공개 자료가 아직 없습니다. 검색과 미리 쓴 답은 쓸 수 있습니다.",
+  INVITE_NOT_FOUND: "그 초대 링크의 레코드가 없습니다.",
   INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
 

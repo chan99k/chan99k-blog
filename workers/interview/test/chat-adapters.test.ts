@@ -262,3 +262,50 @@ describe("ClaudeChatModel: 요청과 스트림", () => {
     ]);
   });
 });
+
+describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 링크의 키를 고르지 않는다", () => {
+  const id = "0b0c6f1e-6a3f-4c1b-9b7e-2f1d3c4b5a69";
+
+  it("턴 기록은 <keyId>:<날짜>:<uuid> 꼴만 그 링크의 것이다", async () => {
+    const { isTurnOf } = await import("../src/infrastructure/kv/KvChatRecordStore");
+    expect(isTurnOf(`chat-turn:invite:a:2026-12-03:${id}`, "invite:a")).toBe(true);
+    expect(isTurnOf(`chat-turn:invite:a:x:2026-12-03:${id}`, "invite:a")).toBe(false);
+    expect(isTurnOf(`chat-turn:invite:ab:2026-12-03:${id}`, "invite:a")).toBe(false);
+    expect(isTurnOf(`chat-turn:invite:a:2026-12-03:${id}:more`, "invite:a")).toBe(false);
+  });
+
+  it("집계는 turn:<keyId>:<uuid> 꼴만 그 링크의 것이다", async () => {
+    const { isTallyOf } = await import("../src/infrastructure/kv/counters");
+    expect(isTallyOf(`turn:invite:a:${id}`, "invite:a")).toBe(true);
+    expect(isTallyOf(`turn:invite:a:x:${id}`, "invite:a")).toBe(false);
+    expect(isTallyOf(`turn:invite:ab:${id}`, "invite:a")).toBe(false);
+  });
+
+  it("초대 목록은 invite: 접두사의 reviewer 레코드만 주고 owner 레코드는 지우지 않는다", async () => {
+    const { kvInviteDirectory } = await import("../src/infrastructure/kv/KvKeyStore");
+    await env.KEYS.put("owner:dir@example.com", JSON.stringify({ role: "owner", key: "owner:dir@example.com", tier: "sonnet" }));
+    await env.KEYS.put("invite:dir-broken", "{not json");
+    await env.KEYS.put(
+      "invite:dir-ok",
+      JSON.stringify({ role: "reviewer", key: "invite:dir-ok", tier: "sonnet", company: "c", totalLimit: 15, expiresAt: "2999-01-01T00:00:00Z", issuedAt: "2026-12-01T00:00:00Z" }),
+    );
+    const dir = kvInviteDirectory(env.KEYS);
+    expect((await dir.list()).map((r) => r.key)).toContain("invite:dir-ok");
+    expect((await dir.list()).map((r) => r.key)).not.toContain("invite:dir-broken");
+    await expect(dir.remove("owner:dir@example.com")).rejects.toThrow();
+    expect(await env.KEYS.get("owner:dir@example.com")).not.toBeNull();
+  });
+
+  it("줄의 reset 은 상태와 지우기 알람을 함께 지운다", async () => {
+    const ns = env.CHAT_GATE!;
+    const stub = ns.get(ns.idFromName("invite:reset-check"));
+    const got = await stub.acquire(Date.now());
+    if (got.ok) await stub.release(got.lease, true);
+    expect(await stub.used()).toBe(1);
+    await stub.reset();
+    expect(await stub.used()).toBe(0);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).toBeNull();
+    });
+  });
+});
