@@ -3357,7 +3357,7 @@ ADR-044 결정 4 는 빌드와 배포를 `workflow_dispatch` 로 돌리고 폰�
 
 **기각**
 
-- **`wrangler.deploy.toml` 커밋**: 템플릿에 `OWNER_EMAIL` 이 들어 있다.
+- **`wrangler.deploy.toml` 커밋**: 실제 KV namespace id 5개와 `ACCESS_AUD` 가 레포에 들어간다. 커밋된 `workers/interview/wrangler.toml` 은 이 값들을 placeholder 로만 둔다. `OWNER_EMAIL` 은 그 파일에 이미 평문으로 있어 근거가 아니다. 시크릿으로 받는 것은 실행 로그에서 가리기 위해서다.
 - **CI 에서 `terraform apply`**: state backend 와 자격이 더 필요하고, 배포마다 인프라를 건드린다.
 - **워크플로가 빌드와 배포 명령을 직접 나열**: 단계 순서와 업로드 실패 안내가 로컬과 갈라진다. 로컬 경로는 비상용이라 드물게 쓰이고, 갈라져도 늦게 알게 된다.
 - **로컬 `npm run deploy` 폐기**: GitHub 장애나 토큰 문제 때 배포할 길이 없어진다.

@@ -104,7 +104,7 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
 - 테스트는 GitHub Actions(`.github/workflows/test.yml`)에서 push(main)와 PR 마다 돈다(문서만 바뀐 push 와 PR 은 건너뛴다).
   `test.yml` 은 배포를 막지 않는다. 워크플로 배포는 같은 테스트를 배포 직전에 다시 돌리고 실패하면 멈춘다.
   로컬 비상 배포 전에는 배포할 커밋(HEAD)이 push 되어 체크가 초록인지 본다. HEAD 에 실행이 없으면
-  (문서만 바뀐 push) 그 앞의 마지막 실행을 본다. `next build` 와 `check-draft-leak` 은 CI 범위 밖이고 로컬 `npm run build` 책임이다
+  (문서만 바뀐 push) 그 앞의 마지막 실행을 본다. `next build` 와 `check-draft-leak` 은 `test.yml` 범위 밖이다. 배포 워크플로는 `npm run build` 로 둘 다 돌리고, 로컬 비상 배포와 커밋 전 검사에서는 로컬 `npm run build` 책임이다
 - Pages 프로젝트(`chan99k-blog`)는 남겨둔다 — 도메인을 되돌리는 것이 유일한 롤백 경로다
 
 ## 커밋 메시지
