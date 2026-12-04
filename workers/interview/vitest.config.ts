@@ -1,6 +1,10 @@
 import { defineWorkersConfig } from "@cloudflare/vitest-pool-workers/config";
 
 export default defineWorkersConfig({
+  // vite 는 postcss 설정을 config.root 에서 위로 찾아 올라가 루트 postcss.config.mjs 를 읽고,
+  // 그 설정이 루트 의존성 @tailwindcss/postcss 를 요구한다(C9K-464). 워커는 CSS 가 없으니
+  // 인라인 객체를 주어 탐색 자체를 끈다(vite 5: 객체면 postcssrc 를 부르지 않는다)
+  css: { postcss: {} },
   test: {
     // local/은 Node 전용 연습 런타임이다 — workers 풀(workerd)에는 node:child_process가
     // 없어 여기서 돌 수 없다. 루트 vitest(node 환경)가 그쪽을 맡는다.
