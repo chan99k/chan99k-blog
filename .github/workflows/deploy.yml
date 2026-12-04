@@ -1,0 +1,196 @@
+name: deploy
+
+# 소유자가 수동으로 실행하는 배포(ADR-048, ADR-044 결정 4 의 첫 단계, C9K-474).
+# 트리거는 workflow_dispatch 하나뿐이다. push 와 pull_request 로는 배포하지 않는다(ADR-034 "push 는 배포가 아니다").
+# scripts/deploy-workflow.test.mjs 가 트리거가 이것 하나인지 검사한다.
+#
+# 순서: 대상 커밋 확인 -> 테스트(루트, 워커) -> 승인(environment production) -> npm run build -> wrangler deploy -> CORPUS KV
+# 배포 단계는 로컬과 같은 scripts/deploy.mjs 의 DEPLOY_STEPS 를 --ci 로 부른다.
+# 로컬 npm run deploy 는 비상용으로 남는다.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: '배포할 커밋 sha. 비우면 main 헤드. 롤백할 때만 main 의 이전 커밋을 넣는다'
+        type: string
+        required: false
+        default: ''
+      corpus_only:
+        description: 'CORPUS KV 업로드만 다시 한다 (페이지는 배포하지 않음, 테스트도 건너뜀)'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+# 배포는 하나씩만 돈다. 진행 중인 배포는 취소하지 않는다(wrangler deploy 와 KV 업로드 중간에 끊기지 않게).
+# 대기 중에 새 실행이 들어오면 GitHub 가 대기 중이던 실행을 취소한다(그룹당 실행 1개, 대기 1개).
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: 대상 커밋 확인
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+      rollback: ${{ steps.target.outputs.rollback }}
+    steps:
+      # 다른 브랜치에서 실행한 워크플로 정의로는 배포하지 않는다. environment production 의 브랜치 규칙과 이중이다
+      - name: main 에서 실행했는지 확인
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "deploy 워크플로는 main 에서만 실행합니다 (지금: $GITHUB_REF)" >&2
+          exit 1
+      # fetch-depth 0: origin/main 전체 이력이 있어야 입력 커밋이 조상인지 판단한다
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - id: target
+        run: node scripts/deploy-target.mjs "$INPUT_SHA"
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+
+  root:
+    name: root (velite, vitest, eslint)
+    needs: resolve
+    if: ${{ !inputs.corpus_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      # npm 11 고정 방식은 test.yml 과 같다(setup-node 의 자동 캐시가 번들 npm 10 을 불러 devEngines 에 걸린다)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm i -g npm@11.21.3
+        working-directory: ${{ runner.temp }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npx velite build
+      - run: npm test
+      - run: npx eslint .
+
+  worker:
+    name: worker (workers/interview)
+    needs: resolve
+    if: ${{ !inputs.corpus_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm i -g npm@11.21.3
+        working-directory: ${{ runner.temp }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: workers/interview/package-lock.json
+      - run: npm ci
+        working-directory: workers/interview
+      - run: npm test
+        working-directory: workers/interview
+      - run: npm run typecheck:local
+        working-directory: workers/interview
+
+  deploy:
+    name: deploy (build, wrangler deploy, CORPUS KV)
+    needs: [resolve, root, worker]
+    # corpus_only 면 테스트 잡이 건너뛰어지므로 needs 의 기본 판정(모두 성공) 대신 직접 본다
+    if: >-
+      ${{ !cancelled() && needs.resolve.result == 'success' &&
+      (inputs.corpus_only || (needs.root.result == 'success' && needs.worker.result == 'success')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # main 만 허용하고 소유자 승인을 필수로 건 environment. 시크릿과 변수는 여기서만 열린다
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm i -g npm@11.21.3
+        working-directory: ${{ runner.temp }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            workers/interview/package-lock.json
+      - run: npm ci
+      # wrangler(3.x)는 워커 의존성이다. deploy.mjs 의 deploy, corpus 단계가 workers/interview 에서 npx wrangler 를 부른다
+      - run: npm ci
+        working-directory: workers/interview
+      # terraform 템플릿을 그대로 채운다. 빈 값이나 남은 ${…} 가 있으면 실패한다. 파일은 gitignore 대상이고 내용은 출력하지 않는다
+      - id: render
+        name: wrangler.deploy.toml 만들기
+        run: node scripts/render-wrangler-config.mjs
+        env:
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          KV_KEYS_ID: ${{ vars.KV_KEYS_ID }}
+          KV_SESSIONS_ID: ${{ vars.KV_SESSIONS_ID }}
+          KV_COUNTERS_ID: ${{ vars.KV_COUNTERS_ID }}
+          KV_CORPUS_ID: ${{ vars.KV_CORPUS_ID }}
+          KV_DRILLS_ID: ${{ vars.KV_DRILLS_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL }}
+          ACCESS_AUD: ${{ secrets.ACCESS_AUD }}
+          OWNER_EMAIL: ${{ secrets.OWNER_EMAIL }}
+      # deploy.mjs --ci: 미커밋 검사 -> npm run build(velite --strict, next build, check-draft-leak) -> wrangler deploy -> CORPUS KV
+      # --corpus-only: velite 빌드 -> CORPUS KV 업로드만
+      - name: 배포
+        if: ${{ !inputs.corpus_only }}
+        run: node scripts/deploy.mjs --ci
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+          # 공개 식별자(클라이언트 번들에 들어간다). 변수가 없으면 빈 값이고 코드의 기본값과 같다
+          NEXT_PUBLIC_GISCUS_REPO_ID: ${{ vars.NEXT_PUBLIC_GISCUS_REPO_ID }}
+          NEXT_PUBLIC_GISCUS_CATEGORY_ID: ${{ vars.NEXT_PUBLIC_GISCUS_CATEGORY_ID }}
+      - name: CORPUS KV 업로드만
+        if: ${{ inputs.corpus_only }}
+        run: node scripts/deploy.mjs --ci --corpus-only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+      - name: 요약
+        if: ${{ success() }}
+        run: |
+          {
+            echo "### 배포한 커밋"
+            echo ""
+            echo "- sha: \`$DEPLOY_SHA\`"
+            echo "- 롤백: $ROLLBACK"
+            echo "- CORPUS 만: $CORPUS_ONLY"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          DEPLOY_SHA: ${{ needs.resolve.outputs.sha }}
+          ROLLBACK: ${{ needs.resolve.outputs.rollback }}
+          CORPUS_ONLY: ${{ inputs.corpus_only }}
