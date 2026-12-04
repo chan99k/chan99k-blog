@@ -561,6 +561,8 @@ describe("이벤트 로그와 frontmatter 가 어긋난 글 (frontmatter 정본,
     expect(err).toBeInstanceOf(AppError);
     expect(err).toMatchObject({ code: "POST_STATE_MISMATCH", status: 409 });
     expect((err as AppError).message).toContain("content/.events/demoted.jsonl");
+    // 이력을 잃지 않는 복구 길도 함께 안내한다
+    expect((err as AppError).message).toContain("frontmatter 의 status 를 published 로 기록에 맞추거나");
     expect(await posts.find("demoted")).toEqual(fileBefore);
     expect(postEvents.all("demoted")).toEqual(logBefore);
   });

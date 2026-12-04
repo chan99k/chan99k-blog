@@ -18,12 +18,8 @@ import { isValidSlug, slugify } from "./slug";
 import TagInput from "./TagInput";
 import MarkdownToolbar, { handleTabIndent } from "./MarkdownToolbar";
 import { StateActionsBar, EventHistorySection } from "./StatePanel";
-
-/** 읽기에서 어긋남을 알았을 때의 안내. 저장, 전이가 409 로 돌려주는 서버 문구와 같은 뜻이다(SavePostDraft.ts) */
-const MISMATCH_NOTICE = (slug: string) =>
-  `이벤트 기록과 frontmatter 의 status 가 다릅니다. 상태의 정본은 frontmatter 입니다. ` +
-  `content/.events/${slug}.jsonl 을 지우면 현재 frontmatter 상태로 다시 기록을 시작합니다.`;
 import ErrorNotice from "./ErrorNotice";
+import { mismatchNoticeFor } from "./mismatch";
 
 const AUTOSAVE_DELAY_MS = 1500;
 /** velite dev가 파일 변화를 집어 재빌드하고 Next dev가 핫리로드하기까지 여유를 둔다 */
@@ -118,7 +114,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
         setBaseline(JSON.stringify(loaded));
         setState(result.state);
         setEvents(result.events);
-        if (result.stateMismatch) setMismatchMessage(MISMATCH_NOTICE(result.record.slug));
+        setMismatchMessage(mismatchNoticeFor(result));
         setSaved(true);
         // 저장 라벨의 초기값 — frontmatter.updatedAt이 있으면 그걸, 없으면 이벤트
         // 이력의 마지막 시각을 쓴다. 새 글을 처음 저장한 직후에는 router.replace로
@@ -185,6 +181,8 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       const fresh = await readPost(slug);
       setState(fresh.state);
       setEvents(fresh.events);
+      // 저장이 성공했다면 어긋남이 풀렸을 수 있다(로그를 지우고 Cmd+S 등). 다시 읽은 결과로 안내를 맞춘다
+      setMismatchMessage(mismatchNoticeFor(fresh));
 
       if (!saved) {
         setSaved(true);
@@ -196,7 +194,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
     } catch (e) {
       setSaveStatus("error");
       if (isStateMismatch(e)) {
-        setMismatchMessage(e instanceof ApiError ? e.message : MISMATCH_NOTICE(slug));
+        setMismatchMessage(e instanceof ApiError ? e.message : "이벤트 기록과 frontmatter 상태가 다릅니다.");
         setSaveMessage("이벤트 기록과 frontmatter 상태가 다릅니다");
       } else {
         setSaveMessage(e instanceof ApiError ? e.message : "저장 중 오류가 발생했습니다.");
@@ -251,6 +249,7 @@ export default function PostEditorView({ slug: initialSlug, isNew }: { slug: str
       setState(result.state);
       const fresh = await readPost(slug);
       setEvents(fresh.events);
+      setMismatchMessage(mismatchNoticeFor(fresh));
       window.setTimeout(() => setPreviewNonce((n) => n + 1), PREVIEW_RELOAD_DELAY_MS);
     } catch (e) {
       if (isStateMismatch(e) && e instanceof ApiError) {

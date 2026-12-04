@@ -3,6 +3,7 @@ import {
   decide,
   frontmatterStatus,
   resolveState,
+  stateMismatchNotice,
   type PostEvent,
   type PostState,
 } from "../../domain/post/PostLifecycle";
@@ -49,12 +50,7 @@ export function requireConsistentState(
 ): PostState {
   const resolved = resolveState(events, status);
   if (resolved.mismatch) {
-    throw new AppError(
-      "POST_STATE_MISMATCH",
-      409,
-      `이벤트 기록과 frontmatter 의 status(${adoptableStatus(status)})가 다릅니다. 상태의 정본은 frontmatter 입니다. ` +
-        `content/.events/${slug}.jsonl 을 지우면 현재 frontmatter 상태로 다시 기록을 시작합니다.`,
-    );
+    throw new AppError("POST_STATE_MISMATCH", 409, stateMismatchNotice(slug, status));
   }
   return resolved.state;
 }

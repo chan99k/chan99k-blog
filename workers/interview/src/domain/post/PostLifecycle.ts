@@ -237,6 +237,21 @@ export function resolveState(
 }
 
 /**
+ * 어긋남 안내 문구. 서버의 409(POST_STATE_MISMATCH)와 편집기의 읽기 시 안내가 같은 문구를 쓰도록 여기 하나만 둔다.
+ * 어긋났다면 기록상 status 는 파일의 반대쪽이다(draft|published 두 값뿐). 복구 길은 둘이다:
+ * frontmatter 를 기록에 맞추거나(이력 유지), 로그 파일을 지워 지금 frontmatter 로 다시 시작한다(이력을 잃는다).
+ */
+export function stateMismatchNotice(slug: string, frontmatter: AdoptableStatus | undefined): string {
+  const fileStatus = adoptableStatus(frontmatter);
+  const logged: AdoptableStatus = fileStatus === "draft" ? "published" : "draft";
+  return (
+    `이벤트 기록(${logged})과 frontmatter 의 status(${fileStatus})가 다릅니다. 상태의 정본은 frontmatter 입니다. ` +
+    `frontmatter 의 status 를 ${logged} 로 기록에 맞추거나, content/.events/${slug}.jsonl 을 지우면 ` +
+    `현재 frontmatter 상태로 다시 기록을 시작합니다(지우면 그 글의 이력을 잃습니다).`
+  );
+}
+
+/**
  * 파일에서 읽은 frontmatter.status 를 기점 상태로 좁힌다. velite 는 status 가 없으면 draft 로 보므로
  * (velite.config.ts posts 컬렉션 `default('draft')`) published 가 아닌 값은 모두 draft 다.
  */

@@ -3,6 +3,7 @@ import {
   decide,
   PostReplayError,
   resolveState,
+  stateMismatchNotice,
   frontmatterStatus,
   nextState,
   POST_STATES,
@@ -191,6 +192,14 @@ describe("이관 글 기점(adoptedFrom, C9K-366)", () => {
     const published = [ev("created", "01"), ev("submitted", "02"), ev("published", "03")];
     expect(resolveState(published, "draft")).toEqual({ state: "draft", mismatch: true });
     expect(resolveState([ev("created", "01"), ev("submitted", "02")], "published")).toEqual({ state: "published", mismatch: true });
+  });
+
+  it("stateMismatchNotice: 기록상 status(파일의 반대쪽)와 두 복구 길을 담는다", () => {
+    const notice = stateMismatchNotice("p", "published");
+    expect(notice).toContain("이벤트 기록(draft)과 frontmatter 의 status(published)");
+    expect(notice).toContain("status 를 draft 로 기록에 맞추거나");
+    expect(notice).toContain("content/.events/p.jsonl");
+    expect(stateMismatchNotice("p", undefined)).toContain("status 를 published 로 기록에 맞추거나");
   });
 
   it("replay: adoptedFrom 이 draft|published 밖이면 PostReplayError", () => {
