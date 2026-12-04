@@ -79,7 +79,17 @@ export type ChatStreamEvent =
 export interface AnswerChatResult {
   /** 이번 턴을 쓴 뒤 남은 질문 수. owner 는 null */
   turnsRemaining: number | null;
+  /**
+   * 화면으로 가는 사건. `text` 는 검증 전 글자다(인용 표시만 걷었다). 화면은 끝의 `answer` 가 오면 흘린 글자를
+   * 반드시 그것으로 바꾼다. `answer` 없이 끝나면(오류) 흘린 글자는 버린다
+   */
   events: AsyncIterable<ChatStreamEvent>;
+  /**
+   * 턴을 버린다. 방문자가 연결을 끊었을 때 전송 계층이 부른다. 아직 정산하지 않았으면 턴을 환불하고, 잡아 둔 예산은
+   * 그때까지 알려진 사용량으로 정산한다(사용량을 모르면 되돌린다). 상류 요청도 끊는다. 여러 번 불러도 한 번만 한다.
+   * events 를 끝까지 읽었거나 events 가 던진 뒤에는 아무 일도 하지 않는다
+   */
+  abandon(): Promise<void>;
 }
 
 const LIST_SECTIONS_SPEC = {
@@ -170,9 +180,10 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     { role: "user", content: [{ type: "text", text: renderUserTurn(question, history) }] },
   ];
 
+  const upstream = new AbortController();
   let first: AsyncIterable<ChatModelEvent>;
   try {
-    first = await deps.chatModel.call({ ...base, messages, toolChoice: "auto" });
+    first = await deps.chatModel.call({ ...base, messages, toolChoice: "auto", signal: upstream.signal });
   } catch (error) {
     await refundTurn();
     await deps.chatLedger.release(reservation).catch(() => undefined);
@@ -180,9 +191,24 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   }
 
   const side = input.onSideEffectFailure ?? (() => undefined);
+  let usage: TokenUsage = NO_USAGE;
+  let settled = false;
+
+  /**
+   * 정산 전에 턴이 끝났을 때의 정리. 오류, 방문자의 끊김(스트림 취소), 읽지도 않고 버린 응답이 모두 여기로 온다.
+   * 예전에는 오류만 정리해서, 끊긴 턴은 250원 선점과 턴이 그대로 남았다(PR #44 리뷰 M1)
+   */
+  const abandon = async () => {
+    if (settled) return;
+    settled = true;
+    upstream.abort();
+    await refundTurn();
+    const cost = costOfUsage(usage);
+    if (cost > 0) await deps.chatLedger.settle(reservation, cost, input.now).catch(() => side("settle"));
+    else await deps.chatLedger.release(reservation).catch(() => undefined);
+  };
 
   async function* run(): AsyncIterable<ChatStreamEvent> {
-    let usage: TokenUsage = NO_USAGE;
     let raw = "";
     const stripper = createMarkStripper();
     try {
@@ -226,27 +252,27 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
           ...base,
           messages,
           toolChoice: round + 1 >= MAX_TOOL_ROUNDS ? "none" : "auto",
+          signal: upstream.signal,
         });
       }
       const rest = stripper.flush();
       if (rest) yield { type: "text", text: rest };
-    } catch (error) {
-      await refundTurn();
+
+      const assembled = assembleAnswer({ raw, table, bundle, question });
       const cost = costOfUsage(usage);
-      if (cost > 0) await deps.chatLedger.settle(reservation, cost, input.now).catch(() => side("settle"));
-      else await deps.chatLedger.release(reservation).catch(() => undefined);
-      throw error;
+      // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
+      settled = true;
+      await settleAndAlert(deps, reservation, chatSpent, cost, input.now, side);
+      if (reviewer) await recordTurn(deps, input, usage, cost, assembled.cited, assembled.unanswered, question, side);
+
+      yield { type: "answer", answer: assembled.answer, turnsRemaining };
+    } finally {
+      // 오류로 던졌거나 소비자가 중간에 멈췄으면(return) 정리한다. 정상으로 끝났으면 settled 라 아무 일도 없다
+      await abandon();
     }
-
-    const assembled = assembleAnswer({ raw, table, bundle, question });
-    const cost = costOfUsage(usage);
-    await settleAndAlert(deps, reservation, cost, input.now, side);
-    if (reviewer) await recordTurn(deps, input, usage, cost, assembled.cited, assembled.unanswered, question, side);
-
-    yield { type: "answer", answer: assembled.answer, turnsRemaining };
   }
 
-  return { turnsRemaining, events: run() };
+  return { turnsRemaining, events: run(), abandon };
 }
 
 async function runTool(
@@ -268,17 +294,20 @@ async function runTool(
   return renderSection(issueSectionAliases(table, doc, input.section));
 }
 
+/**
+ * 정산하고 알림 비율을 넘었는지 본다. 넘기 전 금액은 턴을 시작할 때 읽은 지출(선점 전)을 쓴다. 정산 직전에 다시 읽으면
+ * KV 목록에 내 선점이 보이는지 아닌지 알 수 없어서 값이 250원만큼 흔들린다(PR #44 리뷰 L4). 그사이 다른 턴이 정산한
+ * 금액은 빠지므로 알림이 한 번 늦거나 겹칠 수 있다. 알림은 관측용이다
+ */
 async function settleAndAlert(
   deps: AnswerChatDeps,
   reservation: string,
+  before: number,
   cost: number,
   now: Date,
   side: NonNullable<AnswerChatInput["onSideEffectFailure"]>,
 ) {
-  let before: number;
   try {
-    // 잡아 둔 금액이 들어 있는 지출에서 그것을 빼면 이번 턴 전의 지출이다
-    before = Math.max(0, (await deps.chatLedger.spent(now)) - TURN_RESERVE_KRW);
     await deps.chatLedger.settle(reservation, cost, now);
   } catch {
     side("settle");

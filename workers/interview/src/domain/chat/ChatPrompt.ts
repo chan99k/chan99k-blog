@@ -59,9 +59,13 @@ export function renderSection(issued: Array<[string, CiteTarget]>): string {
   );
 }
 
-/** 방문자가 쓴 글자가 태그를 닫거나 새 태그를 열지 못하게 꺾쇠를 바꾼다 */
+/**
+ * 방문자가 쓴 글자가 태그를 닫거나 새 태그를 열지 못하게 꺾쇠를 바꾸고, 인용 표시 모양([[s1]])을 걷는다.
+ * 지난 대화의 답은 화면이 가진 글자를 그대로 받으므로 별칭이 섞여 올 수 있는데, 이번 턴의 별칭과 겹쳐
+ * 모델이 그것을 근거처럼 따라 쓰지 않게 한다
+ */
 export function escapeVisitorText(text: string): string {
-  return text.replace(/</g, "‹").replace(/>/g, "›");
+  return text.replace(/\[\[[^\]]{0,16}\]\]/g, "").replace(/</g, "‹").replace(/>/g, "›");
 }
 
 /** user 자리에 들어갈 글자. 지난 대화와 이번 질문을 태그로 감싼다 */

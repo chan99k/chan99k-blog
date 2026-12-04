@@ -102,6 +102,34 @@ describe("인증 게이팅: 토큰 없는 자유 질문은 모델을 부르지 �
     expect((await SELF.fetch("https://example.com/api/chat/consent", { method: "POST" })).status).toBe(401);
   });
 
+  it("만료된 토큰은 401 이다", async () => {
+    const res = await ask({ cookie: `trial_token=${await sign(KEY, env.TOKEN_SIGNING_SECRET, -60)}` });
+    expect(res.status).toBe(401);
+    expect(modelCalls).toBe(0);
+  });
+
+  it("만료된 초대는 동의가 있어도 429 이고 모델을 부르지 않는다", async () => {
+    const expired = "invite:chat-expired";
+    await env.KEYS.put(
+      expired,
+      JSON.stringify({
+        role: "reviewer",
+        key: expired,
+        tier: "sonnet",
+        company: "테스트회사",
+        totalLimit: 15,
+        expiresAt: new Date(Date.now() - 1000).toISOString(),
+        issuedAt: new Date().toISOString(),
+        consent: { transferAt: "2026-12-01T00:00:00Z", recordsAt: "2026-12-01T00:00:00Z" },
+      }),
+    );
+    const res = await ask({ cookie: await cookieFor(expired) });
+    expect(res.status).toBe(429);
+    expect(((await res.json()) as { message: string }).message).toContain("만료");
+    expect(modelCalls).toBe(0);
+    expect((await env.COUNTERS.list({ prefix: "chat-budget:" })).keys).toHaveLength(0);
+  });
+
   it("동의하지 않은 초대는 403 이고 턴을 쓰지 않는다", async () => {
     const res = await ask({ cookie: await cookieFor(NO_CONSENT) });
     expect(res.status).toBe(403);
@@ -184,6 +212,21 @@ describe("POST /api/chat/ask", () => {
     expect(second.status).toBe(429);
     expect(((await second.json()) as { error: string }).error).toBe("TOO_SOON");
     expect(modelCalls).toBe(1);
+  });
+
+  it("스트림 도중 상류 오류가 오면 error 프레임으로 끝나고 턴을 환불한다", async () => {
+    nextReply = sse(
+      { type: "message_start", message: { usage: { input_tokens: 0, output_tokens: 0 } } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "반쯤" } },
+      { type: "error", error: { type: "overloaded_error" } },
+    );
+    const res = await ask({ cookie: await cookieFor(KEY) });
+    const frames = (await res.text()).split("\n\n").filter(Boolean).map((f) => JSON.parse(f.slice(5)));
+    expect(frames.at(-1).type).toBe("error");
+    expect(frames.some((f) => f.type === "answer")).toBe(false);
+    expect((await env.COUNTERS.list({ prefix: `turn:${KEY}:` })).keys).toHaveLength(0);
+    expect((await env.COUNTERS.list({ prefix: "chat-budget:" })).keys).toHaveLength(0);
+    expect((await env.DRILLS.list({ prefix: `chat-turn:${KEY}:` })).keys).toHaveLength(0);
   });
 
   it("상류가 실패하면 502 이고 턴과 예산을 환불한다", async () => {

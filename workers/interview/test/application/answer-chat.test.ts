@@ -97,16 +97,24 @@ function world(opts: {
   const budget: BudgetLedger = { spent: async () => opts.interviewSpent ?? 0, accrue: async () => undefined };
 
   const bundle = opts.bundle === undefined ? BUNDLE : opts.bundle;
+  // 저장소에는 묶음 목록에 없는 문서(발행 전 글을 흉내 낸 것)도 있다. 목록 검사가 빠지면 이것이 열린다
+  const docReads: string[] = [];
   const publicCorpus: PublicCorpus = {
     bundle: async () => bundle,
-    doc: async (ref) => (ref.kind === "post" && ref.slug === "retry" ? RETRY_DOC : null),
+    doc: async (ref) => {
+      docReads.push(`${ref.kind}:${ref.slug}`);
+      if (ref.kind !== "post") return null;
+      return ref.slug === "retry" ? RETRY_DOC : { ...RETRY_DOC, slug: ref.slug, title: "초안 글" };
+    },
   };
 
-  const calls: ChatModelRequest[] = [];
+  const calls: Omit<ChatModelRequest, "signal">[] = [];
+  const signals: (AbortSignal | undefined)[] = [];
   const rounds = [...(opts.rounds ?? [[{ type: "text", text: "멱등 키를 썼다 [[b1]]." }, usageOf(1000, 100)]])];
   const chatModel: ChatModel = {
-    call: async (req) => {
+    call: async ({ signal, ...req }) => {
       calls.push(structuredClone(req));
+      signals.push(signal);
       const round = rounds.shift() ?? [];
       if (round instanceof Error) throw round;
       return (async function* () {
@@ -131,6 +139,8 @@ function world(opts: {
   return {
     deps: { keys, usage, budget, chatLedger, publicCorpus, chatModel, chatRecords, notifier },
     calls,
+    signals,
+    docReads,
     turns,
     unanswered,
     alerts,
@@ -273,15 +283,22 @@ describe("answerChat: 정상 턴", () => {
     expect(w.turns[0].cites).toEqual([{ kind: "post", slug: "retry", pid: "p-why-2" }]);
   });
 
-  it("목록에 없는 문서는 열지 않는다", async () => {
+  it("묶음 목록에 없는 문서는 저장소에 있어도 열지 않는다", async () => {
     const w = world({
       rounds: [
-        [{ type: "tool_use", id: "t1", name: "read_section", input: { doc: "post:draft-post", section: "x" } }],
+        [
+          { type: "tool_use", id: "t1", name: "read_section", input: { doc: "post:draft-post", section: "why" } },
+          { type: "tool_use", id: "t2", name: "list_sections", input: { doc: "post:draft-post" } },
+        ],
         [{ type: "text", text: "<unanswered/>" }],
       ],
     });
     await drain((await ask(w)).events);
-    expect(JSON.stringify(w.calls[1].messages.at(-1))).toContain("섹션을 찾지 못했다");
+    const results = JSON.stringify(w.calls[1].messages.at(-1));
+    expect(results).toContain("섹션을 찾지 못했다");
+    expect(results).toContain("문서를 찾지 못했다");
+    expect(results).not.toContain("초안 글");
+    expect(w.docReads).toEqual([]);
   });
 
   it("도구 호출은 두 번까지이고 마지막 호출은 도구 없이 답한다", async () => {
@@ -360,6 +377,39 @@ describe("answerChat: 실패한 턴은 환불한다", () => {
     const w = world({ rounds: [[]], midStreamFailure: true });
     await expect(drain((await ask(w)).events)).rejects.toThrow();
     expect(w.ledger()).toEqual([]);
+  });
+});
+
+describe("answerChat: 방문자가 끊은 턴 (PR #44 리뷰 M1)", () => {
+  it("글을 받다가 소비자가 멈추면 턴을 환불하고 알려진 사용량으로 정산하며 상류를 끊는다", async () => {
+    const w = world({ rounds: [[usageOf(1_000_000, 0), { type: "text", text: "첫 글자" }, { type: "text", text: " 다음" }]] });
+    const { events } = await ask(w);
+    const it = events[Symbol.asyncIterator]();
+    expect((await it.next()).value).toEqual({ type: "text", text: "첫 글자" });
+    await it.return?.();
+    expect(w.used()).toBe(0);
+    expect(w.ledger().map(([, v]) => v)).toEqual([2800]);
+    expect(w.signals[0]?.aborted).toBe(true);
+    expect(w.turns).toEqual([]);
+  });
+
+  it("응답을 읽지도 않고 버리면 abandon 이 턴과 선점을 모두 되돌린다", async () => {
+    const w = world();
+    const { abandon } = await ask(w);
+    await abandon();
+    await abandon();
+    expect(w.used()).toBe(0);
+    expect(w.ledger()).toEqual([]);
+    expect(w.signals[0]?.aborted).toBe(true);
+  });
+
+  it("끝까지 읽은 턴은 abandon 을 불러도 환불하지 않는다", async () => {
+    const w = world();
+    const { events, abandon } = await ask(w);
+    await drain(events);
+    await abandon();
+    expect(w.used()).toBe(1);
+    expect(w.ledger()).toHaveLength(1);
   });
 });
 

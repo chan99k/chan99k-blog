@@ -26,6 +26,7 @@ export function claudeChatModel(apiKey: string, baseUrl?: string, fetchImpl: typ
           "cf-aig-collect-log-payload": "false",
         },
         body: JSON.stringify(toRequestBody(req)),
+        signal: req.signal,
       });
       if (res.ok && res.body) return parseChatStream(res.body);
 
@@ -67,46 +68,76 @@ interface OpenTool {
   json: string;
 }
 
+/**
+ * 상류 스트림을 포트의 사건으로 바꾼다. 끝 표시(message_stop) 없이 끊기면 던진다. 잘린 답을 정상 답으로 정산하고
+ * 기록하지 않으려는 것이다. 소비자가 중간에 멈추면 본문을 취소해 상류 연결을 놓는다.
+ */
 export async function* parseChatStream(body: ReadableStream<Uint8Array>): AsyncIterable<ChatModelEvent> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const open = new Map<number, OpenTool>();
+  const state = { stopped: false };
   let buffer = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf("\n\n")) !== -1) {
-      const raw = buffer.slice(0, idx);
-      buffer = buffer.slice(idx + 2);
-      for (const line of raw.split("\n")) {
-        if (!line.startsWith("data:")) continue;
-        let evt: unknown;
-        try {
-          evt = JSON.parse(line.slice(5).trim());
-        } catch {
-          continue;
+  let finished = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx: number;
+      while ((idx = buffer.indexOf("\n\n")) !== -1) {
+        const raw = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        for (const line of raw.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          let evt: unknown;
+          try {
+            evt = JSON.parse(line.slice(5).trim());
+          } catch {
+            continue;
+          }
+          yield* eventsOf(evt, open, state);
         }
-        yield* eventsOf(evt, open);
       }
     }
+    finished = true;
+  } finally {
+    if (!finished) await reader.cancel().catch(() => undefined);
+  }
+  if (!state.stopped) {
+    console.error("[claude-chat] stream ended without message_stop");
+    throw new AppError("CLAUDE_API_ERROR", 502, "Claude 스트림이 끝 표시 없이 끊겼습니다");
   }
 }
 
 const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
 
 /** Messages API 스트리밍 이벤트 하나를 포트의 이벤트로 바꾼다 */
-export function* eventsOf(evt: unknown, open: Map<number, OpenTool>): Iterable<ChatModelEvent> {
+export function* eventsOf(
+  evt: unknown,
+  open: Map<number, OpenTool>,
+  state: { stopped: boolean } = { stopped: false },
+): Iterable<ChatModelEvent> {
   const e = evt as {
     type?: string;
     index?: number;
     message?: { usage?: Record<string, unknown> };
+    error?: { type?: string };
     content_block?: { type?: string; id?: string; name?: string };
     delta?: { type?: string; text?: string; partial_json?: string };
     usage?: Record<string, unknown>;
   };
   switch (e?.type) {
+    case "message_stop":
+      state.stopped = true;
+      return;
+    case "error": {
+      // 스트림 도중의 상류 오류(overloaded_error 등). 응답은 이미 200 이라 여기서 던져야 환불 경로로 간다.
+      // 오류의 종류만 남긴다(본문에 요청 내용이 섞일 수 있다)
+      const kind = typeof e.error?.type === "string" ? e.error.type.replace(/[^a-z_]/g, "").slice(0, 40) : "unknown";
+      console.error(`[claude-chat] stream error type=${kind}`);
+      throw new AppError("CLAUDE_API_ERROR", 502, `Claude 스트림 오류 (${kind})`);
+    }
     case "message_start": {
       const u = e.message?.usage ?? {};
       yield {

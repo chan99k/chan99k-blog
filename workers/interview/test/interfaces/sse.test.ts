@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { stubStreamer, streamResponse } from "../../src/interfaces/http/sse";
-import { withoutClosingTail } from "../../src/interfaces/http/sse";
+import { chatStreamResponse, withoutClosingTail } from "../../src/interfaces/http/sse";
 
 async function readAll(res: Response): Promise<string> {
   const reader = res.body!.getReader();
@@ -153,5 +153,37 @@ describe("sse", () => {
     // 이미 내보낸 끝 공백은 되돌릴 수 없어 공백이 중복될 수 있지만, 글자는 빠지면 안 된다
     expect(out).toContain("뒤에");
     expect(out).toBe("본문\n\n\n\n\n뒤에");
+  });
+});
+
+describe("chatStreamResponse (C9K-432, PR #44 리뷰 M1)", () => {
+  it("방문자가 끊으면(cancel) 사건 반복을 멈추고 onCancel 을 부른다", async () => {
+    let cancelled = 0;
+    let finalized = false;
+    async function* events() {
+      try {
+        yield { type: "text" as const, text: "a" };
+        yield { type: "text" as const, text: "b" };
+      } finally {
+        finalized = true;
+      }
+    }
+    const res = chatStreamResponse(events(), 3, async () => void (cancelled += 1));
+    expect(res.headers.get("x-turns-remaining")).toBe("3");
+    const reader = res.body!.getReader();
+    await reader.read();
+    await reader.cancel();
+    expect(cancelled).toBe(1);
+    expect(finalized).toBe(true);
+  });
+
+  it("사건이 던지면 error 프레임으로 닫는다", async () => {
+    async function* events(): AsyncGenerator<{ type: "text"; text: string }> {
+      yield { type: "text", text: "a" };
+      throw new Error("끊김");
+    }
+    const text = await chatStreamResponse(events(), null).text();
+    expect(text).toContain('"type":"text"');
+    expect(text).toContain('"type":"error"');
   });
 });

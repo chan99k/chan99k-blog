@@ -340,6 +340,11 @@ export interface ChatModelRequest {
   /** none 이면 도구를 부르지 못한다. 마지막 호출이 답만 내게 할 때 쓴다 */
   toolChoice: "auto" | "none";
   maxTokens: number;
+  /**
+   * 턴을 버릴 때(방문자가 연결을 끊었을 때) 상류 요청을 끊는다. 끊긴 뒤에도 상류가 토큰을 계속 만들면
+   * 비용이 새고, 응답 본문을 붙잡고 있으면 워커가 일을 마치지 못한다
+   */
+  signal?: AbortSignal;
 }
 
 export type ChatModelEvent =
@@ -350,6 +355,7 @@ export type ChatModelEvent =
 /**
  * 채팅 모델 한 번의 호출. 상류가 거절하면 스트림을 돌려주기 전에 던진다(그때는 비용이 없어 환불한다).
  * 스트림은 글자, 도구 호출, 사용량을 낸다. 사용량은 호출마다 한 번 이상 올 수 있고 더해서 쓴다.
+ * 스트림 도중의 상류 오류(overloaded 등)와 끝 표시 없이 끊긴 스트림은 스트림이 던진다(유스케이스가 환불한다).
  */
 export interface ChatModel {
   call(request: ChatModelRequest): Promise<AsyncIterable<ChatModelEvent>>;

@@ -45,7 +45,7 @@ chat.post("/api/chat/ask", async (c) => {
 
   const container = c.get("container");
   const ports = container.chat!;
-  const { turnsRemaining, events } = await answerChat(
+  const { turnsRemaining, events, abandon } = await answerChat(
     { ...container, ...ports },
     {
       key: c.get("key"),
@@ -55,7 +55,7 @@ chat.post("/api/chat/ask", async (c) => {
       onSideEffectFailure: (what) => console.error(`[chat] side effect failed: ${what}`),
     },
   );
-  return chatStreamResponse(events, turnsRemaining);
+  return chatStreamResponse(events, turnsRemaining, abandon);
 });
 
 function parseHistory(raw: unknown): HistoryTurn[] {

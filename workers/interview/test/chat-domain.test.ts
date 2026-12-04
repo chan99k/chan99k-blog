@@ -218,6 +218,7 @@ describe("프롬프트", () => {
     expect(text.match(/<\/question>/g)).toHaveLength(1);
     expect(text).not.toContain("<system>");
     expect(escapeVisitorText("<x>")).toBe("‹x›");
+    expect(escapeVisitorText("지난 답 [[s1]] 끝")).toBe("지난 답  끝");
   });
 
   it("묶음에는 별칭이 붙은 문단과 글 목록만 있다", () => {

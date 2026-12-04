@@ -106,6 +106,7 @@ describe("ClaudeChatModel: 요청과 스트림", () => {
       { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: 'try","section":"why"}' } },
       { type: "content_block_stop", index: 1 },
       { type: "message_delta", usage: { output_tokens: 40 } },
+      { type: "message_stop" },
     ];
     const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("");
     const body = new Response(text).body!;
@@ -117,6 +118,43 @@ describe("ClaudeChatModel: 요청과 스트림", () => {
       { type: "tool_use", id: "t1", name: "read_section", input: { doc: "post:retry", section: "why" } },
       { type: "usage", usage: { input: 0, output: 40, cacheRead: 0, cacheWrite: 0 } },
     ]);
+  });
+
+  const streamOf = (...frames: unknown[]) =>
+    new Response(frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("")).body!;
+  const drain = async (body: ReadableStream<Uint8Array>) => {
+    const out: ChatModelEvent[] = [];
+    for await (const e of parseChatStream(body)) out.push(e);
+    return out;
+  };
+
+  it("스트림 도중의 상류 오류(overloaded)는 던진다", async () => {
+    const body = streamOf(
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "반쯤" } },
+      { type: "error", error: { type: "overloaded_error", message: "Overloaded" } },
+    );
+    await expect(drain(body)).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 502 });
+  });
+
+  it("끝 표시(message_stop) 없이 끝난 스트림은 던진다", async () => {
+    const body = streamOf({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "잘린 답" } });
+    await expect(drain(body)).rejects.toMatchObject({ code: "CLAUDE_API_ERROR" });
+  });
+
+  it("소비자가 멈추면 상류 본문을 취소한다", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } })}\n\n`));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const it = parseChatStream(body)[Symbol.asyncIterator]();
+    await it.next();
+    await it.return?.();
+    expect(cancelled).toBe(true);
   });
 
   it("깨진 도구 입력은 빈 객체가 된다", () => {
