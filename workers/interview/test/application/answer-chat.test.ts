@@ -16,7 +16,7 @@ import { answerChat, type ChatStreamEvent } from "../../src/application/usecases
 import { readChatStatus, recordChatConsent } from "../../src/application/usecases/ChatConsent";
 import type { KeyRecord, ReviewerKeyRecord } from "../../src/domain/access/KeyRecord";
 import { CHAT_BUDGET_KRW, canReserve } from "../../src/domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, released, type GateState } from "../../src/domain/chat/ChatGate";
+import { acquired, gateRefusal, holdsLease, released, type GateState } from "../../src/domain/chat/ChatGate";
 import type { ChatTurnRecord } from "../../src/domain/chat/ChatRecord";
 import { TURN_RESERVE_KRW, turnReserveKrw } from "../../src/domain/chat/Estimates";
 import type { UnansweredQuestion } from "../../src/domain/chat/Unanswered";
@@ -61,6 +61,8 @@ function world(opts: {
   failSettle?: boolean;
   /** true 면 모델 스트림이 상류 신호가 끊길 때까지 기다린다 */
   hang?: boolean;
+  /** true 면 모델이 답하는 동안 운영자가 이 링크의 기록을 지운다(줄의 상태가 사라진다) */
+  resetGateDuringTurn?: boolean;
 } = {}) {
   const records = new Map<string, KeyRecord>();
   const record = opts.record === undefined ? reviewer() : opts.record;
@@ -131,7 +133,9 @@ function world(opts: {
     },
     release: async (_k, lease, consumed) => {
       releases.push({ lease, consumed });
+      const held = holdsLease(gateState, lease);
       gateState = released(gateState, lease, consumed);
+      return held;
     },
   };
   const budget: BudgetLedger = { spent: async () => opts.interviewSpent ?? 0, accrue: async () => undefined };
@@ -155,6 +159,7 @@ function world(opts: {
     call: async ({ signal, ...req }) => {
       calls.push(structuredClone(req));
       signals.push(signal);
+      if (opts.resetGateDuringTurn) gateState = { used: 0 };
       const round = rounds.shift() ?? [];
       if (round instanceof Error) throw round;
       return (async function* () {
@@ -588,6 +593,22 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
     const w = world({ interviewSpent: 6000 });
     await drain((await ask(w)).events);
     expect(w.ceilings).toEqual([9000]);
+  });
+});
+
+describe("answerChat: 처리 중에 기록을 지웠을 때 (C9K-471)", () => {
+  it("모델이 답하는 동안 운영자가 줄을 비웠으면 답은 내보내되 턴 기록과 미응답 질문을 쓰지 않는다", async () => {
+    const w = world({ resetGateDuringTurn: true, rounds: [[{ type: "text", text: "모르겠다." }, usageOf(1000, 100)]] });
+    const events = await drain((await ask(w)).events);
+    expect(events.at(-1)?.type).toBe("answer");
+    expect(w.turns).toEqual([]);
+    expect(w.unanswered).toEqual([]);
+  });
+
+  it("줄이 그대로면 기록한다", async () => {
+    const w = world();
+    await drain((await ask(w)).events);
+    expect(w.turns).toHaveLength(1);
   });
 });
 

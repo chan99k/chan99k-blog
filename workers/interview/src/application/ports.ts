@@ -342,9 +342,11 @@ export interface ChatGate {
   acquire(keyId: string, now: Date): Promise<GateAcquired | GateRefused>;
   /**
    * 잠금을 푼다. consumed 면 사용 턴 수를 하나 올린다. 다른 잠금이거나 이미 풀렸으면 아무 일도 없다.
-   * 잠금은 일정 시간(GATE_LEASE_MS)이 지나면 저절로 풀린다(워커가 도중에 죽었을 때)
+   * 잠금은 일정 시간(GATE_LEASE_MS)이 지나면 저절로 풀린다(워커가 도중에 죽었을 때).
+   * 돌려주는 값은 이 잠금을 아직 쥐고 있었는가다. 운영자가 그사이 줄을 지웠으면(기록 지우기, C9K-434) false 다.
+   * 초대 턴은 false 면 턴 기록을 쓰지 않는다(지운 뒤에 기록이 다시 생기지 않게, C9K-471)
    */
-  release(keyId: string, lease: string, consumed: boolean): Promise<void>;
+  release(keyId: string, lease: string, consumed: boolean): Promise<boolean>;
 }
 
 /** 채팅의 기록. 본문은 담지 않는다. 기한(retainUntil)이 지나면 저장소가 지운다 */

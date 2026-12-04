@@ -265,7 +265,8 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
       // 이미 환불하고 정산했으니 false 다. 그때는 답을 내보내지 않는다(PR #44 재리뷰 N3).
       // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
       if (!(await turn.complete(cost))) return;
-      if (turn.reviewer) {
+      // 운영자가 그사이 이 링크의 기록을 지웠으면(줄이 비워졌다) 기록을 쓰지 않는다(C9K-471)
+      if (turn.reviewer && turn.recordable) {
         await recordTurn(deps, input, usage, cost, assembled.cited, selected?.selection ?? null, assembled.unanswered, question, side);
       }
 

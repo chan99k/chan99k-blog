@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ChatGate, ChatGateAdmin, ChatGateTally, ChatLedger, ChatSpendReader } from "../../application/ports";
 import { budgetMonthOf, canReserve } from "../../domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, gateRetainUntilMs, released, type GateState } from "../../domain/chat/ChatGate";
+import { acquired, gateRefusal, gateRetainUntilMs, holdsLease, released, type GateState } from "../../domain/chat/ChatGate";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
 
 /**
@@ -32,10 +32,12 @@ export class ChatKeyGate extends DurableObject {
     await this.ctx.storage.deleteAll();
   }
 
-  async release(lease: string, consumed: boolean): Promise<void> {
+  /** 이 잠금을 쥐고 있었으면 풀고 true. 상태가 지워졌거나(reset) 다른 잠금이면 아무것도 하지 않고 false */
+  async release(lease: string, consumed: boolean): Promise<boolean> {
     const state = await this.ctx.storage.get<GateState>("gate");
-    if (!state) return;
+    if (!state || !holdsLease(state, lease)) return false;
     await this.ctx.storage.put("gate", released(state, lease, consumed));
+    return true;
   }
 
   /** 줄이 센 사용 턴 수(운영 화면, C9K-434). 읽기만 하고 상태를 만들지 않는다 */
@@ -45,7 +47,8 @@ export class ChatKeyGate extends DurableObject {
 
   /**
    * 상태와 지우기 알람을 모두 지운다(운영자의 기록 지우기, C9K-434). 처리 중인 턴이 있으면 그 턴의 release 는
-   * 상태가 없어 아무 일도 하지 않는다(위 release). 링크는 지우기 전에 회수되므로 다음 질문은 턴 소비에서 거절된다
+   * 상태가 없어 아무 일도 하지 않고 false 를 돌려준다(위 release). 그 턴은 턴 기록을 쓰지 않는다(InviteTurn, C9K-471).
+   * 링크는 지우기 전에 회수되므로 다음 질문은 턴 소비에서 거절된다
    */
   async reset(): Promise<void> {
     await this.ctx.storage.deleteAlarm();

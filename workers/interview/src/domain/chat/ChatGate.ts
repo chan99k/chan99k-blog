@@ -52,6 +52,11 @@ export function acquired(state: GateState, lease: string, nowMs: number): GateSt
   return { ...state, lease, leaseUntil: nowMs + GATE_LEASE_MS, lastAskedAt: nowMs };
 }
 
+/** 이 잠금을 아직 쥐고 있는가. 상태가 지워졌거나(운영자의 기록 지우기) 남이 다시 잡았으면 false 다 */
+export function holdsLease(state: GateState | undefined, lease: string): boolean {
+  return state !== undefined && state.lease === lease;
+}
+
 /**
  * 잠금을 푼 뒤의 상태. 다른 잠금(이미 만료되어 남이 다시 잡은 것)이면 그대로 둔다.
  * consumed 는 이번 턴이 턴 한도를 썼는가(환불하지 않은 reviewer 턴)다

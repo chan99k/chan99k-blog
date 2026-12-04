@@ -311,6 +311,25 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
     expect(await env.KEYS.get("owner:dir@example.com")).not.toBeNull();
   });
 
+  it("release 는 잠금을 쥐고 있었는지 돌려준다. reset 뒤의 release 는 false 이고 상태를 다시 만들지 않는다 (C9K-471)", async () => {
+    const ns = env.CHAT_GATE!;
+    const stub = ns.get(ns.idFromName("invite:release-after-reset"));
+    const now = Date.UTC(2030, 5, 1);
+    const a = await stub.acquire(now);
+    if (!a.ok) throw new Error("줄에 서지 못했다");
+    expect(await stub.release("someone-else", true)).toBe(false);
+    expect(await stub.release(a.lease, true)).toBe(true);
+    expect(await stub.release(a.lease, true)).toBe(false);
+    const b = await stub.acquire(now + 10_000);
+    if (!b.ok) throw new Error("줄에 서지 못했다");
+    await stub.reset();
+    expect(await stub.release(b.lease, true)).toBe(false);
+    expect(await stub.used()).toBe(0);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.get("gate")).toBeUndefined();
+    });
+  });
+
   it("줄의 reset 은 상태와 지우기 알람을 함께 지운다", async () => {
     const ns = env.CHAT_GATE!;
     const stub = ns.get(ns.idFromName("invite:reset-check"));

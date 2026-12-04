@@ -128,6 +128,11 @@ export interface InviteTurn {
   /** complete 나 abandon 으로 이미 끝났는가 */
   readonly finished: boolean;
   /**
+   * 턴 기록을 써도 되는가. complete 가 줄을 비울 때 이 턴의 잠금이 이미 사라졌으면(운영자가 그사이 기록을 지웠다) false 다.
+   * 그때 기록을 쓰면 지운 뒤에 chat-turn 이 하나 다시 생긴다(C9K-471). complete 전에는 false 다
+   */
+  readonly recordable: boolean;
+  /**
    * 예산을 예약하고 턴을 소비한다. 돌려주는 값은 이 턴을 쓴 뒤 남은 턴이다(owner 는 null).
    * 예약액은 첨부 글자 수(attachedChars)를 반영한다(Estimates.turnReserveKrw, C9K-472).
    * 실패하면 이 안에서 잡은 것(예약)만 되돌리고 던진다. 줄은 잡은 채로 남으니 부른 쪽이 abandon 한다
@@ -177,14 +182,20 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
   let reservation: string | null = null;
   let receipt: TurnReceipt | null = null;
 
-  // 줄과 예약 해제는 실패해도 턴을 바꾸지 않는다. 줄은 수명(GATE_LEASE_MS)이 지나면 저절로 풀린다
-  const leaveGate = (consumed: boolean) => deps.chatGate.release(key, lease, consumed).catch(() => undefined);
+  let recordable = false;
+
+  // 줄과 예약 해제는 실패해도 턴을 바꾸지 않는다. 줄은 수명(GATE_LEASE_MS)이 지나면 저절로 풀린다.
+  // 돌려주는 값은 잠금을 쥐고 있었는가다. 해제 자체가 실패하면 알 수 없으니 쥐고 있었던 것으로 본다(예전처럼 기록한다)
+  const leaveGate = (consumed: boolean) => deps.chatGate.release(key, lease, consumed).catch(() => true);
   const releaseReservation = (r: string) => deps.chatLedger.release(r).catch(() => undefined);
 
   return {
     reviewer,
     get finished() {
       return state === "finished";
+    },
+    get recordable() {
+      return recordable;
     },
 
     async secure(secureOptions) {
@@ -216,8 +227,8 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
       // 기다리기 전에 끝난 것으로 둔다. 그사이 들어온 abandon 은 아무것도 하지 않는다(두 번 정산하지 않게, PR #44 재리뷰 N3)
       state = "finished";
       await settleAndAlert(deps, reservation, costKrw, side);
-      // 턴을 썼으면 줄의 사용 턴 수를 올린다
-      await leaveGate(receipt !== null);
+      // 턴을 썼으면 줄의 사용 턴 수를 올린다. 잠금이 이미 사라졌으면(기록 지우기) 기록하지 않는다
+      recordable = await leaveGate(receipt !== null);
       return true;
     },
 
