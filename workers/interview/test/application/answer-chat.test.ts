@@ -592,7 +592,14 @@ describe("동의와 상태", () => {
   it("동의는 레코드를 읽어 그 위에 얹는다(방문 기록을 지우지 않는다)", async () => {
     const w = world({ record: reviewer({ consent: undefined }) });
     const status = await recordChatConsent(w.deps, { key: KEY, items: ["transfer", "records"], now: NOW });
-    expect(status).toEqual({ role: "reviewer", consent: { transfer: true, records: true }, canAsk: true, turnsRemaining: 15 });
+    expect(status).toEqual({
+      role: "reviewer",
+      consent: { transfer: true, records: true },
+      revoked: false,
+      expired: false,
+      canAsk: true,
+      turnsRemaining: 15,
+    });
     expect(w.records.get(KEY)).toMatchObject({ firstSeenAt: "2026-12-01T01:00:00Z", consent: { transferAt: NOW.toISOString() } });
   });
 
@@ -603,7 +610,39 @@ describe("동의와 상태", () => {
 
   it("owner 는 동의 대상이 아니고 남은 수가 없다", async () => {
     const w = world({ record: { role: "owner", key: KEY, tier: "sonnet" } });
-    expect(await readChatStatus(w.deps, KEY)).toMatchObject({ role: "owner", canAsk: true, turnsRemaining: null });
+    expect(await readChatStatus(w.deps, KEY, NOW)).toMatchObject({ role: "owner", canAsk: true, turnsRemaining: null });
+  });
+
+  it("상태는 회수와 만료를 동의와 따로 싣는다(화면이 동의 판보다 먼저 막는다)", async () => {
+    const revoked = world({ record: reviewer({ consent: undefined, revoked: true }) });
+    expect(await readChatStatus(revoked.deps, KEY, NOW)).toMatchObject({
+      consent: { transfer: false, records: false },
+      revoked: true,
+      expired: false,
+      canAsk: false,
+    });
+    const expired = world({ record: reviewer({ expiresAt: "2026-12-01T00:00:00Z" }) });
+    expect(await readChatStatus(expired.deps, KEY, NOW)).toMatchObject({ revoked: false, expired: true, canAsk: false });
+  });
+
+  it("회수된 초대에는 동의를 쓰지 않고 403 INVITE_REVOKED 다. 레코드는 그대로다", async () => {
+    const record = reviewer({ consent: undefined, revoked: true });
+    const w = world({ record });
+    const before = JSON.stringify(w.records.get(KEY));
+    await expect(
+      recordChatConsent(w.deps, { key: KEY, items: ["transfer", "records"], now: NOW }),
+    ).rejects.toMatchObject({ code: "INVITE_REVOKED", status: 403 });
+    expect(JSON.stringify(w.records.get(KEY))).toBe(before);
+    expect(w.records.get(KEY)).toMatchObject({ revoked: true });
+  });
+
+  it("만료된 초대에도 동의를 쓰지 않고 403 INVITE_EXPIRED 다", async () => {
+    const w = world({ record: reviewer({ consent: undefined, expiresAt: "2026-12-01T00:00:00Z" }) });
+    const before = JSON.stringify(w.records.get(KEY));
+    await expect(
+      recordChatConsent(w.deps, { key: KEY, items: ["transfer", "records"], now: NOW }),
+    ).rejects.toMatchObject({ code: "INVITE_EXPIRED", status: 403 });
+    expect(JSON.stringify(w.records.get(KEY))).toBe(before);
   });
 });
 

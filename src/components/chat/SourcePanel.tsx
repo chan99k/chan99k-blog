@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { isInternalPath } from "@/lib/chatbar";
-import { SOURCE_KIND_LABEL, type FaqEntry } from "@/lib/faq";
+import { sourceKindLabel } from "@/lib/faq";
+import type { AnswerSource } from "./Answer";
 import { closeSource, setExpanded, type OpenSource } from "./conversationStore";
 import { requestParagraphFocus } from "./ParagraphFocus";
 
@@ -13,10 +14,16 @@ import { requestParagraphFocus } from "./ParagraphFocus";
  * 레일을 계속 쓸 수 있다. 열리면 포커스는 패널 제목으로 가고, Esc 로 닫으면 눌렀던 칩으로 돌아온다
  * (Esc 처리는 ChatBar 의 한 곳에서 한다).
  */
-export default function SourcePanel({ entry, open }: { entry: FaqEntry | undefined; open: OpenSource | null }) {
+export default function SourcePanel({
+  sources,
+  open,
+}: {
+  sources: readonly AnswerSource[] | undefined;
+  open: OpenSource | null;
+}) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const hitRef = useRef<HTMLParagraphElement>(null);
-  const source = entry && open ? entry.sources.find((s) => s.n === open.n) : undefined;
+  const source = sources && open ? sources.find((s) => s.n === open.n) : undefined;
   const key = open ? `${open.messageKey}:${open.n}` : "";
 
   useEffect(() => {
@@ -27,13 +34,14 @@ export default function SourcePanel({ entry, open }: { entry: FaqEntry | undefin
 
   if (!source) return null;
 
-  // 원문 페이지로 가는 길도 채팅바 이동과 같은 검사를 거친다
-  const internal = isInternalPath(source.url);
+  // 원문 페이지로 가는 길도 채팅바 이동과 같은 검사를 거친다. 글과 프로젝트만 문단이 있는 원문 페이지가 있다
+  // (모델 답이 인용한 미리 쓴 답, 승인 표현, 소개는 `/#…` 를 가리키고 그 자리에 문단이 없다)
+  const internal = (source.kind === "post" || source.kind === "project") && isInternalPath(source.url);
 
   return (
     <aside className="chat-source-panel" aria-label="출처">
       <header className="chat-source-head">
-        <span className="chat-badge">{SOURCE_KIND_LABEL[source.kind]}</span>
+        <span className="chat-badge">{sourceKindLabel(source.kind)}</span>
         <button type="button" className="chat-source-close" onClick={() => closeSource(true)}>
           닫기
         </button>

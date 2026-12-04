@@ -10,7 +10,8 @@ import {
   resolveCitations,
   type CiteTarget,
 } from "../src/domain/chat/Citation";
-import { canAsk, withConsent } from "../src/domain/chat/Consent";
+import { CONSENT_TEXT, canAsk, withConsent } from "../src/domain/chat/Consent";
+import { RETENTION_DAYS } from "../src/domain/chat/Retention";
 import { uncheckedNumbers } from "../src/domain/chat/NumberCheck";
 import {
   dayOf,
@@ -290,6 +291,13 @@ describe("동의", () => {
     const first = withConsent(undefined, ["transfer"], now);
     const later = withConsent(first, ["transfer", "records"], new Date("2026-12-04T00:00:00Z"));
     expect(later).toEqual({ transferAt: now.toISOString(), recordsAt: "2026-12-04T00:00:00.000Z" });
+  });
+
+  it("기록 문구의 보관 기간이 Retention 과 같고, 미응답 질문은 주 시작부터 센다고 적는다", () => {
+    expect(CONSENT_TEXT.records).toContain(`${RETENTION_DAYS}일`);
+    expect(CONSENT_TEXT.records).toContain("그 주가 시작한 날부터");
+    expect(CONSENT_TEXT.records).toContain("본문은 남기지 않습니다");
+    expect(CONSENT_TEXT.transfer).toContain("Anthropic");
   });
 });
 

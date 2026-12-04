@@ -1,0 +1,221 @@
+/**
+ * 초대 채팅의 흐름(조각 5 C9K-432). React 를 모르는 작은 상태 기계라 테스트가 fetch 와 대화 저장소를 가짜로 넣어 돌린다.
+ * 화면(useInviteChat)은 이것을 구독만 한다.
+ *
+ * 질문 하나의 길:
+ * 1. 화면에서 질문 문장을 검사한다(빈 문장, 500자)
+ * 2. 상태를 모르면 `/api/chat/status` 를 한 번 읽는다. 익명이면 401 이고 여기서 멈춘다(모델 호출 0, ADR-036)
+ * 3. 동의하지 않았으면 동의 판을 연다. 질문은 판에 붙잡아 두고 서버에 보내지 않는다
+ * 4. 회수, 만료, 질문 소진, 예산 소진, 꺼짐이면 안내만 한다. 한 번 알게 된 막힘은 기억해서 다음 질문에 서버를 부르지 않는다
+ * 5. 물어도 되면 `/api/chat/ask` 로 보내고 흘러오는 글자를 대화에 그린다. 끝의 answer 로 바꾸고, 실패하면 흘린 글자를 지운다
+ */
+import {
+  askChat,
+  decideBeforeAsk,
+  fetchChatStatus,
+  isTerminal,
+  problemMessage,
+  questionProblem,
+  sendChatConsent,
+  type ChatAnswer,
+  type ChatProblem,
+  type ConsentItem,
+  type FetchLike,
+  type HistoryTurn,
+  type StatusResult,
+} from "./chatApi";
+
+export interface ConversationPort {
+  /** 질문 턴을 만들고 그 키를 돌려준다. 답은 아직 없다(흘러오는 중) */
+  start(question: string): string;
+  append(key: string, chunk: string): void;
+  finish(key: string, answer: ChatAnswer): void;
+  /** 흘린 글자를 버리고 실패 문구를 남긴다 */
+  fail(key: string, message: string): void;
+  /** 이 턴 앞의 끝난 대화. 워커가 6턴으로 자른다 */
+  history(exceptKey: string): HistoryTurn[];
+}
+
+export interface ConsentState {
+  open: boolean;
+  /** 동의 뒤에 보낼 질문 */
+  question: string;
+  /** 이미 동의한 항목(다시 묻지 않고 체크된 채로 보인다) */
+  given: { transfer: boolean; records: boolean };
+  sending: boolean;
+  error: string;
+}
+
+export interface InviteChatState {
+  /** 질문 하나가 오가는 중이다(상태 읽기, 동의 보내기, 답 받기). 그동안 새 질문은 받지 않는다 */
+  busy: boolean;
+  /** 채팅바 아래의 안내 한 줄 */
+  notice: string;
+  consent: ConsentState;
+  /** 남은 질문 수. 모르거나 owner 면 null */
+  turnsRemaining: number | null;
+}
+
+const CLOSED_CONSENT: ConsentState = {
+  open: false,
+  question: "",
+  given: { transfer: false, records: false },
+  sending: false,
+  error: "",
+};
+
+export const INITIAL_STATE: InviteChatState = { busy: false, notice: "", consent: CLOSED_CONSENT, turnsRemaining: null };
+
+/**
+ * submit 의 결과. retry 는 보냈지만 줄(처리 중, 5초 간격)에 막혀 답을 받지 못한 것이다. 화면은 쓴 질문을 입력 칸에
+ * 되돌려 다시 보낼 수 있게 한다(PR #53 리뷰 L2)
+ */
+export type SubmitResult = "asked" | "consent" | "blocked" | "busy" | "retry" | "failed";
+
+export interface InviteChat {
+  getState(): InviteChatState;
+  subscribe(listener: () => void): () => void;
+  submit(question: string): Promise<SubmitResult>;
+  confirmConsent(items: readonly ConsentItem[]): Promise<SubmitResult>;
+  cancelConsent(): void;
+  clearNotice(): void;
+  /** 오가는 요청을 끊는다(화면이 사라질 때) */
+  dispose(): void;
+}
+
+export function createInviteChat(deps: { fetchFn: FetchLike; conversation: ConversationPort }): InviteChat {
+  let state: InviteChatState = INITIAL_STATE;
+  let status: StatusResult | null = null;
+  // 다시 물어도 소용없는 막힘. 알게 된 뒤로는 서버를 부르지 않는다
+  let terminal: ChatProblem | null = null;
+  let controller: AbortController | null = null;
+  const listeners = new Set<() => void>();
+
+  const set = (patch: Partial<InviteChatState>) => {
+    state = { ...state, ...patch };
+    listeners.forEach((l) => l());
+  };
+
+  const turnsOf = (result: StatusResult) => (result.ok ? result.status.turnsRemaining : null);
+
+  const block = (problem: ChatProblem): SubmitResult => {
+    if (isTerminal(problem)) terminal = problem;
+    if (problem.kind === "exhausted") set({ turnsRemaining: 0 });
+    set({ notice: problemMessage(problem) });
+    return "blocked";
+  };
+
+  const ask = async (question: string): Promise<SubmitResult> => {
+    const key = deps.conversation.start(question);
+    controller = new AbortController();
+    set({ busy: true, notice: "" });
+    const outcome = await askChat({
+      fetchFn: deps.fetchFn,
+      question,
+      history: deps.conversation.history(key),
+      onText: (chunk) => deps.conversation.append(key, chunk),
+      signal: controller.signal,
+    });
+    controller = null;
+    if (outcome.ok) {
+      deps.conversation.finish(key, outcome.answer);
+      const turnsRemaining = outcome.turnsRemaining ?? state.turnsRemaining;
+      // 기억한 상태에도 남은 수를 반영한다. 0 이 되면 다음 질문은 보내기 전에 막혀 429 로 실패한 턴이 남지 않는다(리뷰 L1)
+      if (status?.ok && turnsRemaining !== null) status = { ok: true, status: { ...status.status, turnsRemaining } };
+      set({ busy: false, turnsRemaining });
+      return "asked";
+    }
+    const problem = outcome.problem;
+    deps.conversation.fail(key, problemMessage(problem));
+    set({ busy: false });
+    if (problem.kind === "consent") {
+      // 서버가 동의를 모른다(다른 탭에서 지웠거나 레코드가 바뀌었다). 판을 다시 연다
+      status = null;
+      openConsent(question, { transfer: false, records: false });
+      return "consent";
+    }
+    if (isTerminal(problem)) block(problem);
+    if (problem.kind === "busy" || problem.kind === "too_soon") return "retry";
+    return "failed";
+  };
+
+  const openConsent = (question: string, given: ConsentState["given"]) => {
+    set({ consent: { open: true, question, given, sending: false, error: "" }, notice: "" });
+  };
+
+  const proceed = async (question: string, result: StatusResult): Promise<SubmitResult> => {
+    const decision = decideBeforeAsk(result);
+    if (decision.type === "blocked") return block(decision.problem);
+    if (decision.type === "consent") {
+      openConsent(question, result.ok ? result.status.consent : { transfer: false, records: false });
+      return "consent";
+    }
+    return ask(question);
+  };
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+
+    async submit(raw) {
+      if (state.busy || state.consent.sending) return "busy";
+      const question = raw.trim();
+      const invalid = questionProblem(question);
+      if (invalid) return block(invalid);
+      if (terminal) return block(terminal);
+      let current = status;
+      if (!current || !current.ok) {
+        set({ busy: true, notice: "" });
+        const loaded = await fetchChatStatus(deps.fetchFn);
+        set({ busy: false, turnsRemaining: turnsOf(loaded) });
+        // 일시적인 실패(연결)는 기억하지 않는다. 다음 질문에서 다시 읽는다
+        if (loaded.ok || isTerminal(loaded.problem)) status = loaded;
+        current = loaded;
+      }
+      return proceed(question, current);
+    },
+
+    async confirmConsent(items) {
+      const consent = state.consent;
+      if (!consent.open || consent.sending) return "busy";
+      set({ consent: { ...consent, sending: true, error: "" } });
+      const result = await sendChatConsent(deps.fetchFn, items);
+      if (!result.ok) {
+        if (isTerminal(result.problem)) {
+          set({ consent: CLOSED_CONSENT });
+          return block(result.problem);
+        }
+        set({ consent: { ...consent, sending: false, error: problemMessage(result.problem) } });
+        return "failed";
+      }
+      status = result;
+      set({ turnsRemaining: result.status.turnsRemaining });
+      const decision = decideBeforeAsk(result);
+      if (decision.type === "consent") {
+        // 한 항목만 동의했다. 판을 연 채로 둔다(질문은 보내지 않는다)
+        set({ consent: { ...consent, given: result.status.consent, sending: false, error: "" } });
+        return "consent";
+      }
+      set({ consent: CLOSED_CONSENT });
+      return proceed(consent.question, result);
+    },
+
+    cancelConsent() {
+      set({ consent: CLOSED_CONSENT });
+    },
+
+    clearNotice() {
+      if (state.notice) set({ notice: "" });
+    },
+
+    dispose() {
+      controller?.abort();
+      controller = null;
+    },
+  };
+}

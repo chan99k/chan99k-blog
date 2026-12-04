@@ -40,7 +40,7 @@ chat.use("/api/chat/consent", async (c, next) => {
 chat.get("/api/chat/status", async (c) => {
   const container = c.get("container");
   if (!container.chat) return c.json({ enabled: false });
-  return c.json({ enabled: true, ...(await readChatStatus(container, c.get("key"))) });
+  return c.json({ enabled: true, ...(await readChatStatus(container, c.get("key"), new Date())) });
 });
 
 chat.post("/api/chat/consent", async (c) => {

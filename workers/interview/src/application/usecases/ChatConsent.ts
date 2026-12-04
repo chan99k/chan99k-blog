@@ -1,4 +1,5 @@
 import { isOwner } from "../../domain/access/KeyRecord";
+import { isExpired } from "../../domain/access/UsagePolicy";
 import { canAsk, withConsent, type ConsentItem } from "../../domain/chat/Consent";
 import { AppError } from "../../errors";
 import type { KeyStore, UsageCounter } from "../ports";
@@ -6,6 +7,10 @@ import type { KeyStore, UsageCounter } from "../ports";
 export interface ChatStatus {
   role: "owner" | "reviewer";
   consent: { transfer: boolean; records: boolean };
+  /** 회수된 초대인가. 화면은 동의 판보다 먼저 이것으로 막는다(PR #53 리뷰 M3). owner 는 false */
+  revoked: boolean;
+  /** 만료된 초대인가. owner 는 false */
+  expired: boolean;
   canAsk: boolean;
   /** 남은 질문 수. owner 는 null */
   turnsRemaining: number | null;
@@ -18,17 +23,29 @@ export interface ChatStatus {
 export async function readChatStatus(
   deps: { keys: KeyStore; usage: UsageCounter },
   key: string,
+  now: Date,
 ): Promise<ChatStatus> {
   const record = await deps.keys.find(key);
   if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
   if (isOwner(record)) {
-    return { role: "owner", consent: { transfer: true, records: true }, canAsk: true, turnsRemaining: null };
+    return {
+      role: "owner",
+      consent: { transfer: true, records: true },
+      revoked: false,
+      expired: false,
+      canAsk: true,
+      turnsRemaining: null,
+    };
   }
   const used = (await deps.usage.read(key)).total;
+  const revoked = Boolean(record.revoked);
+  const expired = isExpired(record, now);
   return {
     role: "reviewer",
     consent: { transfer: Boolean(record.consent?.transferAt), records: Boolean(record.consent?.recordsAt) },
-    canAsk: canAsk(record.consent) && !record.revoked,
+    revoked,
+    expired,
+    canAsk: canAsk(record.consent) && !revoked && !expired,
     turnsRemaining: Math.max(0, record.totalLimit - used),
   };
 }
@@ -36,6 +53,9 @@ export async function readChatStatus(
 /**
  * 동의를 초대 레코드에 남긴다. 레코드를 읽고 그 위에 얹어 쓴다(ops.md: 발급 시점 JSON 으로 덮으면 방문 기록이 날아간다).
  * 철회는 이 조각에 없다. 동의하지 않은 채로 두면 자유 질문만 막히고 검색과 프리셋은 그대로다.
+ *
+ * 회수됐거나 만료된 초대에는 쓰지 않고 403 을 던진다(초대 확인과 같은 코드, VerifyInvite). 회수 레코드를 읽어 덮어쓰면
+ * 회수와 거의 같은 순간의 쓰기가 revoked 를 지우는 길이 하나 더 생긴다(ops.md, PR #53 리뷰 M3).
  */
 export async function recordChatConsent(
   deps: { keys: KeyStore; usage: UsageCounter },
@@ -43,8 +63,12 @@ export async function recordChatConsent(
 ): Promise<ChatStatus> {
   const record = await deps.keys.find(input.key);
   if (!record) throw new AppError("INVALID_KEY", 401, "키 레코드가 없습니다");
-  if (!isOwner(record) && input.items.length > 0) {
-    await deps.keys.save({ ...record, consent: withConsent(record.consent, input.items, input.now) });
+  if (!isOwner(record)) {
+    if (record.revoked) throw new AppError("INVITE_REVOKED", 403, "회수된 초대 링크입니다");
+    if (isExpired(record, input.now)) throw new AppError("INVITE_EXPIRED", 403, "초대 링크가 만료되었습니다");
+    if (input.items.length > 0) {
+      await deps.keys.save({ ...record, consent: withConsent(record.consent, input.items, input.now) });
+    }
   }
-  return readChatStatus(deps, input.key);
+  return readChatStatus(deps, input.key, input.now);
 }

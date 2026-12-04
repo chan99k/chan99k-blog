@@ -2,9 +2,10 @@
  * 채팅바의 제안 줄을 만드는 순수 함수들(C9K-398 결정 1, C9K-412 결정 5).
  *
  * 채팅바는 입력 하나로 세 가지를 한다: 화면 이동, 글과 프로젝트 검색, 질문.
- * 자유 질문은 답하지 않는다. 질문 줄을 고르면 안내 문구를 돌려줄 뿐이다. 미리 쓴 답(프리셋)은 글자 비교로
- * 이어 줄로 내보내고, 고르면 빌드가 만든 JSON 의 답을 보여 준다. 이 모듈과 채팅바 컴포넌트는 `/api/*` 를
- * 부르지 않는다(ADR-036, chatbar.test.ts 가 검사한다).
+ * 질문 줄을 고르면 그 문장을 초대 채팅으로 넘긴다(조각 5). 보낼지, 동의 판을 띄울지, 초대 링크가 필요하다고
+ * 안내할지는 lib/inviteChat.ts 가 정한다. 미리 쓴 답(프리셋)은 글자 비교로 이어 줄로 내보내고, 고르면 빌드가 만든
+ * JSON 의 답을 보여 준다. 이 모듈과 채팅바 컴포넌트는 `/api/*` 를 부르지 않는다. 서버 호출은 lib/chatApi.ts 하나가
+ * 맡는다(ADR-036, chatbar.test.ts 가 검사한다).
  */
 import { matchPresets, type FaqEntry } from "./faq";
 import { search, type SearchDoc, type SearchHit } from "./search";
@@ -184,16 +185,17 @@ function cropAround(
 export type Activation =
   | { type: "navigate"; url: string }
   | { type: "notice"; message: string }
-  | { type: "answer"; faqId: string };
+  | { type: "answer"; faqId: string }
+  | { type: "ask"; question: string };
 
 /**
- * 제안 줄을 골랐을 때 일어나는 일. 이동이거나 안내 둘 중 하나다.
- * 질문 줄은 방문자가 누구든(초대 링크로 들어온 사람도) 같은 안내를 받는다. 모델 답은 다음 조각의 일이다.
- * 미리 쓴 답 줄은 어느 방문자에게나 같은 답을 보여 준다(턴을 쓰지 않는다).
+ * 제안 줄을 골랐을 때 일어나는 일.
+ * 질문 줄은 그 문장을 초대 채팅으로 넘긴다. 익명 방문자는 그 뒤에 초대 링크가 필요하다는 안내(FREE_QUESTION_NOTICE)만
+ * 받는다(lib/inviteChat.ts). 미리 쓴 답 줄은 어느 방문자에게나 같은 답을 보여 준다(턴을 쓰지 않는다).
  */
 export function activate(suggestion: Suggestion): Activation {
   if (suggestion.kind === "preset") return { type: "answer", faqId: suggestion.faqId };
-  if (suggestion.kind === "question") return { type: "notice", message: FREE_QUESTION_NOTICE };
+  if (suggestion.kind === "question") return { type: "ask", question: suggestion.text };
   if (!isInternalPath(suggestion.url)) return { type: "notice", message: EXTERNAL_TARGET_NOTICE };
   return { type: "navigate", url: suggestion.url };
 }

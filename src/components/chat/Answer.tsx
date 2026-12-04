@@ -3,17 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isClipped, placeCiteCard, samePlacement, type CardPlacement } from "@/lib/citeCard";
-import type { FaqEntry, FaqSource } from "@/lib/faq";
-import { HANDWRITTEN_LABEL, SOURCE_KIND_LABEL } from "@/lib/faq";
+import type { AnswerInline, FaqEntry, FaqSource } from "@/lib/faq";
+import { HANDWRITTEN_LABEL, sourceKindLabel } from "@/lib/faq";
 import { isQuietFocus, openSource } from "./conversationStore";
 
+/**
+ * 번호 칩과 출처 패널이 다루는 출처. 프리셋의 FaqSource 와 모델 답의 ChatSource 가 모두 이 모양이다
+ * (모델 답은 kind 가 넓다)
+ */
+export type AnswerSource = Omit<FaqSource, "kind"> & { kind: string };
+
 /** 호버 카드에 보이는 문단 글자. 앞 세 줄만 보이도록 CSS 가 자른다 */
-function citedText(source: FaqSource): string {
+function citedText(source: AnswerSource): string {
   return source.paragraphs.find((p) => p.id === source.pid)?.text ?? "";
 }
 
 /** 스크린리더가 읽는 이름: "출처 2, 글 제목, 섹션 제목" (C9K-406 결정 10) */
-export function sourceLabel(source: FaqSource): string {
+export function sourceLabel(source: AnswerSource): string {
   return [`출처 ${source.n}`, source.title, source.sectionTitle].filter(Boolean).join(", ");
 }
 
@@ -21,7 +27,7 @@ export function sourceLabel(source: FaqSource): string {
  * 문장 끝의 번호 칩. Tab 으로 닿는 버튼이고, 호버하거나 포커스가 가면 카드가 뜨며 Enter 로 패널이 열린다.
  * 카드는 눈으로 보는 보조라서 스크린리더에서는 숨긴다(이름에 같은 정보가 있다).
  */
-function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: string }) {
+function CitationChip({ source, messageKey }: { source: AnswerSource; messageKey: string }) {
   // 카드는 position:fixed 로 띄운다. 스크롤하는 대화창 안에 absolute 로 두면 카드 높이만큼 스크롤 영역이
   // 커져, 스크롤바가 생기는 환경에서 글이 다시 줄바꿈되며 누르려던 칩이 밀린다(click 이 사라진다)
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -92,7 +98,7 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
         createPortal(
           <span className="chat-cite-card" aria-hidden="true" style={at}>
             <span className="chat-cite-card-head">
-              <span className="chat-badge">{SOURCE_KIND_LABEL[source.kind]}</span>
+              <span className="chat-badge">{sourceKindLabel(source.kind)}</span>
               <span className="chat-cite-card-title">{source.title}</span>
             </span>
             {source.sectionTitle && <span className="chat-cite-card-section">{source.sectionTitle}</span>}
@@ -104,16 +110,20 @@ function CitationChip({ source, messageKey }: { source: FaqSource; messageKey: s
   );
 }
 
-/**
- * 미리 쓴 답 하나. 모델이 만든 답과 모양은 같고 "직접 쓴 답변" 표시만 다르다(C9K-409 결정 6).
- * 본문은 빌드가 만든 글자 조각과 번호 칩을 React 요소로 그린다. 마크업 문자열을 HTML 로 넣지 않는다.
- */
-export default function Answer({ entry, messageKey }: { entry: FaqEntry; messageKey: string }) {
-  const sourceOf = (n: number) => entry.sources.find((s) => s.n === n);
+/** 답의 문단들. 글자 조각과 번호 칩을 React 요소로 그린다. 마크업 문자열을 HTML 로 넣지 않는다 */
+export function AnswerBlocks({
+  blocks,
+  sources,
+  messageKey,
+}: {
+  blocks: readonly AnswerInline[][];
+  sources: readonly AnswerSource[];
+  messageKey: string;
+}) {
+  const sourceOf = (n: number) => sources.find((s) => s.n === n);
   return (
-    <div className="chat-answer">
-      <p className="chat-answer-label">{HANDWRITTEN_LABEL}</p>
-      {entry.blocks.map((block, i) => (
+    <>
+      {blocks.map((block, i) => (
         <p key={i} className="chat-answer-text">
           {block.map((part, j) => {
             if (part.t === "text") return <span key={j}>{part.v}</span>;
@@ -122,33 +132,51 @@ export default function Answer({ entry, messageKey }: { entry: FaqEntry; message
           })}
         </p>
       ))}
-      {entry.sources.length > 0 && (
-        <ol className="chat-sources" aria-label="출처 묶음">
-          {entry.sources.map((source) => (
-            <li key={source.n}>
-              <button
-                type="button"
-                className="chat-source-row"
-                aria-label={sourceLabel(source)}
-                // 제목이 말줄임으로 잘려도 시각 사용자가 호버로 전체를 볼 수 있게 한다(C9K-448)
-                title={sourceLabel(source)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget, e.detail === 0)}
-              >
-                <span className="chat-source-n" aria-hidden="true">
-                  {source.n}
-                </span>
-                <span className="chat-source-title" aria-hidden="true">
-                  {source.title}
-                </span>
-                <span className="chat-badge" aria-hidden="true">
-                  {SOURCE_KIND_LABEL[source.kind]}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ol>
-      )}
+    </>
+  );
+}
+
+/** 답 아래의 출처 묶음. 줄을 누르면 오른쪽 출처 패널이 열린다 */
+export function SourceList({ sources, messageKey }: { sources: readonly AnswerSource[]; messageKey: string }) {
+  if (sources.length === 0) return null;
+  return (
+    <ol className="chat-sources" aria-label="출처 묶음">
+      {sources.map((source) => (
+        <li key={source.n}>
+          <button
+            type="button"
+            className="chat-source-row"
+            aria-label={sourceLabel(source)}
+            // 제목이 말줄임으로 잘려도 시각 사용자가 호버로 전체를 볼 수 있게 한다(C9K-448)
+            title={sourceLabel(source)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => openSource({ messageKey, n: source.n }, e.currentTarget, e.detail === 0)}
+          >
+            <span className="chat-source-n" aria-hidden="true">
+              {source.n}
+            </span>
+            <span className="chat-source-title" aria-hidden="true">
+              {source.title}
+            </span>
+            <span className="chat-badge" aria-hidden="true">
+              {sourceKindLabel(source.kind)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * 미리 쓴 답 하나. 모델이 만든 답과 모양은 같고 "직접 쓴 답변" 표시만 다르다(C9K-409 결정 6).
+ */
+export default function Answer({ entry, messageKey }: { entry: FaqEntry; messageKey: string }) {
+  return (
+    <div className="chat-answer">
+      <p className="chat-answer-label">{HANDWRITTEN_LABEL}</p>
+      <AnswerBlocks blocks={entry.blocks} sources={entry.sources} messageKey={messageKey} />
+      <SourceList sources={entry.sources} messageKey={messageKey} />
     </div>
   );
 }

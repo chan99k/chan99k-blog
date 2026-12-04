@@ -14,6 +14,8 @@ import {
   setChatBarHidden,
   useChatBarHidden,
 } from "./chatBarStore";
+import { chatSources } from "./ChatAnswerView";
+import ConsentPanel from "./ConsentPanel";
 import ConversationDialog from "./ConversationDialog";
 import ParagraphFocus from "./ParagraphFocus";
 import SourcePanel from "./SourcePanel";
@@ -25,6 +27,7 @@ import {
   useConversation,
 } from "./conversationStore";
 import { useFaq } from "./useFaq";
+import { inviteChat, useInviteChat } from "./useInviteChat";
 import { useSearchIndex } from "./useSearchIndex";
 import { installChatEscape } from "@/components/shell/escapeLayer";
 
@@ -97,7 +100,9 @@ function Row({ suggestion }: { suggestion: Suggestion }) {
  * - 입력하면 제안 줄이 위로 뜬다. 화살표로 고르고 Enter 로 간다
  * - `⌘K`(Ctrl+K)는 채팅바를 숨기고 보인다. 숨기면 그 자리에 `⌘K` 알약이 남는다
  * - `/` 는 입력 칸으로 포커스를 옮긴다(숨겨져 있으면 꺼낸다). Esc 는 포커스를 푼다
- * - 질문 줄을 고르면 초대 링크가 필요하다는 안내만 한다. 이 조각의 채팅바는 모델을 부르지 않는다
+ * - 질문 줄을 고르면 초대 채팅으로 넘긴다(조각 5, lib/inviteChat.ts). 익명 방문자는 초대 링크가 필요하다는 안내만
+ *   받는다. 초대받은 사람은 첫 질문 전에 동의 판을 보고, 동의한 뒤에 답이 대화창으로 흘러온다
+ * - 남은 질문 수와 막힘(꺼짐, 회수, 만료, 질문 소진, 예산 소진)은 입력 칸 아래 한 줄로 알린다
  * - 포커스가 있으면 칩 줄이 보인다. 칩이나 글자가 겹치는 줄을 고르면 빌드가 만든 JSON 의 미리 쓴 답이
  *   대화창에 뜬다(턴을 쓰지 않는다, C9K-401). 대화창은 닫지 않고 접는다(C9K-407)
  * - Esc 는 출처 패널 닫기, 대화창 접기, 입력 칸 포커스 해제 순서로 한 단계씩 처리한다(C9K-407 결정 9)
@@ -111,6 +116,7 @@ export default function ChatBar() {
   const hidden = useChatBarHidden();
   const owner = useOwnerHint();
   const conversation = useConversation();
+  const chat = useInviteChat();
 
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
@@ -132,17 +138,20 @@ export default function ChatBar() {
   // 이어 볼 대화가 있으면 포커스 전에도 미리 쓴 답이 필요하다(새로 고친 뒤 "대화 이어 보기")
   const faq = useFaq(engaged || conversation.messages.length > 0);
   const faqMap = useMemo(() => new Map((faq?.faqs ?? []).map((entry) => [entry.id, entry])), [faq]);
-  // 화면은 지금 `/faq.json` 에 있는 FAQ 의 턴만 그리고 센다. 사라진 FAQ 만 남은 대화는 없는 것과 같다
+  // 화면은 지금 `/faq.json` 에 있는 FAQ 의 턴만 그리고 센다. 사라진 FAQ 만 남은 대화는 없는 것과 같다.
+  // 초대 채팅의 턴은 이 탭의 메모리에만 있어 그대로 그린다
   const shownMessages = useMemo(
-    () => conversation.messages.filter((m) => faqMap.has(m.faqId)),
+    () => conversation.messages.filter((m) => m.kind === "chat" || faqMap.has(m.faqId)),
     [conversation.messages, faqMap],
   );
-  const asked = useMemo(() => new Set(shownMessages.map((m) => m.faqId)), [shownMessages]);
+  const asked = useMemo(
+    () => new Set(shownMessages.flatMap((m) => (m.kind === "faq" ? [m.faqId] : []))),
+    [shownMessages],
+  );
+  const lastFaq = [...shownMessages].reverse().find((m) => m.kind === "faq");
 
   // 칩의 범위: 대화창이 펴져 있으면 직전 답의 범위, 아니면 지금 보는 화면(C9K-401 결정 3, 12)
-  const lastEntry = conversation.expanded
-    ? faqMap.get(shownMessages[shownMessages.length - 1]?.faqId ?? "")
-    : undefined;
+  const lastEntry = conversation.expanded && lastFaq?.kind === "faq" ? faqMap.get(lastFaq.faqId) : undefined;
   const scope: PresetScope = lastEntry
     ? lastEntry.scope === "project" && lastEntry.project
       ? { kind: "project", slug: lastEntry.project }
@@ -158,12 +167,17 @@ export default function ChatBar() {
     selection.query === query ? Math.min(selection.index, Math.max(suggestions.length - 1, 0)) : 0;
   const open = focused && suggestions.length > 0;
   const activeSuggestion = open ? suggestions[active] : undefined;
-  const noticeText = notice && notice.query === query ? notice.message : "";
+  const noticeText = (notice && notice.query === query ? notice.message : "") || chat.notice;
   const dialogVisible = conversation.expanded && !hidden && shownMessages.length > 0;
   const showChips = focused && query.trim().length === 0 && chips.length > 0;
   const openMessage = conversation.source
     ? conversation.messages.find((m) => m.key === conversation.source?.messageKey)
     : undefined;
+  const openSources = !openMessage
+    ? undefined
+    : openMessage.kind === "chat"
+      ? chatSources(openMessage.answer)
+      : faqMap.get(openMessage.faqId)?.sources;
   const placeholder = dialogVisible
     ? "이어서 물어보세요"
     : chips.length > 0
@@ -262,12 +276,34 @@ export default function ChatBar() {
     inputRef.current?.focus();
   }, []);
 
+  // 초대 채팅으로 넘긴다. 입력은 바로 비운다. 보내지 못했으면(익명, 막힘, 처리 중, 5초 간격) 그동안 새로 친 것이 없을 때만
+  // 되돌려 놓는다
+  const submitQuestion = useCallback((question: string) => {
+    setQuery("");
+    inputRef.current?.focus();
+    void inviteChat()
+      .submit(question)
+      .then((result) => {
+        // 처리 중이나 5초 간격에 막힌 질문(retry)도 되돌린다. 실패한 턴은 대화창에 남고 쓴 문장은 사라지지 않는다
+        if (result === "blocked" || result === "busy" || result === "retry") {
+          setQuery((current) => (current === "" ? question : current));
+        }
+      });
+  }, []);
+
+  // 화면이 사라지면 오가는 답을 끊는다(워커가 턴을 환불한다)
+  useEffect(() => () => inviteChat().dispose(), []);
+
   const run = useCallback(
     (suggestion: Suggestion | undefined) => {
       if (!suggestion) return;
       const result = activate(suggestion);
       if (result.type === "answer") {
         ask(result.faqId);
+        return;
+      }
+      if (result.type === "ask") {
+        submitQuestion(result.question);
         return;
       }
       if (result.type === "notice") {
@@ -278,7 +314,7 @@ export default function ChatBar() {
       inputRef.current?.blur();
       router.push(result.url);
     },
-    [query, router, ask],
+    [query, router, ask, submitQuestion],
   );
 
   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
@@ -307,8 +343,23 @@ export default function ChatBar() {
         faqs={faqMap}
         visible={dialogVisible}
         onCollapse={() => setExpanded(false)}
+        onSuggest={ask}
       />
-      <SourcePanel entry={openMessage ? faqMap.get(openMessage.faqId) : undefined} open={conversation.source} />
+      <SourcePanel sources={openSources} open={conversation.source} />
+
+      {chat.consent.open && !hidden && (
+        <ConsentPanel
+          consent={chat.consent}
+          onConfirm={(items) => {
+            inputRef.current?.focus();
+            void inviteChat().confirmConsent(items);
+          }}
+          onCancel={() => {
+            inviteChat().cancelConsent();
+            inputRef.current?.focus();
+          }}
+        />
+      )}
 
       {!hidden && !dialogVisible && shownMessages.length > 0 && (
         <button
@@ -411,7 +462,10 @@ export default function ChatBar() {
             spellCheck={false}
             placeholder={placeholder}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              inviteChat().clearNotice();
+            }}
             onKeyDown={onInputKeyDown}
           />
           <kbd className="chatbar-kbd" aria-hidden="true">
@@ -433,6 +487,11 @@ export default function ChatBar() {
         <p role="status" aria-live="polite" className="chatbar-notice">
           {noticeText}
         </p>
+        {chat.turnsRemaining !== null && (
+          <p className="chatbar-quota">
+            {chat.busy ? "답을 기다리는 중입니다. " : ""}남은 질문 {chat.turnsRemaining}개
+          </p>
+        )}
       </div>
     </div>
   );
