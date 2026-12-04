@@ -120,7 +120,8 @@ self-hosted 애플리케이션을 **hostname + path**(`blog.chan99k.dev/admin`)�
 면접이 `/interview` 로 옮겨 가면서(ADR-045 결정 1, C9K-426) **같은 앱의 적용 경로에
 `blog.chan99k.dev/interview*` 를 더한다.** 앱을 새로 만들지 않는다. AUD 가 달라지면 워커가
 JWT 를 거부한다. 이 경로를 더하기 전에도 면접 API(`/api/admin/interview/*`)는 owner 쿠키
-없이는 답하지 않으므로, 순서는 배포 먼저, 경로 추가 나중이어도 된다. `/api/*` 에는 걸지 않는다.
+없이는 답하지 않으므로, 순서는 배포 먼저, 경로 추가 나중이어도 된다. `/api/chat/*` 를 비롯한 `/api/*` 전체에는 걸지 않는다.
+`/api/admin/*` 를 넣을지는 아래 `/write*` 절의 5번에서 정한다.
 
 ### `/write*` 를 같은 앱에 더한다 (ADR-044 결정 6, C9K-471)
 

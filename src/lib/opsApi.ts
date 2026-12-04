@@ -102,7 +102,8 @@ export function stamp(iso: string | undefined): string {
 export const KV_DELAY_NOTICE = "KV 반영에 1분쯤 걸릴 수 있으니 잠시 뒤 새로고침해 회수 상태를 다시 확인하세요.";
 
 /** 초대 레코드까지 지운 뒤의 안내. 레코드가 없으니 회수 상태를 볼 일이 없고, 목록에 잠시 남아 보일 수만 있다(C9K-471) */
-export const KV_DELAY_REMOVED_NOTICE = "KV 반영에 1분쯤 걸려 목록에 잠시 더 보일 수 있습니다.";
+export const KV_DELAY_REMOVED_NOTICE =
+  "KV 반영에 1분쯤 걸려 목록에 잠시 더 보일 수 있습니다. 1분 뒤 새로고침해도 보이면 한 번 더 지워 주세요.";
 
 /** 지우기 결과를 화면 문장으로 바꾼다 */
 export function describeErase(result: EraseResult): string {
