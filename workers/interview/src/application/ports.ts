@@ -288,6 +288,7 @@ export interface PostStore {
  */
 export interface ExpressionStore {
   list(): Promise<Expression[]>;
+  /** 같은 ref 가 여럿이면 published 를 먼저 돌려준다. 승인 취소가 이 값으로 "이미 draft"를 판정한다(C9K-469 L-c) */
   find(ref: string): Promise<Expression | null>;
   setStatus(ref: string, status: ExpressionStatus): Promise<void>;
 }

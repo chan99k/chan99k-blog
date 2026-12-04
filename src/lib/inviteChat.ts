@@ -6,7 +6,10 @@
  * 1. 화면에서 질문 문장을 검사한다(빈 문장, 500자)
  * 2. 상태를 모르면 `/api/chat/status` 를 한 번 읽는다. 익명이면 401 이고 여기서 멈춘다(모델 호출 0, ADR-036)
  * 3. 동의하지 않았으면 동의 판을 연다. 질문은 판에 붙잡아 두고 서버에 보내지 않는다
- * 4. 회수, 만료, 질문 소진, 예산 소진, 꺼짐이면 안내만 한다. 한 번 알게 된 막힘은 기억해서 다음 질문에 서버를 부르지 않는다
+ * 4. 회수, 만료, 질문 소진, 예산 소진, 꺼짐이면 안내만 한다. 한 번 알게 된 막힘은 기억해서 다음 질문에 서버를 부르지 않는다.
+ *    익명(401)만은 기억하지 않는다. 초대 쿠키는 새로 고침 없이 fetch 로 붙는다(InviteNotice 의 `/api/invite/verify`).
+ *    확인이 끝나기 전에 보낸 질문의 401 을 기억하면 쿠키가 생긴 뒤에도 탭을 새로 고칠 때까지 막힌다(C9K-469 L-a).
+ *    다시 읽는 것은 status 하나라 모델은 부르지 않는다
  * 5. 물어도 되면 `/api/chat/ask` 로 보내고 흘러오는 글자를 대화에 그린다. 끝의 answer 로 바꾸고, 실패하면 흘린 글자를 지운다
  */
 import {
@@ -98,9 +101,17 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
 
   const turnsOf = (result: StatusResult) => (result.ok ? result.status.turnsRemaining : null);
 
+  /** 기억해서 다음 질문에 서버를 부르지 않을 막힘. 익명은 쿠키가 곧 붙을 수 있어 뺀다(위 4번) */
+  const remembered = (problem: ChatProblem) => isTerminal(problem) && problem.kind !== "anonymous";
+
   const block = (problem: ChatProblem): SubmitResult => {
-    if (isTerminal(problem)) terminal = problem;
+    if (remembered(problem)) terminal = problem;
+    // 대화 중 쿠키를 잃었다(ask 가 401). 기억한 status 를 비워 다음 질문은 status 부터 다시 읽게 한다.
+    // 남겨 두면 질문마다 ask 를 보내 실패한 턴이 쌓인다(PR #61 리뷰 중간 2)
+    if (problem.kind === "anonymous") status = null;
     if (problem.kind === "exhausted") set({ turnsRemaining: 0 });
+    // 회수되거나 만료된 초대에는 남은 질문 수가 뜻이 없다. 안내 아래에 수를 남기지 않는다(C9K-469 L-b)
+    if (problem.kind === "revoked" || problem.kind === "expired") set({ turnsRemaining: null });
     set({ notice: problemMessage(problem) });
     return "blocked";
   };
@@ -174,7 +185,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
         const loaded = await fetchChatStatus(deps.fetchFn);
         set({ busy: false, turnsRemaining: turnsOf(loaded) });
         // 일시적인 실패(연결)는 기억하지 않는다. 다음 질문에서 다시 읽는다
-        if (loaded.ok || isTerminal(loaded.problem)) status = loaded;
+        if (loaded.ok || remembered(loaded.problem)) status = loaded;
         current = loaded;
       }
       return proceed(question, current);

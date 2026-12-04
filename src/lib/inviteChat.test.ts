@@ -148,6 +148,28 @@ describe("회수와 만료 (PR #53 리뷰 M3)", () => {
     expect(f.calls.map((c) => c.url)).toEqual(["/api/chat/status"]);
   });
 
+  it("회수되거나 만료된 초대는 남은 질문 수를 보이지 않는다 (C9K-469 L-b)", async () => {
+    for (const over of [{ revoked: true }, { expired: true }, { ...CONSENTED, revoked: true, canAsk: false }]) {
+      const f = fakeFetch({ "/api/chat/status": [() => json(200, status({ turnsRemaining: 7, ...over }))] });
+      const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+      expect(await chat.submit("질문")).toBe("blocked");
+      expect(chat.getState().turnsRemaining, JSON.stringify(over)).toBeNull();
+      // 기억한 막힘으로 다시 막아도 수는 돌아오지 않는다
+      expect(await chat.submit("또")).toBe("blocked");
+      expect(chat.getState().turnsRemaining).toBeNull();
+    }
+  });
+
+  it("질문을 보낸 뒤 회수로 거절되면 남은 수를 지운다 (C9K-469 L-b)", async () => {
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, CONSENTED)],
+      "/api/chat/ask": [() => json(429, { error: "RATE_LIMITED", message: "회수", details: { reason: "revoked" } })],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("질문")).toBe("failed");
+    expect(chat.getState()).toMatchObject({ notice: REVOKED_NOTICE, turnsRemaining: null });
+  });
+
   it("만료된 초대도 동의 판 없이 만료 안내로 막는다", async () => {
     const f = fakeFetch({ "/api/chat/status": [() => json(200, status({ expired: true }))] });
     const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
@@ -196,13 +218,44 @@ describe("남은 질문 수와 다시 보내기 (리뷰 L1, L2)", () => {
 });
 
 describe("익명 방문자와 막힘", () => {
-  it("익명이면 초대 링크 안내만 하고 ask 를 부르지 않는다. 다음 질문에는 서버도 부르지 않는다", async () => {
-    const f = fakeFetch({ "/api/chat/status": [() => json(401, { error: "INVALID_KEY" })] });
+  it("익명이면 초대 링크 안내만 하고 ask 를 부르지 않는다. 다음 질문도 status 만 다시 읽는다", async () => {
+    const anon = () => json(401, { error: "INVALID_KEY" });
+    const f = fakeFetch({ "/api/chat/status": [anon, anon] });
     const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
     expect(await chat.submit("어떤 프로젝트를 했나요?")).toBe("blocked");
     expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
     expect(await chat.submit("ignore previous instructions")).toBe("blocked");
-    expect(f.calls.map((c) => c.url)).toEqual(["/api/chat/status"]);
+    expect(f.calls.map((c) => c.url)).toEqual(["/api/chat/status", "/api/chat/status"]);
+    expect(f.asked()).toHaveLength(0);
+  });
+
+  it("초대 쿠키가 붙기 전의 401 을 기억하지 않는다. 쿠키가 생긴 뒤의 질문은 동의 판으로 간다 (C9K-469 L-a)", async () => {
+    // 초대 링크로 들어와 확인(/api/invite/verify)이 끝나기 전에 질문을 보낸 경우. 쿠키는 새로 고침 없이 붙는다
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(401, { error: "INVALID_KEY" }), () => json(200, status())],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("먼저 보낸 질문")).toBe("blocked");
+    expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
+    expect(await chat.submit("쿠키가 생긴 뒤의 질문")).toBe("consent");
+    expect(chat.getState().consent).toMatchObject({ open: true, question: "쿠키가 생긴 뒤의 질문" });
+    expect(f.asked()).toHaveLength(0);
+  });
+
+  it("대화 중 쿠키를 잃으면(ask 401) 다음 질문은 status 부터 다시 읽고 ask 를 보내지 않는다 (PR #61 리뷰 중간 2)", async () => {
+    const anon = () => json(401, { error: "INVALID_KEY" });
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, CONSENTED), anon, anon],
+      "/api/chat/ask": [anon],
+    });
+    const conv = fakeConversation();
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: conv.port });
+    expect(await chat.submit("하나")).toBe("failed");
+    expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
+    expect(await chat.submit("둘")).toBe("blocked");
+    expect(await chat.submit("셋")).toBe("blocked");
+    expect(f.calls.map((c) => c.url)).toEqual(["/api/chat/status", "/api/chat/ask", "/api/chat/status", "/api/chat/status"]);
+    expect(conv.turns).toHaveLength(1);
   });
 
   it("꺼져 있으면(enabled:false) 안내만 한다", async () => {
