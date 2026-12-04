@@ -263,3 +263,11 @@ describe("미리 쓴 답 줄", () => {
     expect(activate(row)).toEqual({ type: "answer", faqId: "tech" });
   });
 });
+
+describe("선택 첨부가 있을 때 (조각 6, C9K-433)", () => {
+  it("짧은 낱말을 쳐도 질문 줄이 맨 위에 온다", () => {
+    expect(buildSuggestions({ query: "k3s", index: INDEX, owner: false })[0].kind).not.toBe("question");
+    const rows = buildSuggestions({ query: "k3s", index: INDEX, owner: false, preferQuestion: true });
+    expect(rows[0]).toEqual({ kind: "question", id: "question", text: "k3s" });
+  });
+});

@@ -231,6 +231,13 @@ terms:
       소유자 면접(Interview)과 구분한다. 워커에서는 면접과 다른 도메인 묶음(domain/chat)이고 예산과 접근은 공유한다. 익명 방문자는 프리셋의 미리 쓴 답만 받고,
       자유 질문은 초대 링크 소지자만 모델로 답을 받는다 (ADR-036, ADR-045).
 
+  SelectionAttachment:
+    ko: 선택 첨부
+    definition: 방문자가 글에서 긁은 부분을 질문에 붙이는 것. 브라우저는 문단 id 와 위치만 보내고 글자는 서버가 자료에서 꺼낸다
+    code: workers/interview/src/domain/chat/Selection.ts, src/lib/selection.ts, src/components/chat/SelectionWatcher.tsx
+    note: >
+      조각 6(C9K-433). 한 문서 안의 세 문단까지. 발행된 문서(public:bundle 목록)의 문단만 받는다.
+
   Agent:
     ko: 대리인
     definition: 자료를 대신 읽어 주는 3인칭 안내자. 홍보와 평가를 하지 않는다

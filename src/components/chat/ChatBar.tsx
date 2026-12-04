@@ -18,6 +18,9 @@ import { chatSources } from "./ChatAnswerView";
 import ConsentPanel from "./ConsentPanel";
 import ConversationDialog from "./ConversationDialog";
 import ParagraphFocus from "./ParagraphFocus";
+import SelectionWatcher from "./SelectionWatcher";
+import { clearAttachment, readSelection, useSelection } from "./selectionStore";
+import { selectionPayload } from "@/lib/selection";
 import SourcePanel from "./SourcePanel";
 import {
   askPreset,
@@ -106,6 +109,8 @@ function Row({ suggestion }: { suggestion: Suggestion }) {
  * - 포커스가 있으면 칩 줄이 보인다. 칩이나 글자가 겹치는 줄을 고르면 빌드가 만든 JSON 의 미리 쓴 답이
  *   대화창에 뜬다(턴을 쓰지 않는다, C9K-401). 대화창은 닫지 않고 접는다(C9K-407)
  * - Esc 는 출처 패널 닫기, 대화창 접기, 입력 칸 포커스 해제 순서로 한 단계씩 처리한다(C9K-407 결정 9)
+ * - 글이나 프로젝트 소개에서 본문을 긁으면 그 부분이 입력 칸 위에 첨부된다(조각 6, SelectionWatcher). 다음 질문이 그 부분과
+ *   함께 간다. 서버에는 문단 id 와 위치만 간다. 지우기 단추(Tab 으로 닿는다)나 빈 입력 칸의 Backspace 로 지운다
  *
  * 입력 칸은 숨길 때도 지우지 않는다(hidden 속성). 한글을 조합하는 도중에 입력 칸이 다시
  * 만들어지면 자모가 풀리기 때문에, 입력 칸은 한 번만 만들고 주변만 다시 그린다.
@@ -117,6 +122,7 @@ export default function ChatBar() {
   const owner = useOwnerHint();
   const conversation = useConversation();
   const chat = useInviteChat();
+  const selected = useSelection();
 
   const [query, setQuery] = useState("");
   const [focused, setFocused] = useState(false);
@@ -160,14 +166,15 @@ export default function ChatBar() {
   const chips = choosePresets(faq?.faqs ?? [], scope, asked);
 
   const suggestions = useMemo(
-    () => buildSuggestions({ query, index: index ?? [], owner, presets: faq?.faqs }),
-    [query, index, owner, faq],
+    () =>
+      buildSuggestions({ query, index: index ?? [], owner, presets: faq?.faqs, preferQuestion: selected.attachment !== null }),
+    [query, index, owner, faq, selected.attachment],
   );
   const active =
     selection.query === query ? Math.min(selection.index, Math.max(suggestions.length - 1, 0)) : 0;
   const open = focused && suggestions.length > 0;
   const activeSuggestion = open ? suggestions[active] : undefined;
-  const noticeText = (notice && notice.query === query ? notice.message : "") || chat.notice;
+  const noticeText = (notice && notice.query === query ? notice.message : "") || chat.notice || selected.notice;
   const dialogVisible = conversation.expanded && !hidden && shownMessages.length > 0;
   const showChips = focused && query.trim().length === 0 && chips.length > 0;
   const openMessage = conversation.source
@@ -178,7 +185,9 @@ export default function ChatBar() {
     : openMessage.kind === "chat"
       ? chatSources(openMessage.answer)
       : faqMap.get(openMessage.faqId)?.sources;
-  const placeholder = dialogVisible
+  const placeholder = selected.attachment
+    ? "고른 부분에 대해 물어보세요"
+    : dialogVisible
     ? "이어서 물어보세요"
     : chips.length > 0
       ? "눌러서 질문을 골라 보세요"
@@ -281,9 +290,15 @@ export default function ChatBar() {
   const submitQuestion = useCallback((question: string) => {
     setQuery("");
     inputRef.current?.focus();
+    // 첨부는 보내는 순간의 것을 쓴다. 서버에는 위치만 가고 미리보기는 대화창의 질문 위에만 보인다
+    const attachment = readSelection().attachment;
     void inviteChat()
-      .submit(question)
+      .submit(question, attachment ? { payload: selectionPayload(attachment), preview: attachment.preview } : undefined)
       .then((result) => {
+        // 답을 받았거나 서버가 거절했으면(위치가 어긋남 등) 첨부를 내린다. 막혀서 되돌린 질문은 첨부도 그대로 둔다
+        if (attachment && (result === "asked" || result === "failed") && readSelection().attachment === attachment) {
+          clearAttachment();
+        }
         // 처리 중이나 5초 간격에 막힌 질문(retry)도 되돌린다. 실패한 턴은 대화창에 남고 쓴 문장은 사라지지 않는다
         if (result === "blocked" || result === "busy" || result === "retry") {
           setQuery((current) => (current === "" ? question : current));
@@ -318,6 +333,12 @@ export default function ChatBar() {
   );
 
   const onInputKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    // 빈 입력 칸의 Backspace 는 첨부를 지운다(키보드로 지우는 두 번째 길. 첫째는 지우기 단추)
+    if (e.key === "Backspace" && query === "" && selected.attachment && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      clearAttachment();
+      return;
+    }
     // Esc 는 창 전체의 keydown 이 한 곳에서 단계별로 처리한다
     if (suggestions.length === 0) return;
     if (e.key === "ArrowDown") {
@@ -338,6 +359,7 @@ export default function ChatBar() {
   return (
     <div ref={wrapRef} className="chatbar-wrap">
       <ParagraphFocus />
+      <SelectionWatcher />
       <ConversationDialog
         messages={shownMessages}
         faqs={faqMap}
@@ -352,7 +374,14 @@ export default function ChatBar() {
           consent={chat.consent}
           onConfirm={(items) => {
             inputRef.current?.focus();
-            void inviteChat().confirmConsent(items);
+            const attachment = readSelection().attachment;
+            void inviteChat()
+              .confirmConsent(items)
+              .then((result) => {
+                if (attachment && (result === "asked" || result === "failed") && readSelection().attachment === attachment) {
+                  clearAttachment();
+                }
+              });
           }}
           onCancel={() => {
             inviteChat().cancelConsent();
@@ -441,6 +470,29 @@ export default function ChatBar() {
                 {entry.question}
               </button>
             ))}
+          </div>
+        )}
+
+        {selected.attachment && (
+          <div className="chat-attach" role="group" aria-label="첨부한 부분">
+            <span className="chat-attach-label">고른 부분</span>
+            <span className="chat-attach-text">{selected.attachment.preview}</span>
+            {selected.attachment.paragraphs.length > 1 && (
+              <span className="chat-attach-count">{selected.attachment.paragraphs.length}문단</span>
+            )}
+            <button
+              type="button"
+              className="chat-attach-remove"
+              aria-label="첨부 지우기"
+              title="첨부 지우기"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                clearAttachment();
+                inputRef.current?.focus();
+              }}
+            >
+              ×
+            </button>
           </div>
         )}
 

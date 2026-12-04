@@ -105,6 +105,8 @@ export function buildSuggestions(input: {
   index: readonly SearchDoc[];
   owner: boolean;
   presets?: readonly FaqEntry[];
+  /** 글의 부분이 첨부되어 있다(조각 6). 그러면 질문 줄이 맨 위에 온다. 첨부는 질문과 함께만 쓰이기 때문이다 */
+  preferQuestion?: boolean;
 }): Suggestion[] {
   const text = input.query.trim();
   if (text.length === 0) return [];
@@ -134,6 +136,7 @@ export function buildSuggestions(input: {
 
   const question: Suggestion = { kind: "question", id: "question", text };
 
+  if (input.preferQuestion) return [question, ...presets, ...nav, ...hits];
   return looksLikeSentence(text)
     ? [...presets, question, ...nav, ...hits]
     : [...nav, ...presets, ...hits, question];

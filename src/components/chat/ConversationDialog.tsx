@@ -55,6 +55,12 @@ export default function ConversationDialog({
         <div ref={scrollRef} className="chat-dialog-scroll">
           {shown.map(({ message, entry }) => (
             <div key={message.key} className="chat-turn">
+              {message.kind === "chat" && message.quote && (
+                <p className="chat-quote">
+                  <span className="sr-only">첨부한 부분: </span>
+                  {message.quote}
+                </p>
+              )}
               <p className="chat-question">
                 <span className="sr-only">질문: </span>
                 {message.kind === "chat" ? message.question : entry?.question}

@@ -1132,6 +1132,67 @@ html[data-panel="0"] .shell-panel[data-mode="docked"] {
   font-weight: 700;
 }
 
+/* 선택 첨부(조각 6). 입력 칸 위에 고른 부분을 한 줄로 보여 준다. 길면 말줄임으로 자른다 */
+.chat-attach {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 6px 12px 0;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.chat-attach-label,
+.chat-attach-count {
+  flex: none;
+  font-family: var(--font-body);
+  font-size: var(--text-meta);
+  color: var(--text-muted);
+}
+.chat-attach-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-primary);
+}
+.chat-attach-remove {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.chat-attach-remove:hover,
+.chat-attach-remove:focus-visible {
+  background: var(--bg-surface);
+  color: var(--accent);
+}
+.chat-quote {
+  justify-self: end;
+  max-width: 85%;
+  margin: 0 0 4px;
+  padding: 2px 10px;
+  border-left: 3px solid var(--accent);
+  color: var(--text-secondary);
+  font-family: var(--font-body);
+  font-size: 13px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
 .chatbar-notice {
   margin: 0;
   padding: 6px 12px 4px;

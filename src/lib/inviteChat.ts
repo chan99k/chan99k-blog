@@ -25,12 +25,19 @@ import {
   type ConsentItem,
   type FetchLike,
   type HistoryTurn,
+  type SelectionPayload,
   type StatusResult,
 } from "./chatApi";
 
+/** 질문에 붙이는 선택 첨부. 서버에는 payload 만 가고 preview 는 대화창의 질문 위에만 보인다 */
+export interface QuestionAttachment {
+  payload: SelectionPayload;
+  preview: string;
+}
+
 export interface ConversationPort {
-  /** 질문 턴을 만들고 그 키를 돌려준다. 답은 아직 없다(흘러오는 중) */
-  start(question: string): string;
+  /** 질문 턴을 만들고 그 키를 돌려준다. 답은 아직 없다(흘러오는 중). quote 는 첨부한 부분의 미리보기다 */
+  start(question: string, quote?: string): string;
   append(key: string, chunk: string): void;
   finish(key: string, answer: ChatAnswer): void;
   /** 흘린 글자를 버리고 실패 문구를 남긴다 */
@@ -43,6 +50,8 @@ export interface ConsentState {
   open: boolean;
   /** 동의 뒤에 보낼 질문 */
   question: string;
+  /** 동의 뒤에 질문과 함께 보낼 선택 첨부 */
+  attachment?: QuestionAttachment;
   /** 이미 동의한 항목(다시 묻지 않고 체크된 채로 보인다) */
   given: { transfer: boolean; records: boolean };
   sending: boolean;
@@ -78,7 +87,7 @@ export type SubmitResult = "asked" | "consent" | "blocked" | "busy" | "retry" | 
 export interface InviteChat {
   getState(): InviteChatState;
   subscribe(listener: () => void): () => void;
-  submit(question: string): Promise<SubmitResult>;
+  submit(question: string, attachment?: QuestionAttachment): Promise<SubmitResult>;
   confirmConsent(items: readonly ConsentItem[]): Promise<SubmitResult>;
   cancelConsent(): void;
   clearNotice(): void;
@@ -116,14 +125,15 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     return "blocked";
   };
 
-  const ask = async (question: string): Promise<SubmitResult> => {
-    const key = deps.conversation.start(question);
+  const ask = async (question: string, attachment?: QuestionAttachment): Promise<SubmitResult> => {
+    const key = deps.conversation.start(question, attachment?.preview);
     controller = new AbortController();
     set({ busy: true, notice: "" });
     const outcome = await askChat({
       fetchFn: deps.fetchFn,
       question,
       history: deps.conversation.history(key),
+      ...(attachment ? { selection: attachment.payload } : {}),
       onText: (chunk) => deps.conversation.append(key, chunk),
       signal: controller.signal,
     });
@@ -142,7 +152,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     if (problem.kind === "consent") {
       // 서버가 동의를 모른다(다른 탭에서 지웠거나 레코드가 바뀌었다). 판을 다시 연다
       status = null;
-      openConsent(question, { transfer: false, records: false });
+      openConsent(question, { transfer: false, records: false }, attachment);
       return "consent";
     }
     if (isTerminal(problem)) block(problem);
@@ -150,18 +160,18 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
     return "failed";
   };
 
-  const openConsent = (question: string, given: ConsentState["given"]) => {
-    set({ consent: { open: true, question, given, sending: false, error: "" }, notice: "" });
+  const openConsent = (question: string, given: ConsentState["given"], attachment?: QuestionAttachment) => {
+    set({ consent: { open: true, question, ...(attachment ? { attachment } : {}), given, sending: false, error: "" }, notice: "" });
   };
 
-  const proceed = async (question: string, result: StatusResult): Promise<SubmitResult> => {
+  const proceed = async (question: string, result: StatusResult, attachment?: QuestionAttachment): Promise<SubmitResult> => {
     const decision = decideBeforeAsk(result);
     if (decision.type === "blocked") return block(decision.problem);
     if (decision.type === "consent") {
-      openConsent(question, result.ok ? result.status.consent : { transfer: false, records: false });
+      openConsent(question, result.ok ? result.status.consent : { transfer: false, records: false }, attachment);
       return "consent";
     }
-    return ask(question);
+    return ask(question, attachment);
   };
 
   return {
@@ -173,7 +183,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
       };
     },
 
-    async submit(raw) {
+    async submit(raw, attachment) {
       if (state.busy || state.consent.sending) return "busy";
       const question = raw.trim();
       const invalid = questionProblem(question);
@@ -188,7 +198,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
         if (loaded.ok || remembered(loaded.problem)) status = loaded;
         current = loaded;
       }
-      return proceed(question, current);
+      return proceed(question, current, attachment);
     },
 
     async confirmConsent(items) {
@@ -213,7 +223,7 @@ export function createInviteChat(deps: { fetchFn: FetchLike; conversation: Conve
         return "consent";
       }
       set({ consent: CLOSED_CONSENT });
-      return proceed(consent.question, result);
+      return proceed(consent.question, result, consent.attachment);
     },
 
     cancelConsent() {

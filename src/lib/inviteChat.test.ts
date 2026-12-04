@@ -325,3 +325,59 @@ describe("익명 방문자와 막힘", () => {
     expect(await first).toBe("asked");
   });
 });
+
+describe("선택 첨부 (조각 6, C9K-433)", () => {
+  const attachment = {
+    payload: { doc: "post:retry", paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] },
+    preview: "멱등 키로",
+  };
+
+  it("첨부는 위치만 보내고 미리보기는 대화의 질문 턴에만 남는다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(200, CONSENTED)], "/api/chat/ask": [answerStream()] });
+    const quotes: (string | undefined)[] = [];
+    const conv = fakeConversation();
+    const start = conv.port.start;
+    conv.port.start = (q, quote) => {
+      quotes.push(quote);
+      return start(q);
+    };
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: conv.port });
+    expect(await chat.submit("이 부분은 무슨 뜻인가요?", attachment)).toBe("asked");
+    expect(f.asked()[0].body).toEqual({
+      question: "이 부분은 무슨 뜻인가요?",
+      history: [],
+      selection: { doc: "post:retry", paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] },
+    });
+    expect(JSON.stringify(f.asked()[0].body)).not.toContain("멱등");
+    expect(quotes).toEqual(["멱등 키로"]);
+  });
+
+  it("동의 판을 거친 질문도 첨부와 함께 간다", async () => {
+    const f = fakeFetch({
+      "/api/chat/status": [() => json(200, status())],
+      "/api/chat/consent": [() => json(200, CONSENTED)],
+      "/api/chat/ask": [answerStream()],
+    });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("이 부분은?", attachment)).toBe("consent");
+    expect(f.asked()).toHaveLength(0);
+    expect(await chat.confirmConsent(["transfer", "records"])).toBe("asked");
+    expect((f.asked()[0].body as { selection: unknown }).selection).toEqual(attachment.payload);
+  });
+
+  it("익명 방문자의 첨부 질문은 자유 질문과 같은 안내로 끝나고 ask 를 부르지 않는다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(401, { error: "UNAUTHORIZED" })] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("이 부분은?", attachment)).toBe("blocked");
+    expect(chat.getState().notice).toBe(ANONYMOUS_NOTICE);
+    expect(f.asked()).toHaveLength(0);
+  });
+
+  it("채팅이 꺼져 있으면 첨부 질문도 꺼짐 안내로 끝난다", async () => {
+    const f = fakeFetch({ "/api/chat/status": [() => json(200, { enabled: false })] });
+    const chat = createInviteChat({ fetchFn: f.fetchFn, conversation: fakeConversation().port });
+    expect(await chat.submit("이 부분은?", attachment)).toBe("blocked");
+    expect(chat.getState().notice).toBe(DISABLED_NOTICE);
+    expect(f.asked()).toHaveLength(0);
+  });
+});
