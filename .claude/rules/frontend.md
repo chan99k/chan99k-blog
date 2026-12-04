@@ -75,6 +75,10 @@ sitemap·feed·목록류 신규 코드는 published-only 헬퍼만 사용한다.
 ## 스타일
 
 - Tailwind CSS 4 — 디자인 토큰은 `src/app/globals.css`의 `@theme` 블록에 정의 (별도 config 파일 없음)
+- Tailwind 는 자동 소스 감지를 끈 허용 목록 방식이다(`@import "tailwindcss" source(none)` + `@source`, PR #62 후속).
+  스캔 대상은 `src/`, `content/`, 루트 `mdx-components.tsx` 뿐이다. 클래스 문자열이 다른 곳에 생기면 `globals.css` 에
+  `@source` 를 더한다. `src/` 안의 `.ts`/`.tsx` 는 테스트 포함 전부 스캔되니, 문서용 백틱 예시나 깨진 클래스 후보
+  (`--width-` 뒤에 별표를 붙인 자리표시 등)를 문자열 리터럴로 적지 않는다(`globals-css.test.ts` 가 조각으로 조립하는 이유)
 - 색상·타이포는 ADR-005/006/009 팔레트를 따른다. 임의 hex 하드코딩 금지
 - 다크모드는 hydration-safe 패턴 유지 (`suppressHydrationWarning` + 인라인 스크립트)
 - 폰트 파일은 `src/fonts/` 에 두고 레포에서 서빙한다(self-host, ADR-025). 들이는 방식은 둘이다:
