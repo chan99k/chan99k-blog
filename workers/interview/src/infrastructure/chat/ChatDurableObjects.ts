@@ -1,7 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import type { ChatGate, ChatLedger } from "../../application/ports";
 import { canReserve } from "../../domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, released, type GateState } from "../../domain/chat/ChatGate";
+import { acquired, gateRefusal, gateRetainUntilMs, released, type GateState } from "../../domain/chat/ChatGate";
+import { RETENTION_DAYS } from "../../domain/chat/Retention";
 
 /**
  * 채팅의 동시성 대책(PR #44 리뷰 H1, 2026-12-04 소유자 결정 A안). Durable Object 두 종류다.
@@ -22,7 +23,13 @@ export class ChatKeyGate extends DurableObject {
     if (refusal) return { ok: false, reason: refusal };
     const lease = crypto.randomUUID();
     await this.ctx.storage.put("gate", acquired(state, lease, nowMs));
+    // 마지막 질문 + 90일에 줄의 상태(사용 턴 수, 시각)를 지운다. 받아들일 때마다 미룬다(PR #44 재리뷰 N5)
+    await this.ctx.storage.setAlarm(gateRetainUntilMs(nowMs, RETENTION_DAYS));
     return { ok: true, lease, used: state.used };
+  }
+
+  override async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll();
   }
 
   async release(lease: string, consumed: boolean): Promise<void> {

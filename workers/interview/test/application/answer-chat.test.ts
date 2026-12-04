@@ -58,6 +58,9 @@ function world(opts: {
   midStreamFailure?: boolean;
   gateUsed?: number;
   busy?: boolean;
+  failSettle?: boolean;
+  /** true 면 모델 스트림이 상류 신호가 끊길 때까지 기다린다 */
+  hang?: boolean;
 } = {}) {
   const records = new Map<string, KeyRecord>();
   const record = opts.record === undefined ? reviewer() : opts.record;
@@ -104,6 +107,11 @@ function world(opts: {
     },
     release: async (r) => void ledgerEntries.delete(r),
   };
+  if (opts.failSettle) {
+    chatLedger.settle = async () => {
+      throw new Error("장부 실패");
+    };
+  }
 
   // 줄은 도메인 규칙(ChatGate.ts)을 그대로 쓰는 메모리 구현이다. DO 어댑터는 test/chat-adapters.test.ts 가 본다
   let gateState: GateState = { used: opts.gateUsed ?? 0, ...(opts.lastAskedAt ? { lastAskedAt: Date.parse(opts.lastAskedAt) } : {}) };
@@ -149,6 +157,12 @@ function world(opts: {
       if (round instanceof Error) throw round;
       return (async function* () {
         for (const e of round) yield e;
+        if (opts.hang) {
+          await new Promise((_, reject) => {
+            if (signal?.aborted) reject(new Error("abort"));
+            signal?.addEventListener("abort", () => reject(new Error("abort")));
+          });
+        }
         if (opts.midStreamFailure) throw new Error("끊김");
       })();
     },
@@ -156,9 +170,16 @@ function world(opts: {
 
   const turns: ChatTurnRecord[] = [];
   const unanswered: UnansweredQuestion[] = [];
+  const untils: { turn?: Date; unanswered?: Date } = {};
   const chatRecords: ChatRecordStore = {
-    saveTurn: async (r) => void turns.push(r),
-    saveUnanswered: async (q) => void unanswered.push(q),
+    saveTurn: async (r, until) => {
+      untils.turn = until;
+      turns.push(r);
+    },
+    saveUnanswered: async (q, until) => {
+      untils.unanswered = until;
+      unanswered.push(q);
+    },
   };
   const alerts: string[] = [];
   const notifier: Notifier = { notify: async (m) => void alerts.push(m.text) };
@@ -166,6 +187,7 @@ function world(opts: {
   return {
     deps: { keys, usage, budget, chatLedger, chatGate, publicCorpus, chatModel, chatRecords, notifier },
     gate: () => gateState,
+    untils,
     releases,
     ceilings,
     calls,
@@ -386,6 +408,14 @@ describe("answerChat: 답하지 못한 질문", () => {
     expect(JSON.stringify(w.turns)).not.toContain("팀은");
   });
 
+  it("미응답 기록의 기한은 주 경계(+90일)라 같은 턴의 턴 기록과 기한이 다르다 (PR #44 재리뷰 N1)", async () => {
+    const w = world({ rounds: [[{ type: "text", text: "<unanswered/>" }]] });
+    await drain((await ask(w)).events);
+    expect(w.untils.turn?.toISOString()).toBe("2027-03-03T03:00:00.000Z");
+    expect(w.untils.unanswered?.toISOString()).toBe("2027-03-06T15:00:00.000Z");
+    expect(w.untils.unanswered?.getTime()).not.toBe(w.untils.turn?.getTime());
+  });
+
   it("연락처 모양이 있으면 남기지 않는다", async () => {
     const w = world({ rounds: [[{ type: "text", text: "<unanswered/>" }]] });
     await drain((await ask(w, "hr@example.com 으로 답 주세요")).events);
@@ -450,6 +480,30 @@ describe("answerChat: 방문자가 끊은 턴 (PR #44 리뷰 M1)", () => {
     expect(w.signals[0]?.aborted).toBe(true);
   });
 
+  it("abandon 뒤에 스트림이 끝까지 와도 두 번 정산하지 않고 답을 보내지 않는다 (PR #44 재리뷰 N3)", async () => {
+    const w = world({ rounds: [[usageOf(1_000_000, 0), { type: "text", text: "a" }, { type: "text", text: " [[b1]]" }]] });
+    const { events, abandon } = await ask(w);
+    const it = events[Symbol.asyncIterator]();
+    await it.next();
+    await abandon();
+    const rest: ChatStreamEvent[] = [];
+    for (let r = await it.next(); !r.done; r = await it.next()) rest.push(r.value);
+    expect(rest.some((e) => e.type === "answer")).toBe(false);
+    expect(w.ledger().map(([, v]) => v)).toEqual([2800]);
+    expect(w.used()).toBe(0);
+    expect(w.turns).toEqual([]);
+    expect(w.releases).toEqual([{ lease: "lease1", consumed: false }]);
+  });
+
+  it("턴 전체 마감이 지나면 상류를 끊고 환불한다 (PR #44 재리뷰 N4)", async () => {
+    const w = world({ rounds: [[{ type: "text", text: "반쯤" }]], hang: true });
+    const { events } = await answerChat(w.deps, { key: KEY, question: "q", history: [], now: NOW, deadlineMs: 5 });
+    await expect(drain(events)).rejects.toThrow("abort");
+    expect(w.signals[0]?.aborted).toBe(true);
+    expect(w.used()).toBe(0);
+    expect(w.gate().lease).toBeUndefined();
+  });
+
   it("끝까지 읽은 턴은 abandon 을 불러도 환불하지 않는다", async () => {
     const w = world();
     const { events, abandon } = await ask(w);
@@ -508,6 +562,23 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
     const results = await Promise.allSettled([ask(w), ask(w)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(w.calls).toHaveLength(1);
+  });
+
+  it("정산이 실패해도 답은 나가고 줄은 비며 실패를 알린다", async () => {
+    const w = world({ failSettle: true });
+    const failures: string[] = [];
+    const { events } = await answerChat(w.deps, {
+      key: KEY,
+      question: "q",
+      history: [],
+      now: NOW,
+      onSideEffectFailure: (what) => failures.push(what),
+    });
+    const out = await drain(events);
+    expect(out.at(-1)?.type).toBe("answer");
+    expect(failures).toEqual(["settle"]);
+    expect(w.gate().lease).toBeUndefined();
+    expect(w.used()).toBe(1);
   });
 
   it("채팅 상한은 면접 지출을 뺀 값으로 장부에 넘긴다", async () => {

@@ -13,6 +13,12 @@ import { MIN_INTERVAL_MS } from "./ChatLimits";
  */
 export const GATE_LEASE_MS = 120_000;
 
+/**
+ * 한 턴 전체(모델 호출 세 번까지)의 마감. 잠금 수명보다 짧아야, 잠금이 저절로 풀려 다음 질문이 들어올 때 앞 턴의
+ * 상류 호출이 아직 돌고 있는 일이 없다(PR #44 재리뷰 N4). 마감이 지나면 상류를 끊고 실패한 턴으로 환불한다
+ */
+export const TURN_DEADLINE_MS = 100_000;
+
 export interface GateState {
   /** 이 DO 가 센 사용 턴 수. KV 집계가 늦게 보여도 이 값 아래로는 내려가지 않는다 */
   used: number;
@@ -34,6 +40,11 @@ export function gateRefusal(state: GateState, nowMs: number): GateRefusal | null
     if (elapsed >= 0 && elapsed < MIN_INTERVAL_MS) return "too_soon";
   }
   return null;
+}
+
+/** 줄의 상태를 지우는 시각. 마지막으로 질문을 받아들인 때부터 90일이다(턴 기록과 같은 보관 기간, 동의 문구) */
+export function gateRetainUntilMs(lastAskedAtMs: number, retentionDays: number): number {
+  return lastAskedAtMs + retentionDays * 86_400_000;
 }
 
 /** 턴을 받아들인 뒤의 상태 */

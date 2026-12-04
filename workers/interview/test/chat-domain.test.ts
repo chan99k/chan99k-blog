@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assembleAnswer, isValidAnswer, type ChatAnswer } from "../src/domain/chat/ChatAnswer";
 import { MIN_INTERVAL_MS, checkQuestion, trimHistory } from "../src/domain/chat/ChatLimits";
-import { GATE_LEASE_MS, acquired, gateRefusal, released } from "../src/domain/chat/ChatGate";
+import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, gateRefusal, gateRetainUntilMs, released } from "../src/domain/chat/ChatGate";
 import { escapeVisitorText, renderBundle, renderSections, renderUserTurn } from "../src/domain/chat/ChatPrompt";
 import {
   bundleAliases,
@@ -12,7 +12,14 @@ import {
 } from "../src/domain/chat/Citation";
 import { canAsk, withConsent } from "../src/domain/chat/Consent";
 import { uncheckedNumbers } from "../src/domain/chat/NumberCheck";
-import { dayOf, inviteRecordRetainUntil, isoWeekOf, retainUntil } from "../src/domain/chat/Retention";
+import {
+  dayOf,
+  inviteRecordRetainUntil,
+  isoWeekEndOf,
+  isoWeekOf,
+  retainUntil,
+  unansweredRetainUntil,
+} from "../src/domain/chat/Retention";
 import { BUNDLE, RETRY_DOC } from "./fixtures/chat";
 import { looksPersonal, toUnansweredRecord } from "../src/domain/chat/Unanswered";
 
@@ -170,6 +177,14 @@ describe("초대 링크의 줄 (PR #44 리뷰 H1)", () => {
     expect(gateRefusal(s, T + GATE_LEASE_MS)).toBeNull();
   });
 
+  it("턴 전체 마감은 잠금 수명보다 짧다(잠금이 저절로 풀릴 때 앞 턴의 상류가 아직 돌지 않게)", () => {
+    expect(TURN_DEADLINE_MS).toBeLessThan(GATE_LEASE_MS);
+  });
+
+  it("줄의 상태는 마지막 질문 90일 뒤에 지운다", () => {
+    expect(gateRetainUntilMs(Date.parse("2026-12-03T00:00:00Z"), 90)).toBe(Date.parse("2027-03-03T00:00:00Z"));
+  });
+
   it("다른 잠금으로 풀려고 하면 아무 일도 없다(늦게 온 옛 턴이 새 턴의 잠금을 풀지 못한다)", () => {
     const s = acquired({ used: 0 }, "new", T);
     expect(released(s, "old", true)).toEqual(s);
@@ -195,6 +210,19 @@ describe("보관 기간", () => {
     // 해가 바뀌는 주: 2027-01-01 은 금요일이라 2026 년의 53번째 주다
     expect(isoWeekOf(new Date("2027-01-01T03:00:00Z"))).toBe("2026-W53");
     expect(isoWeekOf(new Date("2027-01-04T03:00:00Z"))).toBe("2027-W01");
+  });
+
+  it("답하지 못한 질문의 기한은 그 주가 끝난 뒤(다음 월요일 0시, 서울) 90일이다", () => {
+    // 2026-12-03(목)의 주는 2026-12-07(월) 0시 서울 = 2026-12-06T15:00Z 에 끝난다
+    expect(isoWeekEndOf(new Date("2026-12-03T05:00:00Z")).toISOString()).toBe("2026-12-06T15:00:00.000Z");
+    // 서울로 일요일 23시 59분이면 같은 주, 월요일 0시면 다음 주
+    expect(isoWeekEndOf(new Date("2026-12-06T14:59:00Z")).toISOString()).toBe("2026-12-06T15:00:00.000Z");
+    expect(isoWeekEndOf(new Date("2026-12-06T15:00:00Z")).toISOString()).toBe("2026-12-13T15:00:00.000Z");
+    // 같은 주의 질문은 모두 같은 기한이다(저장 시각이 드러나지 않는다)
+    const a = unansweredRetainUntil(new Date("2026-11-30T01:00:00Z"));
+    const b = unansweredRetainUntil(new Date("2026-12-05T20:00:00Z"));
+    expect(a.toISOString()).toBe(b.toISOString());
+    expect(a.toISOString()).toBe("2027-03-06T15:00:00.000Z");
   });
 
   it("기록의 날짜는 서울 기준 일 단위다", () => {

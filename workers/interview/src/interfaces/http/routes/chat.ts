@@ -70,7 +70,18 @@ chat.post("/api/chat/ask", async (c) => {
       onSideEffectFailure: (what) => console.error(`[chat] side effect failed: ${what}`),
     },
   );
-  return chatStreamResponse(events, turnsRemaining, abandon);
+  // 끊김 뒤의 정리(환불, 정산, 줄 비우기)가 응답이 닫힌 뒤에도 끝까지 돌도록 런타임에 맡긴다.
+  // executionCtx 가 없는 실행(app.request 로 부르는 테스트)에서는 그냥 기다린다
+  const onCancel = () => {
+    const done = abandon();
+    try {
+      c.executionCtx.waitUntil(done);
+    } catch {
+      // executionCtx 없음
+    }
+    return done;
+  };
+  return chatStreamResponse(events, turnsRemaining, onCancel);
 });
 
 function parseHistory(raw: unknown): HistoryTurn[] {

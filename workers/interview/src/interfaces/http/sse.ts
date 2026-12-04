@@ -140,9 +140,11 @@ export function chatStreamResponse(
         controller.close();
       }
     },
+    // onCancel(상류 abort)을 먼저 부른다. pull 이 모델 응답을 기다리는 중이면 iterator.return() 은 다음 yield 까지
+    // 끝나지 않아서, 그 순서로는 상류가 계속 돈다(PR #44 재리뷰 N2). abort 하면 기다리던 읽기가 던져 반복이 끝난다
     async cancel() {
-      await iterator.return?.().catch(() => undefined);
       await onCancel().catch(() => undefined);
+      await iterator.return?.().catch(() => undefined);
     },
   });
   const headers: Record<string, string> = {

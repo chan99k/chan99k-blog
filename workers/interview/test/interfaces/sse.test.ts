@@ -177,6 +177,24 @@ describe("chatStreamResponse (C9K-432, PR #44 리뷰 M1)", () => {
     expect(finalized).toBe(true);
   });
 
+  it("pull 이 상류를 기다리는 중에 끊겨도 onCancel(abort)이 먼저 불려 기다림이 풀린다 (PR #44 재리뷰 N2)", async () => {
+    const upstream = new AbortController();
+    async function* events(): AsyncGenerator<{ type: "text"; text: string }> {
+      yield { type: "text", text: "a" };
+      // 상류 응답을 기다리는 모습. abort 되기 전에는 끝나지 않는다
+      await new Promise((_, reject) => upstream.signal.addEventListener("abort", () => reject(new Error("abort"))));
+      yield { type: "text", text: "b" };
+    }
+    const res = chatStreamResponse(events(), null, async () => upstream.abort());
+    const reader = res.body!.getReader();
+    await reader.read();
+    // 두 번째 pull 이 기다리는 중
+    const pending = reader.read();
+    await reader.cancel();
+    expect(upstream.signal.aborted).toBe(true);
+    await pending.catch(() => undefined);
+  });
+
   it("사건이 던지면 error 프레임으로 닫는다", async () => {
     async function* events(): AsyncGenerator<{ type: "text"; text: string }> {
       yield { type: "text", text: "a" };

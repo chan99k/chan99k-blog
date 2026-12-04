@@ -31,7 +31,8 @@ import { bundleAliases, createMarkStripper, issueSectionAliases, type CiteTarget
 import { canAsk } from "../../domain/chat/Consent";
 import { TURN_RESERVE_KRW } from "../../domain/chat/Estimates";
 import { parseDocName, type PublicBundle } from "../../domain/chat/PublicCorpus";
-import { dayOf, isoWeekOf, retainUntil } from "../../domain/chat/Retention";
+import { dayOf, isoWeekOf, retainUntil, unansweredRetainUntil } from "../../domain/chat/Retention";
+import { TURN_DEADLINE_MS } from "../../domain/chat/ChatGate";
 import { toUnansweredRecord } from "../../domain/chat/Unanswered";
 import { AppError } from "../../errors";
 import type {
@@ -71,6 +72,8 @@ export interface AnswerChatInput {
   now: Date;
   /** 기록과 알림이 실패했을 때. 답은 그대로 나간다. 무엇이 실패했는지만 받는다 */
   onSideEffectFailure?: (what: "record" | "unanswered" | "alert" | "settle") => void;
+  /** 턴 전체 마감(ms). 없으면 TURN_DEADLINE_MS. 테스트가 짧게 줄 때만 쓴다 */
+  deadlineMs?: number;
 }
 
 export type ChatStreamEvent =
@@ -192,10 +195,13 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     { role: "user", content: [{ type: "text", text: renderUserTurn(question, history) }] },
   ];
 
+  // 상류를 끊는 신호. 턴을 버릴 때(abandon)와 턴 전체 마감(TURN_DEADLINE_MS)이 지났을 때 끊긴다.
+  // 마감은 첫 호출부터 마지막 호출까지 하나를 공유한다(호출마다 따로 걸면 세 번 합쳐 잠금 수명을 넘을 수 있다)
   const upstream = new AbortController();
+  const upstreamSignal = AbortSignal.any([upstream.signal, AbortSignal.timeout(input.deadlineMs ?? TURN_DEADLINE_MS)]);
   let first: AsyncIterable<ChatModelEvent>;
   try {
-    first = await deps.chatModel.call({ ...base, messages, toolChoice: "auto", signal: upstream.signal });
+    first = await deps.chatModel.call({ ...base, messages, toolChoice: "auto", signal: upstreamSignal });
   } catch (error) {
     await refundTurn();
     await deps.chatLedger.release(reservation).catch(() => undefined);
@@ -266,7 +272,7 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
           ...base,
           messages,
           toolChoice: round + 1 >= MAX_TOOL_ROUNDS ? "none" : "auto",
-          signal: upstream.signal,
+          signal: upstreamSignal,
         });
       }
       const rest = stripper.flush();
@@ -274,6 +280,8 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
 
       const assembled = assembleAnswer({ raw, table, bundle, question });
       const cost = costOfUsage(usage);
+      // abandon 이 먼저 돌았으면(끊김) 이미 환불하고 정산했다. 여기서 또 정산하면 두 번 센다(PR #44 재리뷰 N3)
+      if (settled) return;
       // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
       settled = true;
       await settleAndAlert(deps, reservation, cost, side);
@@ -344,11 +352,11 @@ async function recordTurn(
   side: NonNullable<AnswerChatInput["onSideEffectFailure"]>,
 ) {
   const date = dayOf(input.now);
-  const until = retainUntil(input.now);
   const record = toTurnRecord({ keyId: input.key, date, usage, costKrw: cost, answered: !unanswered, cited });
-  await deps.chatRecords.saveTurn(record, until).catch(() => side("record"));
+  await deps.chatRecords.saveTurn(record, retainUntil(input.now)).catch(() => side("record"));
   if (!unanswered) return;
-  // 미응답 질문에는 일 단위 날짜와 초대 링크를 싣지 않는다. 주 단위다(Retention.ts 의 isoWeekOf)
+  // 미응답 질문에는 일 단위 날짜와 초대 링크를 싣지 않는다. 날짜도 기한도 주 단위다(Retention.ts).
+  // 기한을 턴 기록과 같은 값으로 쓰면 KV expiration 이 초까지 같아져 둘이 다시 짝지어진다
   const kept = toUnansweredRecord(question, isoWeekOf(input.now));
-  if (kept) await deps.chatRecords.saveUnanswered(kept, until).catch(() => side("unanswered"));
+  if (kept) await deps.chatRecords.saveUnanswered(kept, unansweredRetainUntil(input.now)).catch(() => side("unanswered"));
 }

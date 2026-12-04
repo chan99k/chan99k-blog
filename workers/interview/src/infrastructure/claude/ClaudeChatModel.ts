@@ -16,7 +16,9 @@ export function claudeChatModel(apiKey: string, baseUrl?: string, fetchImpl: typ
   const url = `${(baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "")}/v1/messages`;
   return {
     call: async (req) => {
-      const res = await fetchImpl(url, {
+      let res: Response;
+      try {
+        res = await fetchImpl(url, {
         method: "POST",
         headers: {
           "x-api-key": apiKey,
@@ -27,7 +29,12 @@ export function claudeChatModel(apiKey: string, baseUrl?: string, fetchImpl: typ
         },
         body: JSON.stringify(toRequestBody(req)),
         signal: req.signal,
-      });
+        });
+      } catch (error) {
+        // 끊김이나 턴 마감으로 끊은 호출. 처리되지 않은 오류(500)가 아니라 상류 실패로 돌려 환불 경로로 보낸다
+        if (req.signal?.aborted) throw new AppError("CLAUDE_API_ERROR", 504, "Claude 호출이 시간 안에 끝나지 않았습니다");
+        throw error;
+      }
       if (res.ok && res.body) return parseChatStream(res.body);
 
       let body = "";

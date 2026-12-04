@@ -1,7 +1,7 @@
-import { env } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
-import { eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
+import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
 import { durableChatGate, durableChatLedger } from "../src/infrastructure/chat/ChatDurableObjects";
 import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
@@ -53,6 +53,18 @@ describe("ChatBudget(Durable Object): 채팅 몫 장부", () => {
     expect(results.filter((r) => r !== null)).toHaveLength(4);
   });
 
+  it("선점 수명(10분)이 지난 뒤 정산해도 실제 금액은 쌓이고, 지난 선점은 지출에서 빠져 있다", async () => {
+    const stub = env.CHAT_BUDGET!.get(env.CHAT_BUDGET!.idFromName("chat-budget"));
+    const month = "2040-01";
+    const t = Date.UTC(2040, 0, 3);
+    const a = (await stub.tryReserve(month, 250, 10000, t))!;
+    await stub.tryReserve(month, 250, 10000, t);
+    // 11분 뒤: 두 선점 모두 수명이 지났다
+    expect(await stub.spent(month, t + 11 * 60_000)).toBe(0);
+    expect(await stub.settle(month, a, 3.5, t + 11 * 60_000)).toEqual({ beforeKrw: 0, afterKrw: 3.5 });
+    expect(await stub.spent(month, t + 11 * 60_000)).toBe(3.5);
+  });
+
   it("면접 장부(KV)와 섞이지 않는다", async () => {
     const now = nextNow();
     await durableChatLedger(env.CHAT_BUDGET!).tryReserve(250, now, 10000);
@@ -88,6 +100,22 @@ describe("ChatKeyGate(Durable Object): 초대 링크의 줄", () => {
     await gate().acquire(key, T);
     expect(await gate().acquire(key, at(GATE_LEASE_MS - 1))).toEqual({ ok: false, reason: "busy" });
     expect(await gate().acquire(key, at(GATE_LEASE_MS))).toMatchObject({ ok: true });
+  });
+
+  it("받아들일 때마다 마지막 질문 + 90일로 지우기 알람을 미루고, 알람이 울리면 상태를 지운다 (PR #44 재리뷰 N5)", async () => {
+    const key = `invite:gate-${crypto.randomUUID()}`;
+    const first = await gate().acquire(key, T);
+    if (!first.ok) throw new Error("x");
+    await gate().release(key, first.lease, true);
+    await gate().acquire(key, at(10_000));
+    const stub = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).toBe(T.getTime() + 10_000 + 90 * 86_400_000);
+    });
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.get("gate")).toBeUndefined();
+    });
   });
 
   it("초대 링크가 다르면 줄도 다르다", async () => {
@@ -179,6 +207,24 @@ describe("ClaudeChatModel: 요청과 스트림", () => {
     for await (const e of parseChatStream(body)) out.push(e);
     return out;
   };
+
+  it("error 사건 하나만으로 던진다(message_stop 검사와 따로)", () => {
+    const open = new Map();
+    expect(() => [...eventsOf({ type: "error", error: { type: "overloaded_error" } }, open, { stopped: true })]).toThrow(
+      /overloaded_error/,
+    );
+  });
+
+  it("상류 호출을 끊으면(끊김, 마감) 상류 실패(AppError)로 던진다", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const model = claudeChatModel("k", undefined, async () => {
+      throw new DOMException("aborted", "AbortError");
+    });
+    await expect(
+      model.call({ system: [], messages: [], tools: [], toolChoice: "auto", maxTokens: 1, signal: controller.signal }),
+    ).rejects.toMatchObject({ code: "CLAUDE_API_ERROR", status: 504 });
+  });
 
   it("스트림 도중의 상류 오류(overloaded)는 던진다", async () => {
     const body = streamOf(
