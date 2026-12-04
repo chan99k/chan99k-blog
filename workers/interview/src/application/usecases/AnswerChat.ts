@@ -31,6 +31,7 @@ import {
   checkSelectionShape,
   isPublished,
   resolveSelection,
+  selectionChars,
   selectionMessage,
   type ResolvedSelection,
   type SelectionRequest,
@@ -155,7 +156,8 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     if (!loaded) throw new AppError("CHAT_UNAVAILABLE", 503, "답에 쓸 공개 자료가 아직 없습니다");
     bundle = loaded;
     if (input.selection) selected = await loadSelection(deps.publicCorpus, bundle, input.selection);
-    turnsRemaining = await turn.secure();
+    // 예약액은 첨부 길이를 반영한다(C9K-472). 첨부는 문단마다 상한에서 잘린 뒤의 길이다
+    turnsRemaining = await turn.secure({ attachedChars: selected ? selectionChars(selected.selection) : 0 });
   } catch (error) {
     // 줄에 선 뒤 모델 호출 전에 던지면 줄을 비우고 던진다(턴과 예약은 아직 없거나 secure 가 되돌렸다)
     await turn.abandon();

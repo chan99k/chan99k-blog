@@ -18,7 +18,7 @@ import type { KeyRecord, ReviewerKeyRecord } from "../../src/domain/access/KeyRe
 import { CHAT_BUDGET_KRW, canReserve } from "../../src/domain/budget/BudgetPolicy";
 import { acquired, gateRefusal, released, type GateState } from "../../src/domain/chat/ChatGate";
 import type { ChatTurnRecord } from "../../src/domain/chat/ChatRecord";
-import { TURN_RESERVE_KRW } from "../../src/domain/chat/Estimates";
+import { TURN_RESERVE_KRW, turnReserveKrw } from "../../src/domain/chat/Estimates";
 import type { UnansweredQuestion } from "../../src/domain/chat/Unanswered";
 import { AppError } from "../../src/errors";
 import { BUNDLE, RETRY_DOC } from "../fixtures/chat";
@@ -91,9 +91,11 @@ function world(opts: {
   const total = (except?: string) =>
     [...ledgerEntries.entries()].reduce((a, [k, v]) => (k === except ? a : a + v), 0);
   const ceilings: number[] = [];
+  const reserves: number[] = [];
   const chatLedger: ChatLedger = {
     tryReserve: async (cost, _now, ceiling) => {
       ceilings.push(ceiling);
+      reserves.push(cost);
       if (!canReserve(total(), cost, ceiling)) return null;
       const r = `res${++seq}`;
       ledgerEntries.set(r, cost);
@@ -190,6 +192,7 @@ function world(opts: {
     untils,
     releases,
     ceilings,
+    reserves,
     calls,
     signals,
     docReads,
@@ -714,6 +717,17 @@ describe("answerChat: 선택 첨부 (조각 6, C9K-433)", () => {
     expect(w.ledger()).toEqual([]);
     expect(w.gate().lease).toBeUndefined();
     expect(w.releases.every((x) => !x.consumed)).toBe(true);
+  });
+
+  it("예약액은 첨부 길이를 반영한다. 첨부가 없으면 기본값이다 (C9K-472)", async () => {
+    const plain = world();
+    await drain((await ask(plain)).events);
+    expect(plain.reserves).toEqual([TURN_RESERVE_KRW]);
+
+    const w = world();
+    await drain((await askWith(w, { doc: retry, paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] })).events);
+    expect(w.reserves).toEqual([turnReserveKrw(5)]);
+    expect(w.reserves[0]).toBeGreaterThan(TURN_RESERVE_KRW);
   });
 
   it("발행되지 않은 글의 문서는 저장소에서 읽지도 않는다", async () => {

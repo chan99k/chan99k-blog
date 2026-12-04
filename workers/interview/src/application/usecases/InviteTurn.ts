@@ -8,7 +8,7 @@ import {
 } from "../../domain/access/UsagePolicy";
 import { CHAT_BUDGET_KRW, chatCeiling, crossedAlerts } from "../../domain/budget/BudgetPolicy";
 import { canAsk } from "../../domain/chat/Consent";
-import { TURN_RESERVE_KRW } from "../../domain/chat/Estimates";
+import { turnReserveKrw } from "../../domain/chat/Estimates";
 import { AppError } from "../../errors";
 import type {
   BudgetLedger,
@@ -124,9 +124,10 @@ export interface InviteTurn {
   readonly finished: boolean;
   /**
    * 예산을 예약하고 턴을 소비한다. 돌려주는 값은 이 턴을 쓴 뒤 남은 턴이다(owner 는 null).
+   * 예약액은 첨부 글자 수(attachedChars)를 반영한다(Estimates.turnReserveKrw, C9K-472).
    * 실패하면 이 안에서 잡은 것(예약)만 되돌리고 던진다. 줄은 잡은 채로 남으니 부른 쪽이 abandon 한다
    */
-  secure(): Promise<number | null>;
+  secure(options?: { attachedChars?: number }): Promise<number | null>;
   /**
    * 정상 종료. 비용으로 예약을 정산하고(알림 비율을 넘으면 알린다), 줄을 비우며 턴을 쓴 것으로 센다.
    * 이미 끝났으면(abandon 이 먼저 돌았으면) 아무것도 하지 않고 false 다. 그때 부른 쪽은 답을 내보내지 않는다
@@ -180,12 +181,12 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
       return state === "finished";
     },
 
-    async secure() {
+    async secure(secureOptions) {
       // 성공한 뒤의 재호출만 막는다. 실패하면 상태가 entered 로 남아 다시 부를 수 있지만, 부르는 쪽(AnswerChat)은
       // 실패하면 곧바로 abandon 하므로 그 길을 쓰지 않는다
       if (state !== "entered") throw new Error("secure 는 줄에 선 직후 한 번만 부른다");
       const ceiling = chatCeiling(await deps.budget.spent(now));
-      const reserved = await deps.chatLedger.tryReserve(TURN_RESERVE_KRW, now, ceiling);
+      const reserved = await deps.chatLedger.tryReserve(turnReserveKrw(secureOptions?.attachedChars), now, ceiling);
       if (!reserved) {
         throw new AppError("BUDGET_EXCEEDED", 503, "이번 달 채팅 예산을 다 썼습니다. 검색과 미리 쓴 답은 쓸 수 있습니다");
       }

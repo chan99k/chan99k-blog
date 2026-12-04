@@ -78,7 +78,8 @@ export function renderSelection(selection: ResolvedSelection, aliases: ReadonlyM
   const lines = selection.quotes.map((q) => {
     const alias = aliases.get(q.pid);
     const where = q.sectionTitle ? ` (${escapeVisitorText(q.sectionTitle)})` : "";
-    return `${alias ? `[${alias}]` : ""}${where} ${escapeVisitorText(q.text)}`.trim();
+    // 상한에서 잘린 문단은 말줄임으로 표시한다(Selection.MAX_SELECTION_PARAGRAPH_CHARS)
+    return `${alias ? `[${alias}]` : ""}${where} ${escapeVisitorText(q.text)}${q.truncated ? "…" : ""}`.trim();
   });
   return `<selection doc="${docName(selection.doc)}" title="${escapeVisitorText(selection.title).replace(/"/g, "'")}">\n${lines.join("\n")}\n</selection>`;
 }
