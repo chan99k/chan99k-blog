@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   KV_DELAY_NOTICE,
   KV_DELAY_REMOVED_NOTICE,
+  ERASE_CONFIRM_FALLBACK,
+  eraseConfirmMatches,
+  eraseConfirmPhrase,
   describeErase,
   eraseInviteRecords,
   formatKrw,
@@ -116,5 +119,22 @@ describe("운영 경로는 정적 자산이 가로채지 않는다", () => {
     const page = readFileSync(join(ROOT, "src", "app", "write", "ops", "page.tsx"), "utf8");
     expect(page).not.toMatch(/@\/lib\/content|\.velite/);
     expect(page).toContain("OpsScreen");
+  });
+});
+
+describe("초대 레코드까지 지우기의 확인 문구 (C9K-471)", () => {
+  it("회사 이름을 그대로 쳐야 맞다. 앞뒤 공백과 NFC/NFD 차이는 무시한다", () => {
+    expect(eraseConfirmMatches("테스트회사", "테스트회사")).toBe(true);
+    expect(eraseConfirmMatches("  테스트회사 ", " 테스트회사")).toBe(true);
+    expect(eraseConfirmMatches("테스트회사".normalize("NFD"), "테스트회사")).toBe(true);
+    expect(eraseConfirmMatches("테스트", "테스트회사")).toBe(false);
+    expect(eraseConfirmMatches("", "테스트회사")).toBe(false);
+  });
+
+  it("회사 이름이 비면 빈 입력으로 열리지 않고 고정 문구를 쳐야 한다", () => {
+    expect(eraseConfirmPhrase("  ")).toBe(ERASE_CONFIRM_FALLBACK);
+    expect(eraseConfirmMatches("", "")).toBe(false);
+    expect(eraseConfirmMatches("   ", "")).toBe(false);
+    expect(eraseConfirmMatches(ERASE_CONFIRM_FALLBACK, "")).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { loginHref } from "@/lib/interviewTarget";
@@ -15,6 +15,8 @@ import {
   spendPercent,
   stamp,
   describeErase,
+  eraseConfirmMatches,
+  eraseConfirmPhrase,
   type CitedDoc,
   type InviteSummary,
   type OpsSummary,
@@ -149,6 +151,15 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
   const [confirming, setConfirming] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 그만두기 뒤 포커스를 확인 판을 연 단추로 돌려준다(키보드 사용자가 자리를 잃지 않게)
+  const recordsButton = useRef<HTMLButtonElement>(null);
+  const inviteButton = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef<Pending>(null);
+  useEffect(() => {
+    if (confirming !== null || returnTo.current === null) return;
+    (returnTo.current === "records" ? recordsButton : inviteButton).current?.focus();
+    returnTo.current = null;
+  }, [confirming]);
 
   const run = async (kind: Exclude<Pending, null>) => {
     setBusy(true);
@@ -203,6 +214,7 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
             <button
               type="button"
               className="self-start rounded border border-[var(--border)] px-3 py-1 text-meta"
+              ref={recordsButton}
               onClick={() => setConfirming("records")}
             >
               기록 지우기
@@ -215,6 +227,7 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
             <button
               type="button"
               className="self-start rounded border-2 border-[var(--text-primary)] px-3 py-1 text-meta font-bold text-[var(--text-primary)] md:self-end"
+              ref={inviteButton}
               onClick={() => setConfirming("invite")}
             >
               초대 레코드까지 지우기
@@ -230,7 +243,10 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
           company={invite.company}
           busy={busy}
           onConfirm={() => run(confirming)}
-          onCancel={() => setConfirming(null)}
+          onCancel={() => {
+            returnTo.current = confirming;
+            setConfirming(null);
+          }}
         />
       )}
       {error && (
@@ -257,7 +273,7 @@ const CONFIRM: Record<Exclude<Pending, null>, { title: string; body: string; act
 
 /**
  * 지우기 확인(C9K-471). 두 동작을 제목과 단추 이름으로 구분한다. 초대 레코드까지 지우는 쪽은 회사 이름을 그대로 쳐야
- * 단추가 열린다. 색 토큰에 위험 색이 없어(팔레트는 globals.css 가 정한다) 굵은 테두리와 문구로 표시한다.
+ * 단추가 열린다(회사 이름이 비면 고정 문구, opsApi.eraseConfirmPhrase). 판이 열리면 입력 칸(없으면 확인 단추)에 포커스가 간다. 색 토큰에 위험 색이 없어(팔레트는 globals.css 가 정한다) 굵은 테두리와 문구로 표시한다.
  */
 function ConfirmErase({
   kind,
@@ -275,7 +291,8 @@ function ConfirmErase({
   const [typed, setTyped] = useState("");
   const text = CONFIRM[kind];
   const strong = kind === "invite";
-  const ready = !strong || typed.trim() === company;
+  const phrase = eraseConfirmPhrase(company);
+  const ready = !strong || eraseConfirmMatches(typed, company);
   return (
     <div
       role="group"
@@ -288,13 +305,16 @@ function ConfirmErase({
       <p className="text-meta text-[var(--text-secondary)]">{text.body}</p>
       {strong && (
         <label className="flex flex-col gap-1 text-meta text-[var(--text-secondary)]">
-          확인하려면 회사 이름을 그대로 입력하세요: {company}
+          {company.trim()
+            ? `확인하려면 회사 이름을 그대로 입력하세요: ${phrase}`
+            : `회사 이름이 비어 있습니다. 확인하려면 다음 문구를 입력하세요: ${phrase}`}
           <input
             type="text"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             disabled={busy}
             autoComplete="off"
+            autoFocus
             className="rounded border border-[var(--border)] bg-transparent px-2 py-1 text-[var(--text-primary)]"
           />
         </label>
@@ -303,6 +323,7 @@ function ConfirmErase({
         <button
           type="button"
           disabled={busy || !ready}
+          autoFocus={!strong}
           className="rounded border border-[var(--border)] px-3 py-1 text-meta font-bold disabled:opacity-50"
           onClick={onConfirm}
         >
