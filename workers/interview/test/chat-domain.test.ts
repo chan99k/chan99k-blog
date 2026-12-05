@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assembleAnswer, isValidAnswer, type ChatAnswer } from "../src/domain/chat/ChatAnswer";
 import { MIN_INTERVAL_MS, checkQuestion, trimHistory } from "../src/domain/chat/ChatLimits";
-import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, gateRefusal, gateRetainUntilMs, refunded, released } from "../src/domain/chat/ChatGate";
+import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, counted, gateRefusal, gateRetainUntilMs, refunded, released } from "../src/domain/chat/ChatGate";
 import { escapeVisitorText, renderBundle, renderSections, renderSelection, renderUserTurn } from "../src/domain/chat/ChatPrompt";
 import {
   MAX_SELECTION_PARAGRAPH_CHARS,
@@ -171,15 +171,22 @@ describe("초대 링크의 줄 (PR #44 리뷰 H1)", () => {
     expect(gateRefusal(s, T + MIN_INTERVAL_MS + 1)).toBe("busy");
   });
 
-  it("잠금을 풀면 5초 간격만 남는다 (경계값)", () => {
-    const s = released(acquired({ used: 0 }, "l1", T), "l1", true);
+  it("잠금을 풀면 5초 간격만 남는다 (경계값). 푸는 것은 쓴 턴 수를 바꾸지 않는다", () => {
+    const s = released(acquired({ used: 1 }, "l1", T), "l1");
     expect(gateRefusal(s, T + MIN_INTERVAL_MS - 1)).toBe("too_soon");
     expect(gateRefusal(s, T + MIN_INTERVAL_MS)).toBeNull();
     expect(s.used).toBe(1);
   });
 
-  it("환불한 턴(consumed=false)은 사용 턴 수를 올리지 않는다", () => {
-    expect(released(acquired({ used: 3 }, "l1", T), "l1", false).used).toBe(3);
+  it("턴은 잠금을 쥔 채 회수도 소진도 아닐 때만 하나 센다 (C9K-501). 판정 순서는 잠금, 회수, 소진이다", () => {
+    const held = acquired({ used: 14 }, "l1", T);
+    const ok = counted(held, "l1", 15, false);
+    expect(ok).toEqual({ ok: true, state: { ...held, used: 15, countedLease: "l1" } });
+    expect(counted(held, "other", 15, true)).toEqual({ ok: false, reason: "lost" });
+    expect(counted(held, "l1", 15, true)).toEqual({ ok: false, reason: "revoked" });
+    expect(counted(acquired({ used: 15 }, "l1", T), "l1", 15, false)).toEqual({ ok: false, reason: "exhausted" });
+    // 잠금을 푼 뒤에는 세지 못한다
+    expect(counted(released(held, "l1"), "l1", 15, false)).toEqual({ ok: false, reason: "lost" });
   });
 
   it("워커가 죽어 풀지 못한 잠금은 수명이 지나면 풀린다", () => {
@@ -198,19 +205,21 @@ describe("초대 링크의 줄 (PR #44 리뷰 H1)", () => {
 
   it("다른 잠금으로 풀려고 하면 아무 일도 없다(늦게 온 옛 턴이 새 턴의 잠금을 풀지 못한다)", () => {
     const s = acquired({ used: 0 }, "new", T);
-    expect(released(s, "old", true)).toEqual(s);
+    expect(released(s, "old")).toEqual(s);
   });
 
   it("되돌리기는 마지막으로 센 잠금에만 한 번 일한다 (C9K-500)", () => {
-    const s = released(acquired({ used: 3 }, "l1", T), "l1", true);
+    const c = counted(acquired({ used: 2 }, "l1", T), "l1", 15, false);
+    if (!c.ok) throw new Error("세지 못했다");
+    const s = released(c.state, "l1");
     expect(s.countedLease).toBe("l1");
     expect(refunded(s, "other")).toEqual({ state: s, changed: false });
     const once = refunded(s, "l1");
     expect(once.changed).toBe(true);
-    expect(once.state.used).toBe(3);
+    expect(once.state.used).toBe(2);
     expect(refunded(once.state, "l1").changed).toBe(false);
     // 세지 않은 턴은 표시를 남기지 않는다
-    expect(released(acquired({ used: 3 }, "l2", T), "l2", false).countedLease).toBeUndefined();
+    expect(released(acquired({ used: 3 }, "l2", T), "l2").countedLease).toBeUndefined();
   });
 });
 

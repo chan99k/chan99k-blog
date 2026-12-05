@@ -12,6 +12,7 @@ import {
   formatKrw,
   readOpsSummary,
   removeInvite,
+  revokeInvite,
   spendPercent,
   stamp,
   describeErase,
@@ -27,7 +28,8 @@ const label = { fontFamily: "var(--font-label)" } as const;
 const heading = { fontFamily: "var(--font-heading)" } as const;
 
 /**
- * 운영 화면 (조각 8, C9K-434). 보기와 링크 기록 지우기만 한다. 초대 발급은 지금처럼 로컬 스크립트로 한다.
+ * 운영 화면 (조각 8, C9K-434). 보기와 링크의 회수, 기록 지우기만 한다. 초대 발급은 지금처럼 로컬 스크립트로 한다.
+ * 회수 풀기는 없다(ADR-049 결정 4). 잘못 회수했으면 새 링크를 발급한다.
  *
  * 이 페이지는 정적 자산이라 누구에게나 내려가지만, 숫자는 `/api/admin/ops/*` 가 owner 쿠키 없이는 내주지 않는다.
  * 정적 HTML 에는 운영 데이터가 한 글자도 없다. 초대받은 사람의 질문 본문은 서버에 없어서 화면에도 없다
@@ -145,19 +147,22 @@ function Invites({ invites, onChanged }: { invites: InviteSummary[]; onChanged: 
   );
 }
 
-type Pending = null | "records" | "invite";
+type Pending = null | "revoke" | "records" | "invite";
 
 function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (message: string) => Promise<void> }) {
   const [confirming, setConfirming] = useState<Pending>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 그만두기 뒤 포커스를 확인 판을 연 단추로 돌려준다(키보드 사용자가 자리를 잃지 않게)
+  const revokeButton = useRef<HTMLButtonElement>(null);
   const recordsButton = useRef<HTMLButtonElement>(null);
   const inviteButton = useRef<HTMLButtonElement>(null);
   const returnTo = useRef<Pending>(null);
   useEffect(() => {
     if (confirming !== null || returnTo.current === null) return;
-    (returnTo.current === "records" ? recordsButton : inviteButton).current?.focus();
+    const buttons = { revoke: revokeButton, records: recordsButton, invite: inviteButton };
+    // 회수만 단추는 회수된 링크에서 사라진다. 없으면 기록 지우기 단추로 돌아간다
+    (buttons[returnTo.current].current ?? recordsButton.current)?.focus();
     returnTo.current = null;
   }, [confirming]);
 
@@ -165,9 +170,15 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
     setBusy(true);
     setError(null);
     try {
-      const result = kind === "records" ? await eraseInviteRecords(invite.keyId) : await removeInvite(invite.keyId);
+      let message: string;
+      if (kind === "revoke") {
+        await revokeInvite(invite.keyId);
+        message = "링크를 회수했습니다. 되돌릴 수 없습니다.";
+      } else {
+        message = describeErase(kind === "records" ? await eraseInviteRecords(invite.keyId) : await removeInvite(invite.keyId));
+      }
       setConfirming(null);
-      await onChanged(`${invite.company}: ${describeErase(result)}`);
+      await onChanged(`${invite.company}: ${message}`);
     } catch (e) {
       setError(messageFor(e));
     } finally {
@@ -210,6 +221,21 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
 
       {confirming === null ? (
         <div className="mt-4 flex flex-col gap-4 border-t border-[var(--border)] pt-3 md:flex-row md:items-start md:justify-between">
+          {invite.status !== "revoked" && (
+            <div className="flex flex-col gap-1">
+              <button
+                type="button"
+                className="self-start rounded border border-[var(--border)] px-3 py-1 text-meta"
+                ref={revokeButton}
+                onClick={() => setConfirming("revoke")}
+              >
+                회수만 하기
+              </button>
+              <p className="text-meta text-[var(--text-muted)]" style={label}>
+                링크만 막습니다. 기록은 남고 되돌릴 수 없습니다.
+              </p>
+            </div>
+          )}
           <div className="flex flex-col gap-1">
             <button
               type="button"
@@ -220,7 +246,7 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
               기록 지우기
             </button>
             <p className="text-meta text-[var(--text-muted)]" style={label}>
-              링크를 회수하고 턴 기록과 집계를 지웁니다. 회사 이름과 방문, 동의 시각은 남습니다.
+              링크를 회수하고 턴 기록과 쓴 질문 수를 지웁니다. 회사 이름과 방문, 동의 시각은 남습니다.
             </p>
           </div>
           <div className="flex flex-col gap-1 md:items-end">
@@ -258,21 +284,29 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
   );
 }
 
-const CONFIRM: Record<Exclude<Pending, null>, { title: string; body: string; action: string }> = {
+const CONFIRM: Record<Exclude<Pending, null>, { title: string; body: string; action: string; busy: string }> = {
+  revoke: {
+    title: "회수만 하기",
+    body: "이 링크로는 더 질문할 수 없게 막습니다. 턴 기록과 쓴 질문 수, 방문과 동의 시각은 그대로 남습니다. 회수는 풀 수 없습니다. 다시 열어 주려면 새 링크를 발급합니다.",
+    action: "회수합니다",
+    busy: "회수하는 중…",
+  },
   records: {
     title: "기록 지우기",
-    body: "이 링크를 회수하고, 턴 기록과 질문 집계와 줄 상태를 지웁니다. 회사 이름과 방문 시각, 동의 시각은 남습니다. 되돌릴 수 없습니다.",
+    body: "이 링크를 회수하고, 턴 기록과 쓴 질문 수와 줄 상태를 지웁니다. 회사 이름과 방문 시각, 동의 시각은 남습니다. 되돌릴 수 없습니다.",
     action: "기록을 지웁니다",
+    busy: "지우는 중…",
   },
   invite: {
     title: "초대 레코드까지 지우기 (삭제 요청 처리)",
-    body: "처리방침 6번의 삭제 요청을 처리할 때만 씁니다. 기록 지우기에 더해 초대 레코드(회사 이름, 발급과 만료, 방문, 동의 시각)까지 지워서, 이 링크가 있었다는 흔적이 운영 화면에서도 사라집니다. 되돌릴 수 없습니다.",
+    body: "처리방침 6번의 삭제 요청을 처리할 때만 씁니다. 기록 지우기에 더해 초대 레코드(회사 이름, 발급과 만료)와 초대 링크 상태(방문, 동의 시각, 회수)까지 지워서, 이 링크가 있었다는 흔적이 운영 화면에서도 사라집니다. 되돌릴 수 없습니다.",
     action: "초대 레코드까지 지웁니다",
+    busy: "지우는 중…",
   },
 };
 
 /**
- * 지우기 확인(C9K-471). 두 동작을 제목과 단추 이름으로 구분한다. 초대 레코드까지 지우는 쪽은 회사 이름을 그대로 쳐야
+ * 회수와 지우기 확인(C9K-471, C9K-501). 세 동작을 제목과 단추 이름으로 구분한다. 초대 레코드까지 지우는 쪽은 회사 이름을 그대로 쳐야
  * 단추가 열린다(회사 이름이 비면 고정 문구, opsApi.eraseConfirmPhrase). 판이 열리면 입력 칸(없으면 확인 단추)에 포커스가 간다. 색 토큰에 위험 색이 없어(팔레트는 globals.css 가 정한다) 굵은 테두리와 문구로 표시한다.
  */
 function ConfirmErase({
@@ -327,7 +361,7 @@ function ConfirmErase({
           className="rounded border border-[var(--border)] px-3 py-1 text-meta font-bold disabled:opacity-50"
           onClick={onConfirm}
         >
-          {busy ? "지우는 중…" : text.action}
+          {busy ? text.busy : text.action}
         </button>
         <button type="button" disabled={busy} className="rounded px-3 py-1 text-meta" onClick={onCancel}>
           그만두기

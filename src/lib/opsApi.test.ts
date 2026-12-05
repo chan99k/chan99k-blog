@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  KV_DELAY_NOTICE,
   KV_DELAY_REMOVED_NOTICE,
   ERASE_CONFIRM_FALLBACK,
   eraseConfirmMatches,
@@ -12,6 +11,7 @@ import {
   formatKrw,
   readOpsSummary,
   removeInvite,
+  revokeInvite,
   spendPercent,
   stamp,
 } from "./opsApi";
@@ -37,14 +37,17 @@ describe("운영 API 클라이언트", () => {
     expect(calls[0].init).toMatchObject({ credentials: "include", cache: "no-store" });
   });
 
-  it("지우기는 DELETE 이고 초대 링크 id 를 인코딩한다", async () => {
-    const calls = stubFetch(200, { keyId: "invite:a", revoked: true, removed: {} });
+  it("지우기는 DELETE, 회수는 POST 이고 초대 링크 id 를 인코딩한다", async () => {
+    const calls = stubFetch(200, { keyId: "invite:a", removed: { chatTurns: 0 } });
     await eraseInviteRecords("invite:a");
     await removeInvite("invite:a");
+    await revokeInvite("invite:a");
     expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
       ["DELETE", "/api/admin/ops/invites/invite%3Aa/records"],
       ["DELETE", "/api/admin/ops/invites/invite%3Aa"],
+      ["POST", "/api/admin/ops/invites/invite%3Aa/revoke"],
     ]);
+    expect(calls.every((c) => c.init?.credentials === "include")).toBe(true);
   });
 
   it("403 은 소유자 로그인 안내로 가는 오류다", async () => {
@@ -54,36 +57,25 @@ describe("운영 API 클라이언트", () => {
 });
 
 describe("지우기 결과 안내", () => {
-  const removed = { chatTurns: 2, tallies: 3, gate: "reset" as const };
+  const removed = { chatTurns: 2 };
 
-  it("지운 뒤에는 늘 KV 반영 지연을 알린다", () => {
-    expect(describeErase({ keyId: "invite:a", revoked: true, removed })).toBe(
-      `지운 것: 턴 기록 2건, 집계 3건, 줄 상태. ${KV_DELAY_NOTICE}`,
-    );
+  it("기록 지우기는 회수했다고만 알린다. 회수 상태를 다시 확인하라는 안내는 없다 (C9K-501)", () => {
+    const text = describeErase({ keyId: "invite:a", removed });
+    expect(text).toBe("지운 것: 턴 기록 2건, 쓴 질문 수와 줄 상태. 링크는 회수했습니다.");
+    expect(text).not.toContain("회수가 남지 않았습니다");
+    expect(text).not.toContain("KV 반영");
   });
 
-  it("회수가 남지 않았거나 레코드가 다시 보이면 한 번 더 지우라고 한다", () => {
-    expect(describeErase({ keyId: "invite:a", revoked: false, removed })).toContain("회수가 남지 않았습니다");
-    expect(describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: false })).toContain(
-      "초대 레코드가 다시 보입니다",
-    );
-    expect(describeErase({ keyId: "invite:a", revoked: false, removed, recordRemoved: true })).not.toContain(
-      "회수가 남지 않았습니다",
-    );
-  });
-
-  it("초대 레코드까지 지웠으면 회수 상태를 다시 확인하라는 안내를 붙이지 않는다 (C9K-471)", () => {
-    const text = describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: true });
-    expect(text).not.toContain("회수 상태");
-    expect(text).toContain("초대 레코드도 지웠습니다");
+  it("초대 레코드까지 지웠으면 KV 반영 지연만 알리고, 레코드가 다시 보이면 한 번 더 지우라고 한다", () => {
+    const text = describeErase({ keyId: "invite:a", removed, recordRemoved: true });
+    expect(text).toContain("초대 레코드와 초대 링크 상태도 지웠습니다");
     expect(text.endsWith(KV_DELAY_REMOVED_NOTICE)).toBe(true);
-    // 레코드가 다시 보이면 회수 안내를 그대로 둔다
-    expect(describeErase({ keyId: "invite:a", revoked: true, removed, recordRemoved: false })).toContain(KV_DELAY_NOTICE);
+    expect(describeErase({ keyId: "invite:a", removed, recordRemoved: false })).toContain("한 번 더 지워 주세요");
   });
 
-  it("회수 미확인(409)은 다시 시도 안내 문구로 바뀐다", async () => {
+  it("초대 링크 상태를 읽지 못한 오류(503)는 다시 시도 안내 문구로 바뀐다", async () => {
     const { messageFor, ApiError } = await import("./interviewApi");
-    expect(messageFor(new ApiError("REVOKE_UNCONFIRMED", 409, "x"))).toContain("잠시 뒤 다시 시도");
+    expect(messageFor(new ApiError("INVITE_STATE_UNAVAILABLE", 503, "x"))).toContain("잠시 뒤 다시 시도");
   });
 });
 

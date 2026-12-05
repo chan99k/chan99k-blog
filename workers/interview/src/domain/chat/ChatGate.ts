@@ -20,7 +20,7 @@ export const GATE_LEASE_MS = 120_000;
 export const TURN_DEADLINE_MS = 100_000;
 
 export interface GateState {
-  /** 이 DO 가 센 사용 턴 수. KV 집계가 늦게 보여도 이 값 아래로는 내려가지 않는다 */
+  /** 쓴 턴 수. 초대 링크의 쓴 턴 수는 이 값이 정본이다(ADR-049 결정 3). 턴을 소비할 때(counted) 올리고 포기한 턴은 되돌린다(refunded) */
   used: number;
   /** 처리 중인 턴의 잠금. 없으면 비어 있다 */
   lease?: string;
@@ -29,7 +29,7 @@ export interface GateState {
   /** 마지막으로 질문을 받아들인 시각(epoch ms). 5초 간격 검사용 */
   lastAskedAt?: number;
   /**
-   * 마지막으로 사용 턴 수를 올린 잠금(C9K-500). 포기한 턴을 되돌릴 때 이 값과 같은 잠금만 한 번 되돌린다(refunded).
+   * 마지막으로 쓴 턴 수를 올린 잠금(C9K-500). 포기한 턴을 되돌릴 때 이 값과 같은 잠금만 한 번 되돌린다(refunded).
    * 같은 턴의 재시도나 세지 않은 턴의 되돌리기가 다른 턴 몫을 깎지 못하게 한다
    */
   countedLease?: string;
@@ -62,17 +62,33 @@ export function holdsLease(state: GateState | undefined, lease: string): boolean
   return state !== undefined && state.lease === lease;
 }
 
-/**
- * 잠금을 푼 뒤의 상태. 다른 잠금(이미 만료되어 남이 다시 잡은 것)이면 그대로 둔다.
- * consumed 는 이번 턴이 턴 한도를 썼는가(환불하지 않은 reviewer 턴)다
- */
-export function released(state: GateState, lease: string, consumed: boolean): GateState {
+/** 잠금을 푼 뒤의 상태. 다른 잠금(이미 만료되어 남이 다시 잡은 것)이면 그대로 둔다. 쓴 턴 수는 바꾸지 않는다(세는 것은 counted) */
+export function released(state: GateState, lease: string): GateState {
   if (state.lease !== lease) return state;
-  const next: GateState = { ...state, used: state.used + (consumed ? 1 : 0) };
-  if (consumed) next.countedLease = lease;
+  const next: GateState = { ...state };
   delete next.lease;
   delete next.leaseUntil;
   return next;
+}
+
+/** 턴을 세지 못한 이유. lost: 잠금이 사라졌다(운영자의 기록 지우기), revoked: 회수됐다, exhausted: 한도를 다 썼다 */
+export type CountRefusal = "lost" | "revoked" | "exhausted";
+
+/**
+ * 턴 하나를 센 뒤의 상태(C9K-501). 이 잠금을 쥐고 있고, 회수되지 않았고, 쓴 턴 수가 한도 아래일 때만 하나 올리고
+ * 이 잠금을 countedLease 로 남긴다. 확인과 증가가 한 번에 일어나야(DO 의 입력 게이트 안) 동시에 들어온 턴이 한도를 넘지 못한다.
+ * 판정 순서는 UsagePolicy.denialOf 와 같다(회수가 먼저). 잠금이 사라졌으면 그보다도 먼저 거절한다
+ */
+export function counted(
+  state: GateState,
+  lease: string,
+  limit: number,
+  revoked: boolean,
+): { ok: true; state: GateState } | { ok: false; reason: CountRefusal } {
+  if (!holdsLease(state, lease)) return { ok: false, reason: "lost" };
+  if (revoked) return { ok: false, reason: "revoked" };
+  if (state.used >= limit) return { ok: false, reason: "exhausted" };
+  return { ok: true, state: { ...state, used: state.used + 1, countedLease: lease } };
 }
 
 /**

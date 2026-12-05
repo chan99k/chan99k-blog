@@ -5,8 +5,7 @@ import { addTally, countTally } from "./counters";
 const BUDGET_TTL_SEC = 32 * 86400;
 
 /**
- * 전 키 합산 전역 월 접두사. 초대별 집계(tallyPrefix)와 같은 이유로 값이 아니라
- * 키를 쌓는다 — 여기가 마지막 방어선이라 lost update를 허용할 수 없다.
+ * 전 키 합산 전역 월 접두사. 값이 아니라 키를 쌓는다(counters.ts 의 이유). 여기가 마지막 방어선이라 lost update를 허용할 수 없다.
  * 달은 한국 시간(KST)으로 나눈다(BudgetPolicy.budgetMonthOf, C9K-471). 2026-12 이전 키는 UTC 달이었다
  */
 export function budgetPrefix(now: Date): string {

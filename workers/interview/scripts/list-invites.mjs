@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * 회사별 초대 현황 조회 (읽기 전용).
+ * 회사별 초대 현황 조회 (읽기 전용). KV 초대 레코드의 발급값(회사, 발급, 만료)과 손 회수만 보인다.
+ *
+ * 회수(운영 화면), 쓴 턴 수, 방문 시각, 동의는 C9K-501(ADR-049) 뒤로 초대 링크 상태(InviteState Durable Object)에 있어
+ * wrangler kv 로 읽을 수 없다. 그 값은 운영 화면(/write/ops)에서 본다. 예전에 이 표가 세던 COUNTERS 의 turn: 영수증은
+ * 더 쓰지 않는다.
  *
  *   node scripts/list-invites.mjs            # 로컬 KV (wrangler dev 시뮬레이터)
  *   node scripts/list-invites.mjs --remote   # 실 KV (7단계 프로비저닝 이후)
@@ -38,26 +42,14 @@ const getJson = (binding, key) =>
 
 
 /**
- * 판정 순서는 domain/access/UsagePolicy.ts의 decideUsage와 같다 (회수 → 만료 → 활성).
- * SSOT는 그쪽이다 — 규칙이 바뀌면 저기를 고치고 여기를 따라 고친다.
+ * 레코드만으로 아는 상태다. 판정의 SSOT 는 domain/access/UsagePolicy.ts 의 denialOf 이고(회수 -> 만료 -> 소진),
+ * 여기서는 레코드에 있는 손 회수(revoked)와 만료만 본다. 운영 화면으로 한 회수와 소진은 이 표에 보이지 않는다.
  * 도메인 함수를 그대로 부르지 않는 이유는 .ts를 Node에서 실행하는 비용이 이 세 줄보다 커서다.
  */
 function statusOf(record, now) {
-  if (record.revoked) return "회수됨";
+  if (record.revoked) return "손 회수";
   if (Date.parse(record.expiresAt) <= now.getTime()) return "만료됨";
-  return "활성";
-}
-
-/**
- * 사용턴은 카운터가 소유하는데, 카운터 TTL이 만료 하루 뒤로 잡혀 있다
- * (infrastructure/kv/counters.ts의 ttlUntil). 그래서 만료된 초대는 시간이 지나면
- * 집계가 증발한다 — 이때 0으로 찍으면 "한 턴도 안 썼다"와 구별되지 않는다.
- * 0과 모름을 같은 칸에 넣지 않는 것이 이 함수의 존재 이유다.
- */
-function usedTurns(record, counter, status) {
-  if (counter !== null) return `${counter}/${record.totalLimit}`;
-  if (status === "만료됨") return "집계 소실";
-  return `0/${record.totalLimit}`;
+  return "만료 전";
 }
 
 const stamp = (iso) => (iso ? iso.slice(0, 16).replace("T", " ") : "-");
@@ -68,26 +60,12 @@ const pad = (s, n) => s + " ".repeat(Math.max(0, n - width(s)));
 
 const now = new Date();
 
-/**
- * 사용턴 집계. 워커는 턴마다 `turn:<초대키>:<uuid>` 키를 하나씩 쌓는다
- * (SSOT는 src/infrastructure/kv/counters.ts). 값을 1씩 올리면 KV의 낡은 읽기 때문에
- * 동시 요청이 서로를 덮어써 집계가 사라지기 때문이다 — 2026-08-31 실측에서
- * 병렬 20턴이 1로 기록됐다. 여기서도 값을 읽지 말고 키를 세야 한다.
- */
-const turnCounts = new Map();
-for (const name of listKeys("COUNTERS", "turn:invite:")) {
-  // turn:invite:<uuid>:<uuid> → invite:<uuid>
-  const inviteKey = name.slice("turn:".length).split(":").slice(0, 2).join(":");
-  turnCounts.set(inviteKey, (turnCounts.get(inviteKey) ?? 0) + 1);
-}
-
 const rows = listKeys("KEYS", "invite:")
   .map((key) => {
     const record = getJson("KEYS", key);
     // owner 레코드는 prefix로 이미 걸러지지만, 잘못 들어온 것까지 표에 태우지 않는다.
     if (record.role !== "reviewer") return null;
 
-    const counter = turnCounts.has(key) ? turnCounts.get(key) : null;
     const status = statusOf(record, now);
 
     return {
@@ -96,10 +74,8 @@ const rows = listKeys("KEYS", "invite:")
       // 회수처럼 전체 키가 필요한 작업은 아래 안내대로 prefix 조회로 되찾는다.
       key: key.replace(/^invite:/, "").slice(0, 8),
       status,
-      used: usedTurns(record, counter, status),
       issued: stamp(record.issuedAt).slice(0, 10),
-      first: stamp(record.firstSeenAt),
-      last: stamp(record.lastSeenAt),
+      expires: stamp(record.expiresAt).slice(0, 10),
     };
   })
   .filter(Boolean)
@@ -113,11 +89,9 @@ if (rows.length === 0) {
 const COLS = [
   ["회사", "company", 18],
   ["키", "key", 10],
-  ["상태", "status", 8],
-  ["사용턴", "used", 10],
+  ["레코드 상태", "status", 12],
   ["발급", "issued", 12],
-  ["첫 방문", "first", 18],
-  ["마지막 방문", "last", 18],
+  ["만료", "expires", 12],
 ];
 
 console.log(`\n초대 현황 — ${remote ? "원격" : "로컬"} KV, ${rows.length}건\n`);
@@ -133,10 +107,7 @@ for (const row of rows) {
   console.log(COLS.map(([, field, w]) => pad(field === "company" ? company : row[field], w)).join(""));
 }
 
-const lost = rows.filter((r) => r.used === "집계 소실").length;
-if (lost > 0) {
-  console.log(`\n주의: ${lost}건은 만료 후 카운터가 증발해 사용턴을 알 수 없습니다.`);
-}
+console.log("\n회수(운영 화면), 쓴 턴 수, 방문 시각은 초대 링크 상태(DO)에 있어 여기 보이지 않습니다. 운영 화면(/write/ops)에서 확인하세요.");
 console.log(
-  `\n전체 키가 필요하면(회수 등): npx wrangler kv key list --binding KEYS --prefix invite:<앞8자> ${scope.join(" ")}\n`,
+  `\n전체 키가 필요하면(비상 손 회수 등): npx wrangler kv key list --binding KEYS --prefix invite:<앞8자> ${scope.join(" ")}\n`,
 );

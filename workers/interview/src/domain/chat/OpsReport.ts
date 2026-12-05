@@ -1,11 +1,11 @@
 /**
  * 운영 화면(조각 8, C9K-434)이 보여 주는 숫자를 만드는 순수 함수. 저장소를 모른다.
  *
- * 화면에 나가는 것은 숫자와 글 id, 초대 레코드의 운영 필드(회사, 발급과 만료, 방문 시각)뿐이다.
+ * 화면에 나가는 것은 숫자와 글 id, 초대 링크의 운영 필드(회사, 발급과 만료, 방문 시각)뿐이다.
  * 초대받은 사람의 질문 본문은 서버에 없다(답하지 못한 질문만 예외, Unanswered.ts). 그 문장도 500자까지만 내보낸다.
  */
-import type { ReviewerKeyRecord } from "../access/KeyRecord";
-import { decideUsage } from "../access/UsagePolicy";
+import type { InviteLink } from "../access/InviteLink";
+import { denialOf } from "../access/UsagePolicy";
 import type { ChatTurnRecord } from "./ChatRecord";
 import type { SourceKind } from "./Citation";
 import { MAX_UNANSWERED_CHARS, type UnansweredQuestion } from "./Unanswered";
@@ -20,11 +20,9 @@ export function isInviteKeyId(value: string): boolean {
 
 export type InviteStatus = "active" | "revoked" | "expired" | "exhausted";
 
-/** 판정 순서는 UsagePolicy.decideUsage 와 같다(회수, 만료, 소진). 그쪽이 SSOT 다 */
-export function inviteStatus(record: ReviewerKeyRecord, used: number, now: Date): InviteStatus {
-  const decision = decideUsage(record, { total: used }, now);
-  if (decision.allowed) return "active";
-  return decision.reason;
+/** 판정은 UsagePolicy.denialOf 가 한다(회수, 만료, 소진 순). 그쪽이 SSOT 다 */
+export function inviteStatus(link: InviteLink, now: Date): InviteStatus {
+  return denialOf(link, now) ?? "active";
 }
 
 export interface CitedDoc {
