@@ -319,6 +319,8 @@ describe("동의", () => {
     expect(CONSENT_TEXT.records).toContain(`${RETENTION_DAYS}일`);
     expect(CONSENT_TEXT.records).toContain("그 주가 시작한 날부터");
     expect(CONSENT_TEXT.records).toContain("본문은 남기지 않습니다");
+    // 질문 수는 초대 링크 상태에 남아 만료 + 90일에 지워진다(ADR-049, C9K-501). 처리방침 3번과 같은 기한이다
+    expect(CONSENT_TEXT.records).toContain("초대 링크별 질문 수와 동의한 시각은 초대 링크의 기록에 남고 초대가 만료된 날부터");
     expect(CONSENT_TEXT.transfer).toContain("Anthropic");
   });
 
