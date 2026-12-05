@@ -597,12 +597,18 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
 });
 
 describe("answerChat: 처리 중에 기록을 지웠을 때 (C9K-471)", () => {
-  it("모델이 답하는 동안 운영자가 줄을 비웠으면 답은 내보내되 턴 기록과 미응답 질문을 쓰지 않는다", async () => {
-    const w = world({ resetGateDuringTurn: true, rounds: [[{ type: "text", text: "모르겠다." }, usageOf(1000, 100)]] });
+  it("모델이 답하는 동안 운영자가 줄을 비웠으면 답은 내보내되 턴 기록은 쓰지 않는다", async () => {
+    const w = world({ resetGateDuringTurn: true });
     const events = await drain((await ask(w)).events);
     expect(events.at(-1)?.type).toBe("answer");
     expect(w.turns).toEqual([]);
-    expect(w.unanswered).toEqual([]);
+  });
+
+  it("줄을 비웠어도 미응답 질문은 쓴다(초대 링크와 이어지지 않고 지우기도 남기는 기록이다)", async () => {
+    const w = world({ resetGateDuringTurn: true, rounds: [[{ type: "text", text: "<unanswered/>" }]] });
+    await drain((await ask(w)).events);
+    expect(w.turns).toEqual([]);
+    expect(w.unanswered).toHaveLength(1);
   });
 
   it("줄이 그대로면 기록한다", async () => {

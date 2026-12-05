@@ -143,7 +143,8 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   const history = trimHistory(input.history);
   const side = input.onSideEffectFailure ?? (() => undefined);
   // 문서를 읽지 않고 볼 수 있는 선택 규칙(문단 수, 중복)은 동의를 확인한 뒤, 줄에 서기 전에 본다(C9K-472).
-  // 동의 전에는 첨부에 대한 어떤 판정도 내보내지 않는다(동의하지 않은 요청은 무엇을 보내도 403 CONSENT_REQUIRED 다)
+  // 문단 수, 중복, 문서와 문단의 존재, 위치 판정은 모두 동의 확인 뒤다. 형식 검사(routes/chat.ts 의 parseSelection: 배열인가,
+  // 항목 수 상한, 위치가 정수인가)는 요청 모양만 보므로 동의 전에도 400 을 낸다. 자료나 초대에 대한 정보는 드러나지 않는다
   const selection = input.selection;
   const validate = selection
     ? () => {
@@ -265,9 +266,12 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
       // 이미 환불하고 정산했으니 false 다. 그때는 답을 내보내지 않는다(PR #44 재리뷰 N3).
       // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
       if (!(await turn.complete(cost))) return;
-      // 운영자가 그사이 이 링크의 기록을 지웠으면(줄이 비워졌다) 기록을 쓰지 않는다(C9K-471)
-      if (turn.reviewer && turn.recordable) {
-        await recordTurn(deps, input, usage, cost, assembled.cited, selected?.selection ?? null, assembled.unanswered, question, side);
+      // 운영자가 그사이 이 링크의 기록을 지웠으면(줄이 비워졌다) 턴 기록은 쓰지 않는다(C9K-471). 미응답 질문은 초대 링크와
+      // 이어지지 않는 기록이고 지우기도 남기는 것이라(EraseInviteRecords) 그대로 쓴다
+      if (turn.reviewer) {
+        await recordTurn(deps, input, usage, cost, assembled.cited, selected?.selection ?? null, assembled.unanswered, question, side, {
+          turnRecord: turn.recordable,
+        });
       }
 
       yield { type: "answer", answer: assembled.answer, turnsRemaining };
@@ -339,12 +343,14 @@ async function recordTurn(
   unanswered: boolean,
   question: string,
   side: NonNullable<AnswerChatInput["onSideEffectFailure"]>,
+  /** turnRecord 가 false 면 턴 기록(chat-turn)은 건너뛰고 미응답 질문만 쓴다 */
+  options: { turnRecord: boolean },
 ) {
   const date = dayOf(input.now);
   // 고른 문단의 id 는 기록에 남기지 않는다(C9K-472). 인용됐어도 cites 에서 뺀다
   const selected = selection ? selection.quotes.map((q) => ({ kind: selection.doc.kind, slug: selection.doc.slug, pid: q.pid })) : [];
   const record = toTurnRecord({ keyId: input.key, date, usage, costKrw: cost, answered: !unanswered, cited, selected });
-  await deps.chatRecords.saveTurn(record, retainUntil(input.now)).catch(() => side("record"));
+  if (options.turnRecord) await deps.chatRecords.saveTurn(record, retainUntil(input.now)).catch(() => side("record"));
   if (!unanswered) return;
   // 미응답 질문에는 일 단위 날짜와 초대 링크를 싣지 않는다. 날짜도 기한도 주 단위다(Retention.ts).
   // 기한을 턴 기록과 같은 값으로 쓰면 KV expiration 이 초까지 같아져 둘이 다시 짝지어진다
