@@ -323,9 +323,11 @@ terms:
       등급이 없는 기존 초대는 포트폴리오로 본다. 바꾸려면 새 링크를 발급한다(ADR-049 결정 5, 8).
       모르는 값(손으로 고친 오타 등)도 포트폴리오로 읽는다. 민감 자료로 올리지 않는다.
       C9K-503 에서 초대 레코드의 accessLevel 필드와 발급 스크립트의 --access 인자(기본 portfolio)를 더했고, 초대 링크 module 이 값을 돌려준다(InviteLink.accessLevel).
-      글과 채팅 근거 자료를 등급으로 거르는 일, 글 표시와 보여 주는 방식은 C9K-498 에서 정한다. 초대 확인 응답과 운영 화면에는 아직 싣지 않는다.
+      글과 채팅 근거 자료를 등급으로 거르는 일, 글 표시와 보여 주는 방식은 C9K-498 에서 정한다.
+      운영 화면(/write/ops)의 초대 링크마다 열람 등급을 보인다(ReadOpsSummary 의 accessLevel). 초대 확인 응답에는 싣지 않는다.
     code: workers/interview/src/domain/access/AccessLevel.ts (AccessLevel, accessLevelOf), workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord.accessLevel),
-      workers/interview/src/domain/access/InviteLink.ts (InviteLink.accessLevel), workers/interview/scripts/mint-invite.mjs (--access)
+      workers/interview/src/domain/access/InviteLink.ts (InviteLink.accessLevel), workers/interview/scripts/mint-invite.mjs (--access),
+      workers/interview/src/application/usecases/ReadOpsSummary.ts (InviteSummary.accessLevel), src/lib/opsApi.ts (accessLevelLabel)
 
   # ── 예산 (ADR-024, ADR-045 결정 6, ADR-046) ─────────────────
 

@@ -104,6 +104,7 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - 회사별 초대 발급(mint-invite.mjs)·현황 조회(list-invites.mjs)
         - 초대 레코드의 열람 등급(C9K-503, ADR-049 결정 8). 발급 때 --access portfolio|sensitive(기본 portfolio)로 정하고
           값이 없거나 모르는 값이면 포트폴리오로 읽는다. 초대 링크 module 이 등급을 돌려준다(InviteLink.accessLevel).
+          운영 화면(/write/ops)의 초대 링크마다 열람 등급을 보인다. 초대 확인 응답에는 싣지 않는다.
           쓰지 않던 tier 필드는 레코드 타입, 발급, 초대 확인 응답에서 지웠다. 등급으로 글과 근거 자료를 거르는 일은 C9K-498
         - Vite SPA 철거 — 면접 UI가 Next 클라이언트 컴포넌트로 흡수됨
         - 프로비저닝 완료 — KV×4, 시크릿 2종, 코퍼스(발행글 1건+페르소나), 커스텀 도메인
