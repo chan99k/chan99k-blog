@@ -15,7 +15,6 @@ const KEY = "invite:links";
 const reviewer = (over: Partial<ReviewerKeyRecord> = {}): ReviewerKeyRecord => ({
   role: "reviewer",
   key: KEY,
-  tier: "sonnet",
   company: "테스트회사",
   totalLimit: 15,
   expiresAt: "2026-12-24T00:00:00Z",
@@ -244,5 +243,24 @@ describe("revoke, erase, remove: 운영 화면", () => {
       [KEY, 2, false],
       ["invite:other", 0, true],
     ]);
+  });
+});
+
+describe("열람 등급 (C9K-503)", () => {
+  it("find, visit, list 가 레코드의 등급을 돌려준다. 등급이 없는 기존 레코드는 포트폴리오다", async () => {
+    const w = inviteWorld([reviewer({ accessLevel: "sensitive" }), reviewer({ key: "invite:legacy" })]);
+    expect((await w.links.find(KEY))?.accessLevel).toBe("sensitive");
+    expect((await w.links.visit(KEY, NOW)).link.accessLevel).toBe("sensitive");
+    expect((await w.links.find("invite:legacy"))?.accessLevel).toBe("portfolio");
+    expect((await w.links.list()).map((l) => [l.key, l.accessLevel])).toEqual([
+      [KEY, "sensitive"],
+      ["invite:legacy", "portfolio"],
+    ]);
+  });
+
+  it("상태에 닿지 못해도 등급은 레코드에서 온다", async () => {
+    const w = inviteWorld([reviewer({ accessLevel: "sensitive" })]);
+    w.control.down = true;
+    expect((await w.links.visit(KEY, NOW)).link.accessLevel).toBe("sensitive");
   });
 });

@@ -225,7 +225,7 @@ terms:
   Invite:
     ko: 초대 링크
     definition: >
-      소유자가 한 회사에 준 접근권 하나. 발급 때 정해져 바뀌지 않는 값(회사, 만료, 턴 한도, 열람 등급)은 KV 초대 레코드에,
+      소유자가 한 회사에 준 접근권 하나. 발급 때 정해져 바뀌지 않는 값(회사, 만료, 턴 한도, 열람 등급 AccessLevel)은 KV 초대 레코드에,
       바뀌는 상태(방문 시각, 동의 시각, 회수, 쓴 턴 수)는 초대 링크 상태(InviteState)에 둔다(ADR-049).
       담는 것은 초대 토큰(InviteToken)과 접근 쿠키(AccessCookie)이고 둘은 따로 정의한다.
     avoid:
@@ -321,7 +321,13 @@ terms:
       - sensitive  # 민감 자료
     note: >
       등급이 없는 기존 초대는 포트폴리오로 본다. 바꾸려면 새 링크를 발급한다(ADR-049 결정 5, 8).
-      글 표시와 보여 주는 방식은 C9K-498 에서 정한다. 아직 코드가 없다.
+      모르는 값(손으로 고친 오타 등)도 포트폴리오로 읽는다. 민감 자료로 올리지 않는다.
+      C9K-503 에서 초대 레코드의 accessLevel 필드와 발급 스크립트의 --access 인자(기본 portfolio)를 더했고, 초대 링크 module 이 값을 돌려준다(InviteLink.accessLevel).
+      글과 채팅 근거 자료를 등급으로 거르는 일, 글 표시와 보여 주는 방식은 C9K-498 에서 정한다.
+      운영 화면(/write/ops)의 초대 링크마다 열람 등급을 보인다(ReadOpsSummary 의 accessLevel). 초대 확인 응답에는 싣지 않는다.
+    code: workers/interview/src/domain/access/AccessLevel.ts (AccessLevel, accessLevelOf), workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord.accessLevel),
+      workers/interview/src/domain/access/InviteLink.ts (InviteLink.accessLevel), workers/interview/scripts/mint-invite.mjs (--access),
+      workers/interview/src/application/usecases/ReadOpsSummary.ts (InviteSummary.accessLevel), src/lib/opsApi.ts (accessLevelLabel)
 
   # ── 예산 (ADR-024, ADR-045 결정 6, ADR-046) ─────────────────
 
@@ -362,7 +368,7 @@ terms:
     definition: 면접관의 말투와 진행 방식을 정한 문서. 레포 루트 SOUL.md 를 배포 때 CORPUS KV 의 persona:default 로 올린다
     note: >
       대리인(Agent)과 다른 문서다. 면접관은 이 페르소나만 가리키고 초대받은 사람을 부르는 데 쓰지 않는다.
-      초대 레코드의 tier: "sonnet" 은 판정과 화면 어디서도 읽지 않는 필드(routes/invite.ts 응답에만 실린다)라 지울 대상이다.
+      예전 키 레코드의 tier: "sonnet" 은 C9K-503 에서 타입, 발급, 초대 확인 응답에서 지웠다. KV 에 남은 레코드의 tier 는 읽지 않고 무시한다.
     code: SOUL.md, workers/interview/scripts/upload-corpus.mjs (persona:default), workers/interview/src/infrastructure/kv/KvCorpusReader.ts
 
   Session:

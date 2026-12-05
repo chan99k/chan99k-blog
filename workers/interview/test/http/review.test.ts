@@ -31,13 +31,12 @@ function mockClaude(text: string) {
 }
 
 beforeAll(async () => {
-  await env.KEYS.put(ME, JSON.stringify({ role: "owner", key: ME, tier: "sonnet" }));
+  await env.KEYS.put(ME, JSON.stringify({ role: "owner", key: ME }));
   await env.KEYS.put(
     REVIEWER,
     JSON.stringify({
       role: "reviewer",
       key: REVIEWER,
-      tier: "sonnet",
       company: "테스트회사",
       totalLimit: 15,
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),

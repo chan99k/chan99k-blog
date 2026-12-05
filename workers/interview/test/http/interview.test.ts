@@ -25,11 +25,11 @@ function mockClaudeOnce() {
 beforeAll(async () => {
   await env.KEYS.put(
     "owner:me",
-    JSON.stringify({ role: "owner", key: "owner:me", tier: "sonnet" }),
+    JSON.stringify({ role: "owner", key: "owner:me" }),
   );
   await env.KEYS.put(
     "owner:other",
-    JSON.stringify({ role: "owner", key: "owner:other", tier: "sonnet" }),
+    JSON.stringify({ role: "owner", key: "owner:other" }),
   );
   // 초대 링크로 받은 쿠키가 면접 경로에서 멈추는지 보는 데 쓴다(tier 격리)
   await env.KEYS.put(
@@ -37,7 +37,6 @@ beforeAll(async () => {
     JSON.stringify({
       role: "reviewer",
       key: REVIEWER,
-      tier: "sonnet",
       company: "테스트회사",
       totalLimit: 15,
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),

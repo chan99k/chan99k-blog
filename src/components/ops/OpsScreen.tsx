@@ -8,6 +8,7 @@ import { loginHref } from "@/lib/interviewTarget";
 import { messageFor } from "@/lib/interviewApi";
 import {
   STATUS_LABEL,
+  accessLevelLabel,
   eraseInviteRecords,
   formatKrw,
   readOpsSummary,
@@ -195,6 +196,8 @@ function InviteRow({ invite, onChanged }: { invite: InviteSummary; onChanged: (m
         </span>
       </div>
       <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-meta text-[var(--text-secondary)] md:grid-cols-4" style={label}>
+        <dt>열람 등급</dt>
+        <dd>{accessLevelLabel(invite.accessLevel)}</dd>
         <dt>남은 질문</dt>
         <dd>
           {invite.remaining} / {invite.totalLimit}

@@ -35,7 +35,7 @@ export const OWNER_KEY = "owner:local";
  * "로컬은 owner 전용"이 설정이 아니라 구조다 — 실수로 풀 스위치가 없다.
  */
 export function localKeyStore(): KeyStore {
-  const owner: KeyRecord = { role: "owner", key: OWNER_KEY, tier: "sonnet" };
+  const owner: KeyRecord = { role: "owner", key: OWNER_KEY };
   return {
     find: async (key) => (key === OWNER_KEY ? owner : null),
     save: async () => {

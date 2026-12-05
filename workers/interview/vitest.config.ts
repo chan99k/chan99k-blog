@@ -9,8 +9,9 @@ export default defineWorkersConfig({
     // local/은 Node 전용 연습 런타임이다 — workers 풀(workerd)에는 node:child_process가
     // 없어 여기서 돌 수 없다. 루트 vitest(node 환경)가 그쪽을 맡는다.
     // exclude를 명시하면 vitest 기본값(**/node_modules/**)이 덮어써진다 —
-    // 최상위만 적으면 web/node_modules/ 같은 중첩 경로가 수집돼 남의 테스트가 돈다
-    exclude: ["local/**", "**/node_modules/**"],
+    // 최상위만 적으면 web/node_modules/ 같은 중첩 경로가 수집돼 남의 테스트가 돈다.
+    // scripts/ 의 테스트(발급 스크립트를 자식 프로세스로 돌린다)도 같은 이유로 루트 vitest 가 맡는다
+    exclude: ["local/**", "scripts/**", "**/node_modules/**"],
     poolOptions: {
       workers: {
         // 테스트 파일마다 workerd 를 따로 띄우지 않고 런타임 하나에서 파일을 차례로 돌린다(C9K-473).

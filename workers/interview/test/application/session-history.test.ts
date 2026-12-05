@@ -27,11 +27,10 @@ const NOW = new Date("2026-12-02T03:00:00.000Z");
 
 // 역할의 원본은 KEYS 의 레코드다. 이름이 owner: 로 시작해도 레코드가 없으면 owner 가 아니다
 const KEY_RECORDS: KeyRecord[] = [
-  ...[ME, OTHER, "owner:a", "owner:ab"].map((key): KeyRecord => ({ role: "owner", key, tier: "sonnet" })),
+  ...[ME, OTHER, "owner:a", "owner:ab"].map((key): KeyRecord => ({ role: "owner", key })),
   {
     role: "reviewer",
     key: REVIEWER,
-    tier: "sonnet",
     company: "acme",
     totalLimit: 15,
     expiresAt: "2999-01-01T00:00:00.000Z",

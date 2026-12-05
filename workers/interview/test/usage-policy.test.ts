@@ -1,17 +1,17 @@
 import { describe, it, expect } from "vitest";
 import { inviteLinkOf } from "../src/domain/access/InviteLink";
+import { accessLevelOf } from "../src/domain/access/AccessLevel";
 import type { OwnerKeyRecord, ReviewerKeyRecord } from "../src/domain/access/KeyRecord";
 import { decideUsage, denialOf, remainingTurns } from "../src/domain/access/UsagePolicy";
 
 // KV도 네트워크도 없이 도는 순수 판정. 경계값을 여기서 값싸게 고정한다.
 const NOW = new Date("2026-08-15T00:00:00Z");
 
-const owner: OwnerKeyRecord = { role: "owner", key: "owner:me", tier: "sonnet" };
+const owner: OwnerKeyRecord = { role: "owner", key: "owner:me" };
 
 const reviewer = (over: Partial<ReviewerKeyRecord> = {}): ReviewerKeyRecord => ({
   role: "reviewer",
   key: "invite:abc",
-  tier: "sonnet",
   company: "테스트회사",
   totalLimit: 15,
   expiresAt: "2026-09-05T00:00:00Z",
@@ -94,5 +94,32 @@ describe("inviteLinkOf: 레코드와 초대 링크 상태를 합친다 (ADR-049 
 
   it("상태를 읽지 못하면(null) 레코드만으로 합치고 쓴 턴 수는 0 이다", () => {
     expect(inviteLinkOf(reviewer({ revoked: true }), null)).toMatchObject({ used: 0, revoked: true });
+  });
+});
+
+describe("열람 등급 (ADR-049 결정 8, C9K-503)", () => {
+  it("레코드의 등급을 그대로 싣는다", () => {
+    expect(inviteLinkOf(reviewer({ accessLevel: "sensitive" }), { used: 0 }).accessLevel).toBe("sensitive");
+    expect(inviteLinkOf(reviewer({ accessLevel: "portfolio" }), null).accessLevel).toBe("portfolio");
+  });
+
+  it("등급이 없는 기존 레코드는 포트폴리오다", () => {
+    expect(inviteLinkOf(reviewer(), { used: 0 }).accessLevel).toBe("portfolio");
+  });
+
+  it("모르는 값(손으로 고친 오타 등)은 민감 자료로 올리지 않고 포트폴리오다", () => {
+    const typo = { ...reviewer(), accessLevel: "Sensitive" } as unknown as ReviewerKeyRecord;
+    expect(inviteLinkOf(typo, null).accessLevel).toBe("portfolio");
+    expect(accessLevelOf(undefined)).toBe("portfolio");
+    expect(accessLevelOf(1)).toBe("portfolio");
+    expect(accessLevelOf("sensitive")).toBe("sensitive");
+  });
+
+  it("기존 레코드에 남은 tier 는 읽지 않고 판정에도 끼어들지 않는다", () => {
+    const legacy = { ...reviewer(), tier: "sonnet" } as unknown as ReviewerKeyRecord;
+    const link = inviteLinkOf(legacy, { used: 3 });
+    expect(link.accessLevel).toBe("portfolio");
+    expect(remainingTurns(link)).toBe(12);
+    expect(denialOf(link, NOW)).toBeNull();
   });
 });

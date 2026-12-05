@@ -19,7 +19,6 @@ async function seed(key: string, over: Record<string, unknown> = {}) {
     JSON.stringify({
       role: "reviewer",
       key,
-      tier: "sonnet",
       company: "우아한형제들",
       totalLimit: 15,
       expiresAt: FUTURE,
@@ -58,6 +57,15 @@ describe("POST /api/invite/verify", () => {
     expect(body.company).toBe("우아한형제들");
     expect(body.turnsRemaining).toBe(15);
     expect(body.firstVisit).toBe(true);
+  });
+
+  it("응답에 tier 와 열람 등급을 싣지 않는다. 기존 레코드에 tier 가 남아 있어도 문제없이 통과한다 (C9K-503)", async () => {
+    await seed("invite:legacy-tier", { tier: "sonnet" });
+    await wipeState("invite:legacy-tier");
+    const res = await post(await sign("invite:legacy-tier", env.TOKEN_SIGNING_SECRET, 3600));
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["company", "expiresAt", "firstVisit", "turnsRemaining"]);
   });
 
   it("남은 턴은 초대 링크 상태(InviteState)의 쓴 턴 수로 센다. 채팅 상태와 같은 숫자다 (ADR-049)", async () => {
@@ -167,7 +175,7 @@ describe("POST /api/invite/verify", () => {
   it("owner 레코드를 가리키는 토큰으로는 통과할 수 없다 (tier 격리)", async () => {
     await env.KEYS.put(
       "owner:me",
-      JSON.stringify({ role: "owner", key: "owner:me", tier: "sonnet" }),
+      JSON.stringify({ role: "owner", key: "owner:me" }),
     );
     const res = await post(await sign("owner:me", env.TOKEN_SIGNING_SECRET, 3600));
     expect(res.status).toBe(401);

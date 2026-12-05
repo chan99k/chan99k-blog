@@ -24,7 +24,6 @@ const QUESTION_MARKER = "QBODY마커-결제재시도에서-맡은-역할";
 const reviewer = (key: string, extra: object = {}) => ({
   role: "reviewer",
   key,
-  tier: "sonnet",
   company: `회사-${key}`,
   totalLimit: 15,
   expiresAt: FUTURE,
@@ -101,7 +100,7 @@ beforeEach(async () => {
   for (const p of ["chat-turn:", "unanswered:"]) await clear(p, env.DRILLS);
   for (const p of ["turn:", "budget:"]) await clear(p, env.COUNTERS);
   await clear("invite:", env.KEYS);
-  await env.KEYS.put(OWNER, JSON.stringify({ role: "owner", key: OWNER, tier: "sonnet" }));
+  await env.KEYS.put(OWNER, JSON.stringify({ role: "owner", key: OWNER }));
   await env.KEYS.put(A, JSON.stringify(reviewer(A)));
   await env.KEYS.put(B, JSON.stringify(reviewer(B, { company: "다른회사" })));
 
@@ -243,7 +242,8 @@ describe("요약", () => {
 
     // 쓴 턴 수는 초대 링크 상태의 카운트다. 예전 영수증(A 3건, B 2건)은 세지 않는다
     const a = body.invites.find((i) => i.keyId === A)!;
-    expect(a).toMatchObject({ company: `회사-${A}`, used: 1, remaining: 14, status: "active", chatTurns: 2, chatCostKrw: 11 });
+    // 등급이 없는 기존 레코드는 포트폴리오로 보인다 (C9K-503)
+    expect(a).toMatchObject({ company: `회사-${A}`, accessLevel: "portfolio", used: 1, remaining: 14, status: "active", chatTurns: 2, chatCostKrw: 11 });
     expect(a.topCited).toEqual([{ kind: "post", slug: "retry", turns: 2 }]);
     // 상태에 방문이 없으면 예전 레코드의 방문 시각을 대신 읽는다
     expect(a).toMatchObject({ firstSeenAt: "2026-12-01T01:00:00.000Z", lastSeenAt: "2026-12-02T02:00:00.000Z" });
@@ -280,6 +280,7 @@ describe("요약", () => {
     const keys = Object.keys(body.invites.find((i) => i.keyId === B)!).sort();
     expect(keys).toEqual(
       [
+        "accessLevel",
         "chatCostKrw",
         "chatTurns",
         "company",

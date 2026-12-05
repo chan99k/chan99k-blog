@@ -30,14 +30,13 @@ function mockClaude(text: string) {
 }
 
 beforeAll(async () => {
-  await env.KEYS.put(ME, JSON.stringify({ role: "owner", key: ME, tier: "sonnet" }));
-  await env.KEYS.put(OTHER, JSON.stringify({ role: "owner", key: OTHER, tier: "sonnet" }));
+  await env.KEYS.put(ME, JSON.stringify({ role: "owner", key: ME }));
+  await env.KEYS.put(OTHER, JSON.stringify({ role: "owner", key: OTHER }));
   await env.KEYS.put(
     REVIEWER,
     JSON.stringify({
       role: "reviewer",
       key: REVIEWER,
-      tier: "sonnet",
       company: "테스트회사",
       totalLimit: 15,
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
@@ -367,7 +366,7 @@ describe("기록이 실패한 면접", () => {
 describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
   it("목록: 손상된 기록은 세션 id 만 unreadable 로 알리고, 내용은 싣지 않는다", async () => {
     const owner = "owner:history-skipped@example.com";
-    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner }));
     const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
     const broken = "11111111-1111-4111-8111-111111111111";
     await env.DRILLS.put(`session:${owner}:${broken}`, "{깨진 값");
@@ -401,7 +400,7 @@ describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
 
   it("목록: 세션 id 모양이 아닌 키는 unreadable 에 싣지 않는다(지우기가 받지 않는 값이다)", async () => {
     const owner = "owner:history-badkey@example.com";
-    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner }));
     const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
     await env.DRILLS.put(`session:${owner}:<script>`, "null");
     const res = await SELF.fetch(`${BASE}/history`, { headers: { cookie: as } });
@@ -410,7 +409,7 @@ describe("손상된 기록이 지나는 길에 로그가 남는다", () => {
 
   it("목록과 상세의 라우트가 로그 함수를 실제로 부른다", async () => {
     const owner = "owner:history-logged@example.com";
-    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner }));
     const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
     const app = createApp({ resolve: containerFor, fallback: (c) => c.notFound() });
     const get = (path: string) => app.request(`${BASE}${path}`, { headers: { cookie: as } }, env);
@@ -627,7 +626,7 @@ describe("처리되지 않은 오류의 로그", () => {
 describe("손상된 기록의 지우기가 일부 실패할 때", () => {
   it("500 과 함께 남은 구획을 로그에 남긴다. 주체와 내용은 싣지 않는다", async () => {
     const owner = "owner:history-incomplete@example.com";
-    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner }));
     const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
     const broken = "44444444-4444-4444-8444-444444444444";
     await env.DRILLS.put(`session:${owner}:${broken}`, "{깨진 값");
@@ -702,7 +701,7 @@ describe("지우기에서 후보 문서를 한 번 더 지우다 실패할 때",
 describe("목록용 요약은 멀쩡하고 본문만 깨진 기록 (C9K-441)", () => {
   it("목록에는 보통 기록으로 나오고, 상세가 RECORD_UNREADABLE 로 알리며, 같은 지우기로 치울 수 있다", async () => {
     const owner = "owner:history-meta-ok@example.com";
-    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner, tier: "sonnet" }));
+    await env.KEYS.put(owner, JSON.stringify({ role: "owner", key: owner }));
     const as = `trial_token=${await sign(owner, env.TOKEN_SIGNING_SECRET)}`;
     const id = "55555555-5555-4555-8555-555555555555";
     const meta = listMetaOf({

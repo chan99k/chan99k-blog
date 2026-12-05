@@ -16,7 +16,7 @@ describe("kv adapters", () => {
     await env.KEYS.put(
       "invite:a",
       JSON.stringify({
-        role: "reviewer", key: "invite:a", tier: "sonnet", company: "회사",
+        role: "reviewer", key: "invite:a", company: "회사",
         totalLimit: 15, expiresAt: "2026-09-05T00:00:00Z", issuedAt: "2026-08-15T00:00:00Z",
       }),
     );
@@ -27,7 +27,7 @@ describe("kv adapters", () => {
 
   it("owner 레코드를 저장하고 다시 읽는다", async () => {
     const store = kvKeyStore(env.KEYS);
-    const owner: OwnerKeyRecord = { role: "owner", key: "owner:x", tier: "sonnet" };
+    const owner: OwnerKeyRecord = { role: "owner", key: "owner:x" };
     await store.save(owner);
     expect(await store.find("owner:x")).toEqual(owner);
   });
