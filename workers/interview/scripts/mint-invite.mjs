@@ -17,12 +17,26 @@ const DEFAULTS = { turns: 15, days: 21, access: "portfolio" };
 const ACCESS_LEVELS = ["portfolio", "sensitive"];
 const ACCESS_LABELS = { portfolio: "포트폴리오", sensitive: "민감 자료" };
 
+const KNOWN_FLAGS = ["company", "turns", "days", "access"];
+
+/**
+ * `--flag 값` 짝만 받는다. 모르는 플래그, `--access=sensitive` 처럼 `=` 를 붙인 꼴, 짝이 없는 값은 거부한다.
+ * 조용히 넘기면 오타 하나로 기본값(포트폴리오, 15턴, 21일)의 링크가 발급된다.
+ */
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 2) {
     const flag = argv[i];
-    if (!flag?.startsWith("--")) continue;
-    out[flag.slice(2)] = argv[i + 1];
+    const name = flag.startsWith("--") ? flag.slice(2) : null;
+    if (name === null || !KNOWN_FLAGS.includes(name)) {
+      console.error(`알 수 없는 인자: ${flag} (받는 인자: ${KNOWN_FLAGS.map((f) => `--${f} <값>`).join(", ")})`);
+      process.exit(1);
+    }
+    if (Object.hasOwn(out, name)) {
+      console.error(`--${name} 를 두 번 줬습니다.`);
+      process.exit(1);
+    }
+    out[name] = argv[i + 1];
   }
   return out;
 }
