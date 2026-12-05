@@ -172,7 +172,7 @@ POST /api/interview/sessions                → 404 (없앤 경로)
 `/`가 열리면서 `/admin`, `/interview`, `/write`, `/api/admin` 만 막히는지가 핵심이다. `/` 까지 막히면 Access를 도메인이나 워커 단위로
 건 것이므로 즉시 되돌린다.
 
-마지막으로 두 가지를 1회씩 돈다. 초대 링크: `scripts/mint-invite.mjs`로 발급 → KV 등록 →
+마지막으로 두 가지를 1회씩 돈다. 초대 링크: `scripts/mint-invite.mjs`로 발급(열람 등급은 `--access portfolio|sensitive`, 기본 portfolio) → KV 등록 →
 `/?invite=`로 진입 → 안내가 보이고 운영 화면(`/write/ops`)에 방문 시각이 찍히는지(C9K-501 뒤로 방문 시각은 KV 레코드가 아니라 초대 링크 상태에 있어 `scripts/list-invites.mjs` 에는 보이지 않는다).
 초대 링크는 면접을 열지 않으므로(ADR-045 결정 1) 사용턴은 늘지 않는다. 면접: owner 로
 `/interview`에 들어가 실제 한 턴을 주고받는다. Claude 스트리밍 정상 경로는 여기서 실측된다.
