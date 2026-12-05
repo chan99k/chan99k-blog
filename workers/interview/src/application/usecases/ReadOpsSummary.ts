@@ -1,5 +1,6 @@
 import { CHAT_BUDGET_KRW, INTERVIEW_BUDGET_KRW, MONTHLY_BUDGET_KRW, budgetMonthOf } from "../../domain/budget/BudgetPolicy";
 import type { ChatTurnRecord } from "../../domain/chat/ChatRecord";
+import type { AccessLevel } from "../../domain/access/AccessLevel";
 import { remainingTurns } from "../../domain/access/UsagePolicy";
 import {
   inviteStatus,
@@ -23,6 +24,8 @@ export interface ReadOpsSummaryDeps {
 export interface InviteSummary {
   keyId: string;
   company: string;
+  /** 열람 등급(C9K-503). 등급이 없는 기존 레코드는 포트폴리오다(InviteLink.accessLevel) */
+  accessLevel: AccessLevel;
   issuedAt: string;
   expiresAt: string;
   firstSeenAt?: string;
@@ -56,7 +59,7 @@ const round2 = (x: number) => Math.round(x * 100) / 100;
 /**
  * 운영 화면의 숫자(C9K-434). 읽기만 한다.
  *
- * 내보내는 것: 이번 달 두 몫의 지출, 초대 링크마다의 남은 질문 수와 인용된 글, 답하지 못한 질문(500자까지).
+ * 내보내는 것: 이번 달 두 몫의 지출, 초대 링크마다의 열람 등급, 남은 질문 수와 인용된 글, 답하지 못한 질문(500자까지).
  * 내보내지 않는 것: 초대받은 사람의 질문과 답의 본문. 턴 기록에는 본문이 처음부터 없다(ChatRecord.ts).
  *
  * KV list 비용(C9K-471): 요청마다 초대 목록, 턴 기록, 미응답 질문, 면접 몫 장부를 한 번씩 list 한다. 초대마다의 쓴 턴 수와
@@ -84,6 +87,7 @@ export async function readOpsSummary(deps: ReadOpsSummaryDeps, now: Date): Promi
     return {
       keyId: link.key,
       company: record.company,
+      accessLevel: link.accessLevel,
       issuedAt: record.issuedAt,
       expiresAt: record.expiresAt,
       ...(link.firstSeenAt ? { firstSeenAt: link.firstSeenAt } : {}),

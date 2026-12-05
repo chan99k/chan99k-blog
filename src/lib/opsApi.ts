@@ -1,3 +1,4 @@
+import { accessLevelOf, type AccessLevel } from "@interview-domain/access/AccessLevel";
 import type { CitedDoc, InviteStatus } from "@interview-domain/chat/OpsReport";
 import { throwFromResponse } from "./interviewApi";
 
@@ -10,11 +11,13 @@ import { throwFromResponse } from "./interviewApi";
  */
 const OPS_API = "/api/admin/ops";
 
-export type { CitedDoc, InviteStatus };
+export type { AccessLevel, CitedDoc, InviteStatus };
 
 export interface InviteSummary {
   keyId: string;
   company: string;
+  /** 열람 등급(C9K-503). 이 필드가 생기기 전 워커가 답하면 비어 있다(accessLevelLabel 이 포트폴리오로 읽는다) */
+  accessLevel?: AccessLevel;
   issuedAt: string;
   expiresAt: string;
   firstSeenAt?: string;
@@ -89,6 +92,16 @@ export const STATUS_LABEL: Record<InviteStatus, string> = {
   expired: "만료됨",
   exhausted: "질문 소진",
 };
+
+export const ACCESS_LEVEL_LABEL: Record<AccessLevel, string> = {
+  portfolio: "포트폴리오",
+  sensitive: "민감 자료",
+};
+
+/** 열람 등급의 표시. 값이 없거나 모르는 값이면 워커와 같은 규칙(accessLevelOf)으로 포트폴리오다 */
+export function accessLevelLabel(value: unknown): string {
+  return ACCESS_LEVEL_LABEL[accessLevelOf(value)];
+}
 
 /** 원 단위 금액. 소수점 아래는 반올림한다 */
 export function formatKrw(krw: number): string {

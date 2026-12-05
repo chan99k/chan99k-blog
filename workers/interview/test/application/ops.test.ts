@@ -68,7 +68,7 @@ describe("readOpsSummary", () => {
   it("두 몫의 지출과 상한, 링크별 남은 질문 수(초대 링크 상태의 카운트), 방문 시각, 인용된 글을 센다", async () => {
     const t = world([
       invite(A, { firstSeenAt: "2026-12-01T00:00:00.000Z" }),
-      invite(B, { issuedAt: "2026-12-01T00:00:00.000Z" }),
+      invite(B, { issuedAt: "2026-12-01T00:00:00.000Z", accessLevel: "sensitive" }),
       { role: "owner", key: "owner:me" },
     ]);
     t.w.setUsed(A, 4);
@@ -84,6 +84,8 @@ describe("readOpsSummary", () => {
     });
     // 최근 발급이 먼저다. owner 레코드는 목록에 없다
     expect(summary.invites.map((i) => i.keyId)).toEqual([B, A]);
+    // 열람 등급은 레코드의 값이고, 등급이 없는 기존 레코드(A)는 포트폴리오다 (C9K-503)
+    expect(summary.invites.map((i) => i.accessLevel)).toEqual(["sensitive", "portfolio"]);
     expect(summary.invites[0]).toMatchObject({ keyId: B, used: 5, remaining: 10, chatTurns: 1, firstSeenAt: NOW.toISOString() });
     // 상태에 방문이 없으면 예전 레코드의 방문 시각을 대신 읽는다
     expect(summary.invites[1]).toMatchObject({

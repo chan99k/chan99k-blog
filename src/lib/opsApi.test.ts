@@ -14,6 +14,7 @@ import {
   revokeInvite,
   spendPercent,
   stamp,
+  accessLevelLabel,
 } from "./opsApi";
 
 const ROOT = join(__dirname, "..", "..");
@@ -88,6 +89,13 @@ describe("표시 도우미", () => {
     expect(spendPercent(1, 0)).toBe(0);
     expect(stamp("2026-12-04T03:05:59.000Z")).toBe("2026-12-04 03:05");
     expect(stamp(undefined)).toBe("-");
+  });
+
+  it("열람 등급 (C9K-503). 값이 없거나 모르는 값은 포트폴리오다", () => {
+    expect(accessLevelLabel("portfolio")).toBe("포트폴리오");
+    expect(accessLevelLabel("sensitive")).toBe("민감 자료");
+    expect(accessLevelLabel(undefined)).toBe("포트폴리오");
+    expect(accessLevelLabel("Sensitive")).toBe("포트폴리오");
   });
 });
 
