@@ -322,7 +322,7 @@ terms:
     ko: 예약, 정산, 환불
     definition: >
       채팅 한 턴의 돈 흐름. 턴을 시작할 때 추정 금액을 예약(reserve)하고, 끝나면 실제 금액으로 정산(settle)하거나,
-      모델을 부르지 못했으면 환불(release)한다. 이 세 말만 쓴다
+      알려진 비용이 0 이면 환불(release)한다. 모델 호출 도중 끊긴 턴은 그때까지의 비용으로 정산한다. 이 세 말만 쓴다
     avoid:
       - 선점
       - 잡아 둔 금액
@@ -342,7 +342,7 @@ terms:
     definition: 면접관의 말투와 진행 방식을 정한 문서. 레포 루트 SOUL.md 를 배포 때 CORPUS KV 의 persona:default 로 올린다
     note: >
       대리인(Agent)과 다른 문서다. 면접관은 이 페르소나만 가리키고 초대받은 사람을 부르는 데 쓰지 않는다.
-      초대 레코드의 tier: "sonnet" 은 쓰이지 않는 필드라 지울 대상이다.
+      초대 레코드의 tier: "sonnet" 은 판정과 화면 어디서도 읽지 않는 필드(routes/invite.ts 응답에만 실린다)라 지울 대상이다.
     code: SOUL.md, workers/interview/scripts/upload-corpus.mjs (persona:default), workers/interview/src/infrastructure/kv/KvCorpusReader.ts
 
   Session:
@@ -360,7 +360,8 @@ terms:
     ko: 초대 턴
     definition: >
       초대 링크로 묻는 질문 하나를 받아 답하기까지, 줄(ChatGate), 예산 예약, 영수증(TurnReceipt)을 잡고 돌려주는 과정.
-      끝내는 길은 정산(complete)과 환불(abandon) 둘이고 먼저 불린 쪽만 일한다
+      끝내는 길은 complete(정상 종료)와 abandon(포기) 둘이고 먼저 불린 쪽만 일한다.
+      abandon 은 턴(영수증)을 돌려주고, 예약은 알려진 비용이 있으면 정산하고 0 일 때만 환불한다
     note: 턴 기록(ChatTurnRecord)과 다르다. 턴 기록은 끝난 턴의 토큰과 비용, 인용을 남기는 저장물이다.
     code: workers/interview/src/application/usecases/InviteTurn.ts
 
