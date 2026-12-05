@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
 import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
-import { durableChatGate, durableChatLedger } from "../src/infrastructure/chat/ChatDurableObjects";
+import { durableChatGate, durableChatLedger, durableChatSpend, durableInviteClosure } from "../src/infrastructure/chat/ChatDurableObjects";
 import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
 import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
@@ -63,6 +63,21 @@ describe("ChatBudget(Durable Object): 채팅 몫 장부", () => {
     expect(await stub.spent(month, t + 11 * 60_000)).toBe(0);
     expect(await stub.settle(month, a, 3.5, t + 11 * 60_000)).toEqual({ beforeKrw: 0, afterKrw: 3.5 });
     expect(await stub.spent(month, t + 11 * 60_000)).toBe(3.5);
+  });
+
+  it("달은 한국 시간으로 나눈다. 말일 15:00 UTC 부터는 다음 달 장부에 잡는다 (C9K-471, 경계값)", async () => {
+    const ledger = durableChatLedger(env.CHAT_BUDGET!);
+    const lastKst = new Date("2041-05-31T14:59:59.000Z");
+    const firstKst = new Date("2041-05-31T15:00:00.000Z");
+    const a = (await ledger.tryReserve(250, lastKst, 250))!;
+    const b = (await ledger.tryReserve(250, firstKst, 250))!;
+    expect(a.startsWith("2041-05:")).toBe(true);
+    expect(b.startsWith("2041-06:")).toBe(true);
+    // 각 달의 상한(250)을 한 번씩만 썼으므로 두 달 모두 더 잡지 못한다
+    expect(await ledger.tryReserve(0.01, lastKst, 250)).toBeNull();
+    expect(await ledger.tryReserve(0.01, firstKst, 250)).toBeNull();
+    const spend = durableChatSpend(env.CHAT_BUDGET!);
+    expect(await spend.spent(firstKst)).toBe(250);
   });
 
   it("면접 장부(KV)와 섞이지 않는다", async () => {
@@ -294,6 +309,45 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
     expect((await dir.list()).map((r) => r.key)).not.toContain("invite:dir-broken");
     await expect(dir.remove("owner:dir@example.com")).rejects.toThrow();
     expect(await env.KEYS.get("owner:dir@example.com")).not.toBeNull();
+  });
+
+  it("release 는 잠금을 쥐고 있었는지 돌려준다. reset 뒤의 release 는 false 이고 상태를 다시 만들지 않는다 (C9K-471)", async () => {
+    const ns = env.CHAT_GATE!;
+    const stub = ns.get(ns.idFromName("invite:release-after-reset"));
+    const now = Date.UTC(2030, 5, 1);
+    const a = await stub.acquire(now);
+    if (!a.ok) throw new Error("줄에 서지 못했다");
+    expect(await stub.release("someone-else", true)).toBe(false);
+    expect(await stub.release(a.lease, true)).toBe(true);
+    expect(await stub.release(a.lease, true)).toBe(false);
+    const b = await stub.acquire(now + 10_000);
+    if (!b.ok) throw new Error("줄에 서지 못했다");
+    await stub.reset();
+    expect(await stub.release(b.lease, true)).toBe(false);
+    expect(await stub.used()).toBe(0);
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.get("gate")).toBeUndefined();
+    });
+  });
+
+  it("닫힘 표시: removed 는 revoked 를 덮고 거꾸로는 덮지 않는다. reset 뒤에도 남고 지우기 알람이 걸린다 (C9K-471)", async () => {
+    const closure = durableInviteClosure(env.CHAT_GATE!);
+    const key = "invite:closure-check";
+    expect(await closure.read(key)).toBeNull();
+    await closure.mark(key, "revoked");
+    expect(await closure.read(key)).toBe("revoked");
+    await closure.mark(key, "removed");
+    await closure.mark(key, "revoked");
+    expect(await closure.read(key)).toBe("removed");
+    const stub = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+    await stub.reset();
+    expect(await closure.read(key)).toBe("removed");
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).not.toBeNull();
+    });
+    // 알람(90일)이 지나면 표시도 지워진다
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await closure.read(key)).toBeNull();
   });
 
   it("줄의 reset 은 상태와 지우기 알람을 함께 지운다", async () => {

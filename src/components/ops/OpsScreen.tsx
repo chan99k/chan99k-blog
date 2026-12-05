@@ -99,7 +99,7 @@ function Spend({ data }: { data: OpsSummary }) {
   return (
     <section aria-labelledby="ops-spend">
       <h2 id="ops-spend" className="mb-3 text-section font-bold text-[var(--text-primary)]" style={heading}>
-        이번 달 사용액 <span className="text-meta font-normal text-[var(--text-muted)]">({data.month}, UTC 기준)</span>
+        이번 달 사용액 <span className="text-meta font-normal text-[var(--text-muted)]">({data.month}, 한국 시간 기준)</span>
       </h2>
       <dl className="grid gap-4 md:grid-cols-2">
         {rows.map((row) => (

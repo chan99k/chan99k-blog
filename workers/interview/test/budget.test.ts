@@ -10,6 +10,7 @@ import {
   canReserve,
   chatCeiling,
   isBudgetExhausted,
+  budgetMonthOf,
 } from "../src/domain/budget/BudgetPolicy";
 import { budgetPrefix, kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
 
@@ -83,6 +84,35 @@ describe("budget (계층4)", () => {
 
   it("budgetPrefix는 전 키 합산 전역 월 접두사다", () => {
     expect(budgetPrefix(NOW)).toBe("budget:2026-07:");
+  });
+});
+
+describe("예산의 달은 한국 시간(KST)으로 나눈다 (C9K-471)", () => {
+  it("말일 14:59:59 UTC 는 아직 그달, 15:00 UTC 는 다음 달 1일 0시(KST)다 (경계값)", () => {
+    expect(budgetMonthOf(new Date("2026-11-30T14:59:59.999Z"))).toBe("2026-11");
+    expect(budgetMonthOf(new Date("2026-11-30T15:00:00.000Z"))).toBe("2026-12");
+  });
+
+  it("해가 바뀌는 경계도 같다", () => {
+    expect(budgetMonthOf(new Date("2026-12-31T14:59:59.999Z"))).toBe("2026-12");
+    expect(budgetMonthOf(new Date("2026-12-31T15:00:00.000Z"))).toBe("2027-01");
+  });
+
+  it("한국 시간 월초 0시부터 9시까지는 UTC 로는 지난달이지만 이번 달로 센다", () => {
+    expect(budgetMonthOf(new Date("2026-12-01T08:59:59.000Z"))).toBe("2026-12");
+    expect(new Date("2026-11-30T20:00:00.000Z").toISOString().slice(0, 7)).toBe("2026-11");
+    expect(budgetMonthOf(new Date("2026-11-30T20:00:00.000Z"))).toBe("2026-12");
+  });
+
+  it("면접 장부(KV)의 접두사도 같은 달을 쓴다. 경계 직후의 지출은 다음 달 접두사에 쌓인다", async () => {
+    const before = new Date("2031-03-31T14:59:59.000Z");
+    const after = new Date("2031-03-31T15:00:00.000Z");
+    expect(budgetPrefix(before)).toBe("budget:2031-03:");
+    expect(budgetPrefix(after)).toBe("budget:2031-04:");
+    const ledger = kvBudgetLedger(env.COUNTERS);
+    await ledger.accrue(after);
+    expect(await ledger.spent(after)).toBe(COST_PER_TURN_KRW);
+    expect(await ledger.spent(before)).toBe(0);
   });
 });
 

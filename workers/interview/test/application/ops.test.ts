@@ -120,6 +120,29 @@ function world(records: KeyRecord[]) {
 }
 
 describe("readOpsSummary", () => {
+  it("만료 + 하루(+ 한 시간)가 지난 초대는 KV 집계를 list 로 세지 않고 줄의 값만 쓴다 (C9K-471, 경계값)", async () => {
+    const day = 86_400_000;
+    const expiresAt = new Date(NOW.getTime() - day - 3_600_000).toISOString();
+    const justInside = new Date(NOW.getTime() - day - 3_600_000 + 1).toISOString();
+    const w = world([invite(A, { expiresAt }), invite(B, { expiresAt: justInside })]);
+    const reads: string[] = [];
+    const deps = {
+      ...w.deps,
+      usage: { ...w.deps.usage, read: async (k: string) => (reads.push(k), w.deps.usage.read(k)) },
+    };
+    const summary = await readOpsSummary(deps, NOW);
+    expect(reads).toEqual([B]);
+    const a = summary.invites.find((i) => i.keyId === A)!;
+    expect(a.used).toBe(w.gates.get(A) ?? 0);
+    expect(a.status).toBe("expired");
+  });
+
+  it("이번 달은 한국 시간 달이다. 말일 15:00 UTC 부터 다음 달로 보인다 (C9K-471, 경계값)", async () => {
+    const w = world([invite(A)]);
+    expect((await readOpsSummary(w.deps, new Date("2026-11-30T14:59:59.000Z"))).month).toBe("2026-11");
+    expect((await readOpsSummary(w.deps, new Date("2026-11-30T15:00:00.000Z"))).month).toBe("2026-12");
+  });
+
   it("두 몫의 지출과 상한, 링크별 남은 질문 수, 인용된 글을 센다", async () => {
     const w = world([invite(A), invite(B, { issuedAt: "2026-12-01T00:00:00.000Z" }), { role: "owner", key: "owner:me", tier: "sonnet" }]);
     const summary = await readOpsSummary(w.deps, NOW);
@@ -187,6 +210,42 @@ describe("eraseInviteRecords", () => {
     expect(w.tallies.get(B)).toBe(2);
     expect(w.gates.get(B)).toBe(5);
     expect(w.gates.has(A)).toBe(false);
+  });
+
+  it("줄을 먼저 비우고 턴 기록과 집계를 지운다. 처리 중이던 턴은 줄이 비워진 것을 보고 기록을 쓰지 않는다 (C9K-471)", async () => {
+    const w = world([invite(A)]);
+    const order: string[] = [];
+    const deps = {
+      ...w.deps,
+      gate: { ...w.deps.gate, reset: async (k: string) => (order.push("gate"), w.deps.gate.reset(k)) },
+      chatRecords: { ...w.deps.chatRecords, removeTurns: async (k: string) => (order.push("turns"), w.deps.chatRecords.removeTurns(k)) },
+      usageAdmin: { clear: async (k: string) => (order.push("tallies"), w.deps.usageAdmin.clear(k)) },
+    };
+    await eraseInviteRecords(deps, { keyId: A });
+    expect(order).toEqual(["gate", "turns", "tallies", "turns"]);
+  });
+
+  it("지우는 도중에 쓰인 턴 기록(줄을 비우기 직전에 끝난 턴)은 두 번째 지우기가 지운다 (C9K-471)", async () => {
+    const w = world([invite(A), invite(B)]);
+    let first = true;
+    const deps = {
+      ...w.deps,
+      chatRecords: {
+        ...w.deps.chatRecords,
+        removeTurns: async (k: string) => {
+          const n = await w.deps.chatRecords.removeTurns(k);
+          if (first) {
+            first = false;
+            // 줄을 비우기 직전에 잠금을 푼 턴이 이제야 기록을 쓴다
+            w.turns.push({ ...w.turns.find((t) => t.keyId === B)!, keyId: A });
+          }
+          return n;
+        },
+      },
+    };
+    const result = await eraseInviteRecords(deps, { keyId: A });
+    expect(w.turns.map((t) => t.keyId)).toEqual([B]);
+    expect(result.removed.chatTurns).toBe(3);
   });
 
   it("회수가 덮어쓰기로 사라지면 다시 얹는다(ops.md)", async () => {

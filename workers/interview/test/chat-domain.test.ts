@@ -3,7 +3,15 @@ import { assembleAnswer, isValidAnswer, type ChatAnswer } from "../src/domain/ch
 import { MIN_INTERVAL_MS, checkQuestion, trimHistory } from "../src/domain/chat/ChatLimits";
 import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, gateRefusal, gateRetainUntilMs, released } from "../src/domain/chat/ChatGate";
 import { escapeVisitorText, renderBundle, renderSections, renderSelection, renderUserTurn } from "../src/domain/chat/ChatPrompt";
-import { MAX_SELECTION_PARAGRAPHS, checkSelectionShape, resolveSelection } from "../src/domain/chat/Selection";
+import {
+  MAX_SELECTION_PARAGRAPH_CHARS,
+  MAX_SELECTION_PARAGRAPHS,
+  checkSelectionShape,
+  resolveSelection,
+  selectionChars,
+} from "../src/domain/chat/Selection";
+import { MAX_SELECTION_CHARS, TURN_RESERVE_KRW, turnReserveKrw } from "../src/domain/chat/Estimates";
+import { toTurnRecord } from "../src/domain/chat/ChatRecord";
 import {
   bundleAliases,
   createMarkStripper,
@@ -349,8 +357,8 @@ describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
         doc: retry,
         title: "결제 재시도",
         quotes: [
-          { pid: "p-why-1", sectionTitle: "왜", text: "재시도가 중복 결제를 3건 만들었다." },
-          { pid: "p-why-2", sectionTitle: "왜", text: "멱등 키로" },
+          { pid: "p-why-1", sectionTitle: "왜", text: "재시도가 중복 결제를 3건 만들었다.", truncated: false },
+          { pid: "p-why-2", sectionTitle: "왜", text: "멱등 키로", truncated: false },
         ],
       },
     });
@@ -393,6 +401,34 @@ describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
     const four = [...three, { id: "p-why-4", start: 0, end: 2 }];
     expect(resolve(four, doc)).toEqual({ ok: false, problem: "too_many" });
     expect(checkSelectionShape({ doc: retry, paragraphs: four })).toBe("too_many");
+  });
+
+  it(`문단 하나는 ${MAX_SELECTION_PARAGRAPH_CHARS}자까지 꺼내고 넘으면 거절하지 않고 자른다 (C9K-472, 경계값)`, () => {
+    const long = "가".repeat(MAX_SELECTION_PARAGRAPH_CHARS + 50);
+    const doc = { ...RETRY_DOC, paragraphs: [{ id: "p-why-1", section: "why", text: long }] };
+    const exact = resolve([{ id: "p-why-1", start: 10, end: 10 + MAX_SELECTION_PARAGRAPH_CHARS }], doc);
+    expect(exact.ok && exact.selection.quotes[0]).toMatchObject({ truncated: false });
+    expect(exact.ok && exact.selection.quotes[0].text.length).toBe(MAX_SELECTION_PARAGRAPH_CHARS);
+    const over = resolve([{ id: "p-why-1", start: 10, end: 11 + MAX_SELECTION_PARAGRAPH_CHARS }], doc);
+    expect(over.ok && over.selection.quotes[0]).toMatchObject({ truncated: true });
+    expect(over.ok && over.selection.quotes[0].text.length).toBe(MAX_SELECTION_PARAGRAPH_CHARS);
+    expect(over.ok && selectionChars(over.selection)).toBe(MAX_SELECTION_PARAGRAPH_CHARS);
+  });
+
+  it("자르는 위치가 서로게이트 쌍 가운데면 한 칸 앞에서 자른다", () => {
+    const text = `${"가".repeat(MAX_SELECTION_PARAGRAPH_CHARS - 1)}😀끝`;
+    const doc = { ...RETRY_DOC, paragraphs: [{ id: "p-why-1", section: "why", text }] };
+    const result = resolve([{ id: "p-why-1", start: 0, end: text.length }], doc);
+    if (!result.ok) throw new Error("거부됨");
+    expect(result.selection.quotes[0].text).toBe("가".repeat(MAX_SELECTION_PARAGRAPH_CHARS - 1));
+    expect(result.selection.quotes[0].truncated).toBe(true);
+  });
+
+  it("잘린 문단은 프롬프트에서 말줄임으로 표시한다", () => {
+    const doc = { ...RETRY_DOC, paragraphs: [{ id: "p-why-1", section: "why", text: "나".repeat(MAX_SELECTION_PARAGRAPH_CHARS + 1) }] };
+    const result = resolve([{ id: "p-why-1", start: 0, end: MAX_SELECTION_PARAGRAPH_CHARS + 1 }], doc);
+    if (!result.ok) throw new Error("거부됨");
+    expect(renderSelection(result.selection, new Map())).toContain(`${"나".repeat(MAX_SELECTION_PARAGRAPH_CHARS)}…`);
   });
 
   it("빈 목록과 같은 문단 두 번은 거부한다", () => {
@@ -441,5 +477,68 @@ describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
       ["s2", "p-why-1"],
       ["s1", "p-why-2"],
     ]);
+  });
+});
+
+describe("턴 예약액은 첨부 길이를 반영한다 (C9K-472)", () => {
+  it("첨부가 없으면 기본 예약액이다", () => {
+    expect(turnReserveKrw()).toBe(TURN_RESERVE_KRW);
+    expect(turnReserveKrw(0)).toBe(TURN_RESERVE_KRW);
+  });
+
+  it("첨부 글자를 세 번(도구 두 라운드와 마지막 답) 캐시 없는 입력으로 보낸 값을 원 단위로 올려 더한다", () => {
+    // 1,000자 x 3번 = 3,000토큰 x 2달러/100만 x 1,400원 = 8.4원 -> 9원
+    expect(turnReserveKrw(1000)).toBe(TURN_RESERVE_KRW + 9);
+    // 1자도 1원으로 올린다
+    expect(turnReserveKrw(1)).toBe(TURN_RESERVE_KRW + 1);
+  });
+
+  it("상한은 세 문단 모두 문단 상한까지 고른 경우다. 그 위로는 늘지 않는다 (경계값)", () => {
+    expect(MAX_SELECTION_CHARS).toBe(MAX_SELECTION_PARAGRAPHS * MAX_SELECTION_PARAGRAPH_CHARS);
+    const ceiling = turnReserveKrw(MAX_SELECTION_CHARS);
+    expect(ceiling).toBe(TURN_RESERVE_KRW + 26);
+    expect(turnReserveKrw(MAX_SELECTION_CHARS + 1)).toBe(ceiling);
+    expect(turnReserveKrw(Number.POSITIVE_INFINITY)).toBe(TURN_RESERVE_KRW);
+    expect(turnReserveKrw(-5)).toBe(TURN_RESERVE_KRW);
+  });
+});
+
+describe("턴 기록은 고른 문단의 id 를 남기지 않는다 (C9K-472)", () => {
+  const target = (pid: string) => ({
+    kind: "post" as const,
+    slug: "retry",
+    title: "결제 재시도",
+    url: `/blog/retry#${pid}`,
+    pid,
+    sectionId: "why",
+    sectionTitle: "왜",
+    text: "",
+    paragraphs: [],
+  });
+
+  it("고른 문단의 인용은 cites 에서 빼고 나머지 인용은 남긴다", () => {
+    const record = toTurnRecord({
+      keyId: "invite:a",
+      date: "2026-12-04",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      costKrw: 1,
+      answered: true,
+      cited: [target("p-why-1"), target("p-why-2")],
+      selected: [{ kind: "post", slug: "retry", pid: "p-why-2" }],
+    });
+    expect(record.cites).toEqual([{ kind: "post", slug: "retry", pid: "p-why-1" }]);
+  });
+
+  it("다른 글의 같은 문단 id 는 빼지 않는다", () => {
+    const record = toTurnRecord({
+      keyId: "invite:a",
+      date: "2026-12-04",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+      costKrw: 1,
+      answered: true,
+      cited: [target("p-why-2")],
+      selected: [{ kind: "post", slug: "other", pid: "p-why-2" }],
+    });
+    expect(record.cites).toEqual([{ kind: "post", slug: "retry", pid: "p-why-2" }]);
   });
 });

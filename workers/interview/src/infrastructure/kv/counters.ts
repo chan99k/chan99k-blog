@@ -17,8 +17,11 @@
  * 벤더 종속이 깊어지므로(ADR-028) 그때는 ADR을 먼저 쓴다.
  */
 
+import { TALLY_RETAIN_AFTER_EXPIRY_MS } from "../../domain/access/UsagePolicy";
+
 const MIN_TTL_SEC = 60; // KV expirationTtl 하한
-const TTL_MARGIN_SEC = 86400; // 만료 직후 집계가 먼저 사라져 잔여가 되살아나는 걸 방지
+// 만료 직후 집계가 먼저 사라져 잔여가 되살아나는 걸 방지. 운영 요약이 같은 값으로 "셀 것이 없는 초대"를 가린다
+const TTL_MARGIN_SEC = TALLY_RETAIN_AFTER_EXPIRY_MS / 1000;
 
 /** 한 키가 쓴 턴들이 모이는 접두사. 접두사 아래 키 하나가 곧 한 턴이다 */
 export function tallyPrefix(key: string): string {

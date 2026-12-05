@@ -1,6 +1,6 @@
 import type { ReviewerKeyRecord } from "../../domain/access/KeyRecord";
 import { AppError } from "../../errors";
-import type { ChatGateAdmin, ChatRecordAdmin, InviteDirectory, KeyStore, UsageAdmin } from "../ports";
+import type { ChatGateAdmin, ChatRecordAdmin, InviteClosure, InviteDirectory, KeyStore, UsageAdmin } from "../ports";
 
 export interface EraseInviteRecordsDeps {
   keys: KeyStore;
@@ -8,6 +8,8 @@ export interface EraseInviteRecordsDeps {
   usageAdmin: UsageAdmin;
   /** 줄 DO 바인딩이 없으면 비어 있다. 그때는 지울 줄 상태도 없다 */
   gate?: ChatGateAdmin;
+  /** 운영자가 닫았다는 표시(C9K-471, M2). 줄 DO 바인딩이 없으면 비어 있다 */
+  closure?: InviteClosure;
 }
 
 export interface EraseInviteRecordsResult {
@@ -20,7 +22,7 @@ export interface EraseInviteRecordsResult {
 /**
  * 초대 링크 하나의 이용 기록을 지운다(C9K-434, 처리방침의 운영자 삭제 도구).
  *
- * 지우는 것: DRILLS 의 chat-turn 기록, COUNTERS 의 집계(turn:<keyId>:), ChatKeyGate 의 상태.
+ * 지우는 것: ChatKeyGate 의 상태, DRILLS 의 chat-turn 기록, COUNTERS 의 집계(turn:<keyId>:). 이 순서로 지운다(줄이 먼저).
  * 남기는 것: KEYS 의 초대 레코드(회사, 발급과 만료, firstSeenAt, lastSeenAt, 동의 시각), 다른 링크의 기록,
  * 채팅 몫과 면접 몫의 월 합계(초대 링크와 이어지지 않는 숫자), 답하지 못한 질문(누가 물었는지 없음).
  *
@@ -34,21 +36,29 @@ export async function eraseInviteRecords(
   input: { keyId: string },
 ): Promise<EraseInviteRecordsResult> {
   await requireInvite(deps.keys, input.keyId);
+  // 회수를 쓰기 전에 표시를 남긴다. 그사이 레코드를 읽어 얹어 쓴 요청(방문 기록, 동의)은 쓴 뒤에 이 표시를 보고 회수를 다시
+  // 얹는다(InviteClosure.ts). 표시를 남기지 못해도 지우기는 예전처럼 한다(회수 확인이 남은 방어선이다)
+  await deps.closure?.mark(input.keyId, "revoked").catch(() => undefined);
   // 회수 없이 지우지 않는다(ops.md). 회수가 확인되지 않으면 아무것도 지우지 않고 409 로 멈춘다.
   // 지금 지우면 집계가 0 으로 돌아간 살아 있는 링크가 남는다. 화면은 잠시 뒤 다시 시도하라고 안내한다
   if (!(await revoke(deps.keys, input.keyId))) {
     throw new AppError("REVOKE_UNCONFIRMED", 409, "회수가 확인되지 않아 지우지 않았습니다. 잠시 뒤 다시 시도해 주세요");
   }
 
-  const chatTurns = await deps.chatRecords.removeTurns(input.keyId);
-  const tallies = await deps.usageAdmin.clear(input.keyId);
+  // 줄을 먼저 비운다. 처리 중이던 턴은 끝날 때 잠금이 사라진 것을 보고 턴 기록을 쓰지 않는다(InviteTurn.recordable, C9K-471).
+  // 기록을 먼저 지우고 줄을 나중에 비우면, 그사이 끝난 턴의 기록이 지운 뒤에 남는다
   let gate: "reset" | "unavailable" = "unavailable";
   if (deps.gate) {
     await deps.gate.reset(input.keyId);
     gate = "reset";
   }
+  let chatTurns = await deps.chatRecords.removeTurns(input.keyId);
+  const tallies = await deps.usageAdmin.clear(input.keyId);
 
   const revoked = await revoke(deps.keys, input.keyId);
+  // 한 번 더 지운다. 줄을 비우기 직전에 잠금을 푼 턴은 기록을 쓰는 중일 수 있다(잠금 해제와 기록 쓰기 사이, 수 ms).
+  // KV list 가 방금 쓴 키를 못 볼 수 있어 완전히 막지는 못한다(PR 본문의 남은 위험)
+  chatTurns += await deps.chatRecords.removeTurns(input.keyId);
   return { keyId: input.keyId, revoked, removed: { chatTurns, tallies, gate } };
 }
 
@@ -68,6 +78,8 @@ export interface RemoveInviteResult extends EraseInviteRecordsResult {
  */
 export async function removeInvite(deps: RemoveInviteDeps, input: { keyId: string }): Promise<RemoveInviteResult> {
   const erased = await eraseInviteRecords(deps, input);
+  // 지우기 전에 removed 표시를 남긴다. 그사이 레코드를 쓴 초대 확인은 쓴 뒤에 이 표시를 보고 레코드를 다시 지운다
+  await deps.closure?.mark(input.keyId, "removed").catch(() => undefined);
   let recordRemoved = false;
   for (let attempt = 0; attempt < 2 && !recordRemoved; attempt++) {
     await deps.invites.remove(input.keyId);

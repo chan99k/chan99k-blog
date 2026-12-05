@@ -31,6 +31,7 @@ import {
   checkSelectionShape,
   isPublished,
   resolveSelection,
+  selectionChars,
   selectionMessage,
   type ResolvedSelection,
   type SelectionRequest,
@@ -75,7 +76,7 @@ export interface AnswerChatInput {
   history: HistoryTurn[];
   /**
    * 방문자가 글에서 고른 부분(조각 6). 문단 id 와 위치만 있다. 글자는 서버 자료에서 꺼낸다.
-   * 고른 위치는 어디에도 저장하지 않는다(턴 기록에도 싣지 않는다)
+   * 고른 위치도 문단 id 도 어디에도 저장하지 않는다. 고른 문단을 모델이 인용해도 턴 기록의 cites 에서 뺀다(C9K-472)
    */
   selection?: SelectionRequest;
   now: Date;
@@ -127,7 +128,7 @@ const READ_SECTION_SPEC = {
  * 이 파일은 프롬프트, 도구, 스트리밍만 한다. 정책, 남은 턴, 세 자원(줄, 예산, 턴)은 초대 턴(InviteTurn)이 갖는다.
  *
  * 순서가 비용 방어선이다. 모델을 부르기 전에 끝나는 검사를 모두 앞에 둔다:
- * 질문 규칙(선택 첨부의 문단 수 포함) -> 초대 턴에 들어가기(키 레코드와 동의, 초대 링크의 줄)
+ * 질문 규칙 -> 초대 턴에 들어가기(키 레코드와 동의, 선택 첨부의 문단 수와 중복, 초대 링크의 줄)
  * -> 자료(선택 첨부의 문단과 위치 검사 포함) -> secure(예산 선점과 턴 소비) -> 모델.
  * 줄에 선 뒤로는 어떤 길로 끝나든 turn.complete 나 turn.abandon 이 줄을 비운다.
  *
@@ -140,12 +141,18 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
   if (problem === "too_long") throw new AppError("VALIDATION_ERROR", 400, "질문은 500자 이하여야 합니다");
   const question = input.question.trim();
   const history = trimHistory(input.history);
-  // 문서를 읽지 않고 볼 수 있는 선택 규칙(문단 수, 중복)은 줄에 서기 전에 본다
-  const shapeProblem = input.selection ? checkSelectionShape(input.selection) : null;
-  if (shapeProblem) throw new AppError("VALIDATION_ERROR", 400, selectionMessage(shapeProblem));
-
   const side = input.onSideEffectFailure ?? (() => undefined);
-  const turn = await enterInviteTurn(deps, { key: input.key, now: input.now, onSideEffectFailure: side });
+  // 문서를 읽지 않고 볼 수 있는 선택 규칙(문단 수, 중복)은 동의를 확인한 뒤, 줄에 서기 전에 본다(C9K-472).
+  // 문단 수, 중복, 문서와 문단의 존재, 위치 판정은 모두 동의 확인 뒤다. 형식 검사(routes/chat.ts 의 parseSelection: 배열인가,
+  // 항목 수 상한, 위치가 정수인가)는 요청 모양만 보므로 동의 전에도 400 을 낸다. 자료나 초대에 대한 정보는 드러나지 않는다
+  const selection = input.selection;
+  const validate = selection
+    ? () => {
+        const shapeProblem = checkSelectionShape(selection);
+        if (shapeProblem) throw new AppError("VALIDATION_ERROR", 400, selectionMessage(shapeProblem));
+      }
+    : undefined;
+  const turn = await enterInviteTurn(deps, { key: input.key, now: input.now, onSideEffectFailure: side, validate });
 
   let bundle: PublicBundle;
   let selected: { selection: ResolvedSelection; doc: PublicDoc } | null = null;
@@ -155,7 +162,8 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     if (!loaded) throw new AppError("CHAT_UNAVAILABLE", 503, "답에 쓸 공개 자료가 아직 없습니다");
     bundle = loaded;
     if (input.selection) selected = await loadSelection(deps.publicCorpus, bundle, input.selection);
-    turnsRemaining = await turn.secure();
+    // 예약액은 첨부 길이를 반영한다(C9K-472). 첨부는 문단마다 상한에서 잘린 뒤의 길이다
+    turnsRemaining = await turn.secure({ attachedChars: selected ? selectionChars(selected.selection) : 0 });
   } catch (error) {
     // 줄에 선 뒤 모델 호출 전에 던지면 줄을 비우고 던진다(턴과 예약은 아직 없거나 secure 가 되돌렸다)
     await turn.abandon();
@@ -258,7 +266,13 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
       // 이미 환불하고 정산했으니 false 다. 그때는 답을 내보내지 않는다(PR #44 재리뷰 N3).
       // 여기서부터는 정산된 턴이다. 아래 기록이나 마지막 yield 에서 끊겨도 환불하지 않는다(모델은 답을 다 냈다)
       if (!(await turn.complete(cost))) return;
-      if (turn.reviewer) await recordTurn(deps, input, usage, cost, assembled.cited, assembled.unanswered, question, side);
+      // 운영자가 그사이 이 링크의 기록을 지웠으면(줄이 비워졌다) 턴 기록은 쓰지 않는다(C9K-471). 미응답 질문은 초대 링크와
+      // 이어지지 않는 기록이고 지우기도 남기는 것이라(EraseInviteRecords) 그대로 쓴다
+      if (turn.reviewer) {
+        await recordTurn(deps, input, usage, cost, assembled.cited, selected?.selection ?? null, assembled.unanswered, question, side, {
+          turnRecord: turn.recordable,
+        });
+      }
 
       yield { type: "answer", answer: assembled.answer, turnsRemaining };
     } finally {
@@ -325,13 +339,18 @@ async function recordTurn(
   usage: TokenUsage,
   cost: number,
   cited: CiteTarget[],
+  selection: ResolvedSelection | null,
   unanswered: boolean,
   question: string,
   side: NonNullable<AnswerChatInput["onSideEffectFailure"]>,
+  /** turnRecord 가 false 면 턴 기록(chat-turn)은 건너뛰고 미응답 질문만 쓴다 */
+  options: { turnRecord: boolean },
 ) {
   const date = dayOf(input.now);
-  const record = toTurnRecord({ keyId: input.key, date, usage, costKrw: cost, answered: !unanswered, cited });
-  await deps.chatRecords.saveTurn(record, retainUntil(input.now)).catch(() => side("record"));
+  // 고른 문단의 id 는 기록에 남기지 않는다(C9K-472). 인용됐어도 cites 에서 뺀다
+  const selected = selection ? selection.quotes.map((q) => ({ kind: selection.doc.kind, slug: selection.doc.slug, pid: q.pid })) : [];
+  const record = toTurnRecord({ keyId: input.key, date, usage, costKrw: cost, answered: !unanswered, cited, selected });
+  if (options.turnRecord) await deps.chatRecords.saveTurn(record, retainUntil(input.now)).catch(() => side("record"));
   if (!unanswered) return;
   // 미응답 질문에는 일 단위 날짜와 초대 링크를 싣지 않는다. 날짜도 기한도 주 단위다(Retention.ts).
   // 기한을 턴 기록과 같은 값으로 쓰면 KV expiration 이 초까지 같아져 둘이 다시 짝지어진다

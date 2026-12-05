@@ -16,9 +16,9 @@ import { answerChat, type ChatStreamEvent } from "../../src/application/usecases
 import { readChatStatus, recordChatConsent } from "../../src/application/usecases/ChatConsent";
 import type { KeyRecord, ReviewerKeyRecord } from "../../src/domain/access/KeyRecord";
 import { CHAT_BUDGET_KRW, canReserve } from "../../src/domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, released, type GateState } from "../../src/domain/chat/ChatGate";
+import { acquired, gateRefusal, holdsLease, released, type GateState } from "../../src/domain/chat/ChatGate";
 import type { ChatTurnRecord } from "../../src/domain/chat/ChatRecord";
-import { TURN_RESERVE_KRW } from "../../src/domain/chat/Estimates";
+import { TURN_RESERVE_KRW, turnReserveKrw } from "../../src/domain/chat/Estimates";
 import type { UnansweredQuestion } from "../../src/domain/chat/Unanswered";
 import { AppError } from "../../src/errors";
 import { BUNDLE, RETRY_DOC } from "../fixtures/chat";
@@ -61,6 +61,8 @@ function world(opts: {
   failSettle?: boolean;
   /** true 면 모델 스트림이 상류 신호가 끊길 때까지 기다린다 */
   hang?: boolean;
+  /** true 면 모델이 답하는 동안 운영자가 이 링크의 기록을 지운다(줄의 상태가 사라진다) */
+  resetGateDuringTurn?: boolean;
 } = {}) {
   const records = new Map<string, KeyRecord>();
   const record = opts.record === undefined ? reviewer() : opts.record;
@@ -91,9 +93,11 @@ function world(opts: {
   const total = (except?: string) =>
     [...ledgerEntries.entries()].reduce((a, [k, v]) => (k === except ? a : a + v), 0);
   const ceilings: number[] = [];
+  const reserves: number[] = [];
   const chatLedger: ChatLedger = {
     tryReserve: async (cost, _now, ceiling) => {
       ceilings.push(ceiling);
+      reserves.push(cost);
       if (!canReserve(total(), cost, ceiling)) return null;
       const r = `res${++seq}`;
       ledgerEntries.set(r, cost);
@@ -129,7 +133,9 @@ function world(opts: {
     },
     release: async (_k, lease, consumed) => {
       releases.push({ lease, consumed });
+      const held = holdsLease(gateState, lease);
       gateState = released(gateState, lease, consumed);
+      return held;
     },
   };
   const budget: BudgetLedger = { spent: async () => opts.interviewSpent ?? 0, accrue: async () => undefined };
@@ -153,6 +159,7 @@ function world(opts: {
     call: async ({ signal, ...req }) => {
       calls.push(structuredClone(req));
       signals.push(signal);
+      if (opts.resetGateDuringTurn) gateState = { used: 0 };
       const round = rounds.shift() ?? [];
       if (round instanceof Error) throw round;
       return (async function* () {
@@ -190,6 +197,7 @@ function world(opts: {
     untils,
     releases,
     ceilings,
+    reserves,
     calls,
     signals,
     docReads,
@@ -588,6 +596,28 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
   });
 });
 
+describe("answerChat: 처리 중에 기록을 지웠을 때 (C9K-471)", () => {
+  it("모델이 답하는 동안 운영자가 줄을 비웠으면 답은 내보내되 턴 기록은 쓰지 않는다", async () => {
+    const w = world({ resetGateDuringTurn: true });
+    const events = await drain((await ask(w)).events);
+    expect(events.at(-1)?.type).toBe("answer");
+    expect(w.turns).toEqual([]);
+  });
+
+  it("줄을 비웠어도 미응답 질문은 쓴다(초대 링크와 이어지지 않고 지우기도 남기는 기록이다)", async () => {
+    const w = world({ resetGateDuringTurn: true, rounds: [[{ type: "text", text: "<unanswered/>" }]] });
+    await drain((await ask(w)).events);
+    expect(w.turns).toEqual([]);
+    expect(w.unanswered).toHaveLength(1);
+  });
+
+  it("줄이 그대로면 기록한다", async () => {
+    const w = world();
+    await drain((await ask(w)).events);
+    expect(w.turns).toHaveLength(1);
+  });
+});
+
 describe("동의와 상태", () => {
   it("동의는 레코드를 읽어 그 위에 얹는다(방문 기록을 지우지 않는다)", async () => {
     const w = world({ record: reviewer({ consent: undefined }) });
@@ -714,6 +744,41 @@ describe("answerChat: 선택 첨부 (조각 6, C9K-433)", () => {
     expect(w.ledger()).toEqual([]);
     expect(w.gate().lease).toBeUndefined();
     expect(w.releases.every((x) => !x.consumed)).toBe(true);
+  });
+
+  it("고른 문단을 모델이 인용해도 턴 기록의 cites 에는 남기지 않는다 (C9K-472)", async () => {
+    const w = world({ rounds: [[{ type: "text", text: "멱등 키로 막았다 [[s1]]. 재시도도 했다 [[b1]]." }, usageOf(1000, 100)]] });
+    await drain((await askWith(w, { doc: retry, paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] })).events);
+    expect(w.turns).toHaveLength(1);
+    expect(JSON.stringify(w.turns[0])).not.toContain("p-why-2");
+    // 고른 문단이 아닌 인용은 그대로 남는다
+    expect(w.turns[0].cites.length).toBeGreaterThan(0);
+  });
+
+  it("예약액은 첨부 길이를 반영한다. 첨부가 없으면 기본값이다 (C9K-472)", async () => {
+    const plain = world();
+    await drain((await ask(plain)).events);
+    expect(plain.reserves).toEqual([TURN_RESERVE_KRW]);
+
+    const w = world();
+    await drain((await askWith(w, { doc: retry, paragraphs: [{ id: "p-why-2", start: 0, end: 5 }] })).events);
+    expect(w.reserves).toEqual([turnReserveKrw(5)]);
+    expect(w.reserves[0]).toBeGreaterThan(TURN_RESERVE_KRW);
+  });
+
+  it("동의하지 않은 초대는 첨부가 잘못돼도 400 이 아니라 403 CONSENT_REQUIRED 다. 첨부 판정을 내보내지 않는다 (C9K-472)", async () => {
+    for (const selection of [
+      { doc: retry, paragraphs: [1, 2, 3, 4].map((n) => ({ id: `p-why-${n}`, start: 0, end: 1 })) },
+      { doc: retry, paragraphs: [{ id: "p-why-1", start: 0, end: 1 }, { id: "p-why-1", start: 1, end: 2 }] },
+      { doc: { kind: "post", slug: "draft-post" }, paragraphs: [{ id: "p-why-1", start: 0, end: 1 }] },
+      { doc: retry, paragraphs: [{ id: "p-why-9", start: 0, end: 1 }] },
+    ]) {
+      const w = world({ record: reviewer({ consent: undefined }) });
+      const e = await rejection(askWith(w, selection));
+      expect([e.code, e.status]).toEqual(["CONSENT_REQUIRED", 403]);
+      expect(w.docReads).toEqual([]);
+      expect(w.releases).toEqual([]);
+    }
   });
 
   it("발행되지 않은 글의 문서는 저장소에서 읽지도 않는다", async () => {

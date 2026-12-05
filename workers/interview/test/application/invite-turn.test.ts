@@ -20,7 +20,7 @@ import {
 import { verifyInvite } from "../../src/application/usecases/VerifyInvite";
 import type { KeyRecord, OwnerKeyRecord, ReviewerKeyRecord } from "../../src/domain/access/KeyRecord";
 import { CHAT_BUDGET_KRW, canReserve } from "../../src/domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, released, type GateState } from "../../src/domain/chat/ChatGate";
+import { acquired, gateRefusal, holdsLease, released, type GateState } from "../../src/domain/chat/ChatGate";
 import { TURN_RESERVE_KRW } from "../../src/domain/chat/Estimates";
 import { AppError } from "../../src/errors";
 
@@ -143,7 +143,9 @@ function world(opts: {
     },
     release: async (_k, lease, consumed) => {
       gateReleases.push({ lease, consumed });
+      const held = holdsLease(gateState, lease);
       gateState = released(gateState, lease, consumed);
+      return held;
     },
   };
   const gateTally: ChatGateTally = {

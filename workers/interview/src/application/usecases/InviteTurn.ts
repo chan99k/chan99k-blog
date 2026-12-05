@@ -8,7 +8,7 @@ import {
 } from "../../domain/access/UsagePolicy";
 import { CHAT_BUDGET_KRW, chatCeiling, crossedAlerts } from "../../domain/budget/BudgetPolicy";
 import { canAsk } from "../../domain/chat/Consent";
-import { TURN_RESERVE_KRW } from "../../domain/chat/Estimates";
+import { turnReserveKrw } from "../../domain/chat/Estimates";
 import { AppError } from "../../errors";
 import type {
   BudgetLedger,
@@ -113,6 +113,12 @@ export interface InviteTurnDeps {
 export interface InviteTurnOptions {
   key: string;
   now: Date;
+  /**
+   * 요청 자체의 업무 규칙(예: 선택 첨부의 문단 수). 키 레코드와 동의를 확인한 뒤, 줄에 서기 전에 부른다. 던지면 그대로
+   * 전해지고 잡은 것이 없다. 업무 규칙 판정(첨부의 문단 수와 중복)을 동의 확인 뒤에 두려고 이 자리에 둔다(C9K-472).
+   * 요청 모양만 보는 형식 검사(interfaces)는 이보다 앞에서 400 을 낼 수 있다
+   */
+  validate?: () => void;
   /** 정산과 알림이 실패했을 때. 턴은 그대로 끝난다. 무엇이 실패했는지만 받는다 */
   onSideEffectFailure?: (what: "alert" | "settle") => void;
 }
@@ -123,10 +129,16 @@ export interface InviteTurn {
   /** complete 나 abandon 으로 이미 끝났는가 */
   readonly finished: boolean;
   /**
+   * 턴 기록을 써도 되는가. complete 가 줄을 비울 때 이 턴의 잠금이 이미 사라졌으면(운영자가 그사이 기록을 지웠다) false 다.
+   * 그때 기록을 쓰면 지운 뒤에 chat-turn 이 하나 다시 생긴다(C9K-471). complete 전에는 false 다
+   */
+  readonly recordable: boolean;
+  /**
    * 예산을 예약하고 턴을 소비한다. 돌려주는 값은 이 턴을 쓴 뒤 남은 턴이다(owner 는 null).
+   * 예약액은 첨부 글자 수(attachedChars)를 반영한다(Estimates.turnReserveKrw, C9K-472).
    * 실패하면 이 안에서 잡은 것(예약)만 되돌리고 던진다. 줄은 잡은 채로 남으니 부른 쪽이 abandon 한다
    */
-  secure(): Promise<number | null>;
+  secure(options?: { attachedChars?: number }): Promise<number | null>;
   /**
    * 정상 종료. 비용으로 예약을 정산하고(알림 비율을 넘으면 알린다), 줄을 비우며 턴을 쓴 것으로 센다.
    * 이미 끝났으면(abandon 이 먼저 돌았으면) 아무것도 하지 않고 false 다. 그때 부른 쪽은 답을 내보내지 않는다
@@ -156,6 +168,7 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
   if (reviewer && !canAsk(record.consent)) {
     throw new AppError("CONSENT_REQUIRED", 403, "자유 질문 전에 두 항목의 동의가 필요합니다");
   }
+  options.validate?.();
 
   const gate = await deps.chatGate.acquire(key, now);
   if (!gate.ok) {
@@ -170,8 +183,11 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
   let reservation: string | null = null;
   let receipt: TurnReceipt | null = null;
 
-  // 줄과 예약 해제는 실패해도 턴을 바꾸지 않는다. 줄은 수명(GATE_LEASE_MS)이 지나면 저절로 풀린다
-  const leaveGate = (consumed: boolean) => deps.chatGate.release(key, lease, consumed).catch(() => undefined);
+  let recordable = false;
+
+  // 줄과 예약 해제는 실패해도 턴을 바꾸지 않는다. 줄은 수명(GATE_LEASE_MS)이 지나면 저절로 풀린다.
+  // 돌려주는 값은 잠금을 쥐고 있었는가다. 해제 자체가 실패하면 알 수 없으니 쥐고 있었던 것으로 본다(예전처럼 기록한다)
+  const leaveGate = (consumed: boolean) => deps.chatGate.release(key, lease, consumed).catch(() => true);
   const releaseReservation = (r: string) => deps.chatLedger.release(r).catch(() => undefined);
 
   return {
@@ -179,13 +195,16 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
     get finished() {
       return state === "finished";
     },
+    get recordable() {
+      return recordable;
+    },
 
-    async secure() {
+    async secure(secureOptions) {
       // 성공한 뒤의 재호출만 막는다. 실패하면 상태가 entered 로 남아 다시 부를 수 있지만, 부르는 쪽(AnswerChat)은
       // 실패하면 곧바로 abandon 하므로 그 길을 쓰지 않는다
       if (state !== "entered") throw new Error("secure 는 줄에 선 직후 한 번만 부른다");
       const ceiling = chatCeiling(await deps.budget.spent(now));
-      const reserved = await deps.chatLedger.tryReserve(TURN_RESERVE_KRW, now, ceiling);
+      const reserved = await deps.chatLedger.tryReserve(turnReserveKrw(secureOptions?.attachedChars), now, ceiling);
       if (!reserved) {
         throw new AppError("BUDGET_EXCEEDED", 503, "이번 달 채팅 예산을 다 썼습니다. 검색과 미리 쓴 답은 쓸 수 있습니다");
       }
@@ -209,8 +228,8 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
       // 기다리기 전에 끝난 것으로 둔다. 그사이 들어온 abandon 은 아무것도 하지 않는다(두 번 정산하지 않게, PR #44 재리뷰 N3)
       state = "finished";
       await settleAndAlert(deps, reservation, costKrw, side);
-      // 턴을 썼으면 줄의 사용 턴 수를 올린다
-      await leaveGate(receipt !== null);
+      // 턴을 썼으면 줄의 사용 턴 수를 올린다. 잠금이 이미 사라졌으면(기록 지우기) 기록하지 않는다
+      recordable = await leaveGate(receipt !== null);
       return true;
     },
 

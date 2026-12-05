@@ -43,11 +43,55 @@ export interface ParagraphIndex {
 }
 
 const HEADING = /^h[1-6]$/;
-const SKIP_TEXT = new Set(["mdxjsEsm", "mdxFlowExpression", "mdxTextExpression", "comment"]);
+const SKIP_TEXT = new Set(["mdxjsEsm", "mdxFlowExpression", "comment"]);
+
+/**
+ * 문단 안의 mdx 식(`{...}`)이 화면에 내는 글자(C9K-472). 선택 첨부는 브라우저가 화면 글자로 잰 위치를 보내고 서버는 이
+ * 파일이 만든 문단 글자로 자르므로, 식이 내는 글자를 빼면 식 뒤의 위치가 모두 어긋난다(예전에는 식을 통째로 건너뛰었다).
+ * 빌드가 값을 알 수 있는 식만 받는다: 주석뿐인 식(""), 문자열 리터럴(`{"{"}` 같은 중괄호 이스케이프), 숫자 리터럴.
+ * 그 밖의 식은 null 이다(화면 글자를 알 수 없다)
+ */
+export function expressionText(source: string): string | null {
+  const literal = stringLiteral(source.trim());
+  if (literal !== undefined) return literal;
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\/\/[^\n]*/g, "")
+    .trim();
+  if (code === "") return "";
+  if (/^-?\d+(\.\d+)?$/.test(code)) return String(Number(code));
+  return stringLiteral(code) ?? null;
+}
+
+/** 문자열 리터럴 하나면 그 값, 아니면 undefined, 리터럴 모양인데 읽지 못하면 null */
+function stringLiteral(code: string): string | null | undefined {
+  try {
+    if (/^"(?:[^"\\\n]|\\.)*"$/.test(code)) return JSON.parse(code) as string;
+    if (/^'(?:[^'\\\n]|\\.)*'$/.test(code)) {
+      const inner = code.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"');
+      return JSON.parse(`"${inner}"`) as string;
+    }
+    if (/^`[^`$\\]*`$/.test(code)) return code.slice(1, -1);
+  } catch {
+    return null;
+  }
+  return undefined;
+}
 
 /** 노드 아래의 글자. `skipTags` 안쪽은 건너뛴다(목록 항목의 중첩 목록처럼) */
 export function textOf(node: HastNode, skipTags: ReadonlySet<string> = new Set()): string {
   if (node.type === "text") return node.value ?? "";
+  if (node.type === "mdxTextExpression") {
+    const rendered = expressionText(node.value ?? "");
+    // 화면 글자를 알 수 없는 식이 문단이나 제목에 있으면 빌드를 멈춘다. 그대로 두면 문단의 선택 첨부 위치나 섹션 제목이
+    // 화면과 조용히 어긋난다
+    if (rendered === null) {
+      throw new Error(
+        `문단이나 제목 안의 mdx 식 {${node.value}} 은 화면 글자를 빌드가 알 수 없어 선택 첨부 위치나 섹션 제목이 화면과 어긋납니다. 문자열 리터럴로 쓰거나 식을 빼 주세요.`,
+      );
+    }
+    return rendered;
+  }
   if (SKIP_TEXT.has(node.type)) return "";
   if (node.type === "element" && node.tagName && skipTags.has(node.tagName)) return "";
   return (node.children ?? []).map((child) => textOf(child, skipTags)).join("");
