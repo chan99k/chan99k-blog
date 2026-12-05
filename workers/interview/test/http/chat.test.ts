@@ -261,7 +261,7 @@ describe("POST /api/chat/ask", () => {
   it("실패한 뒤에는 줄이 비어 5초 뒤 같은 초대 링크로 다시 물을 수 있다", async () => {
     failNext = true;
     await (await ask({ cookie: await cookieFor(KEY) })).text();
-    const gate = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(KEY));
+    const gate = env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(KEY));
     expect(await gate.acquire(Date.now() + 5000)).toMatchObject({ ok: true, used: 0 });
   });
 

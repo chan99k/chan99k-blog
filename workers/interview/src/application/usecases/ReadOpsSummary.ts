@@ -38,7 +38,7 @@ export interface InviteSummary {
   lastSeenAt?: string;
   status: InviteStatus;
   totalLimit: number;
-  /** 쓴 질문 수. KV 집계와 줄(ChatKeyGate)이 센 값 가운데 큰 쪽이다(InviteTurn 과 같은 기준, UsagePolicy.usedTurns) */
+  /** 쓴 질문 수. KV 집계와 줄(InviteState)이 센 값 가운데 큰 쪽이다(InviteTurn 과 같은 기준, UsagePolicy.usedTurns) */
   used: number;
   remaining: number;
   /** 남아 있는 채팅 턴 기록의 수와 비용 합(원). 기록은 90일 뒤에 저절로 지워진다 */

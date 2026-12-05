@@ -7,32 +7,69 @@ import type {
   ChatSpendReader,
   InviteClosure,
   InviteClosureKind,
+  InviteStateStore,
 } from "../../application/ports";
 import { budgetMonthOf, canReserve } from "../../domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, gateRetainUntilMs, holdsLease, released, type GateState } from "../../domain/chat/ChatGate";
+import { acquired, gateRefusal, gateRetainUntilMs, holdsLease, refunded, released, type GateState } from "../../domain/chat/ChatGate";
+import { withConsent, type ChatConsent, type ConsentItem } from "../../domain/chat/Consent";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
 
 /**
- * 채팅의 동시성 대책(PR #44 리뷰 H1, 2026-12-04 소유자 결정 A안). Durable Object 두 종류다.
+ * 채팅의 동시성 대책(PR #44 리뷰 H1, 2026-12-04 소유자 결정 A안)과 초대 링크의 바뀌는 상태(C9K-492, C9K-500). Durable Object 두 종류다.
  *
- * - ChatKeyGate: 초대 링크(keyId)마다 하나. 처리 중인 턴 하나, 5초 간격, 사용 턴 수를 한곳에서 판정한다
+ * - InviteState: 초대 링크(keyId)마다 하나. 처리 중인 턴 하나, 5초 간격, 쓴 턴 수(줄)에 더해 방문 시각, 동의 시각, 회수를
+ *   필드로 따로 갖는다. KV 초대 레코드는 발급 뒤 다시 쓰지 않고(C9K-492), 바뀌는 상태는 여기에 쓴다. 예전 이름은 ChatKeyGate 다
+ *   (wrangler 마이그레이션 v3 의 renamed_classes 가 저장된 객체를 그대로 옮긴다)
  * - ChatBudget: 전역에 하나. 채팅 몫의 월 지출(정산한 금액과 잡아 둔 금액)을 한곳에서 센다
  *
  * DO 의 메서드는 저장소를 읽고 판정하고 쓰는 사이에 바깥 I/O 가 없다. DO 의 입력 게이트가 그사이 다른 요청의
- * 끼어듦을 막으므로 "확인하고 쓰기"가 원자적이다. 판정 규칙은 도메인(ChatGate.ts, BudgetPolicy.ts)에 있고 여기는 저장만 한다.
+ * 끼어듦을 막으므로 "확인하고 쓰기"가 원자적이다. 판정 규칙은 도메인(ChatGate.ts, BudgetPolicy.ts, Consent.ts)에 있고 여기는 저장만 한다.
  *
  * 벤더 종속(ADR-028): 동시성을 DO 에 맡기면 Cloudflare 를 떠날 때 같은 일을 하는 잠금(DB 행 잠금 등)이 필요해진다.
- * 상태는 작고(초대 링크마다 숫자 몇 개, 달마다 합계 하나) 포트(ChatGate, ChatLedger) 뒤에 있어 어댑터만 바꾸면 된다.
+ * 상태는 작고(초대 링크마다 숫자와 시각 몇 개, 달마다 합계 하나) 포트(ChatGate, InviteStateStore, ChatLedger) 뒤에 있어 어댑터만 바꾸면 된다.
  */
-export class ChatKeyGate extends DurableObject {
+
+/**
+ * InviteState 의 저장 키. 필드마다 키를 따로 둬서 한 필드의 쓰기가 다른 필드를 덮지 않는다(C9K-490 의 덮어쓰기 유실을 구조로 막는다).
+ * GATE 는 ChatKeyGate 때의 키와 값 모양 그대로다(배포 뒤 이미 있는 DO 의 used, lease 를 그대로 읽는다)
+ */
+const KEY = {
+  gate: "gate",
+  visit: "visit",
+  consent: "consent",
+  revoked: "revoked",
+  expiresAt: "expiresAt",
+  /** 닫힘 표시(C9K-471). C9K-501 에서 유스케이스를 이 DO 로 옮길 때 걷어 낸다 */
+  closed: "closed",
+} as const;
+
+const DAY_MS = 86_400_000;
+
+interface VisitState {
+  /** epoch ms */
+  firstSeenAt: number;
+  lastSeenAt: number;
+}
+
+/** 초대 링크 상태를 한 번에 읽은 값. 시각은 epoch ms 다 */
+export interface InviteStateRecord {
+  used: number;
+  firstSeenAt?: number;
+  lastSeenAt?: number;
+  consent?: ChatConsent;
+  revokedAt?: number;
+  expiresAt?: number;
+}
+
+export class InviteState extends DurableObject {
   async acquire(nowMs: number): Promise<{ ok: true; lease: string; used: number } | { ok: false; reason: "busy" | "too_soon" }> {
-    const state = (await this.ctx.storage.get<GateState>("gate")) ?? { used: 0 };
+    const state = (await this.ctx.storage.get<GateState>(KEY.gate)) ?? { used: 0 };
     const refusal = gateRefusal(state, nowMs);
     if (refusal) return { ok: false, reason: refusal };
     const lease = crypto.randomUUID();
-    await this.ctx.storage.put("gate", acquired(state, lease, nowMs));
-    // 마지막 질문 + 90일에 줄의 상태(사용 턴 수, 시각)를 지운다. 받아들일 때마다 미룬다(PR #44 재리뷰 N5)
-    await this.ctx.storage.setAlarm(gateRetainUntilMs(nowMs, RETENTION_DAYS));
+    await this.ctx.storage.put(KEY.gate, acquired(state, lease, nowMs));
+    // 만료를 모르는 줄(owner, 만료를 아직 적지 않은 초대)은 마지막 질문 + 90일에 지운다. 받아들일 때마다 미룬다(PR #44 재리뷰 N5)
+    await this.retain();
     return { ok: true, lease, used: state.used };
   }
 
@@ -40,52 +77,138 @@ export class ChatKeyGate extends DurableObject {
     await this.ctx.storage.deleteAll();
   }
 
-  /** 이 잠금을 쥐고 있었으면 풀고 true. 상태가 지워졌거나(reset) 다른 잠금이면 아무것도 하지 않고 false */
+  /** 이 잠금을 쥐고 있었으면 풀고 true. 줄이 지워졌거나(reset) 다른 잠금이면 아무것도 하지 않고 false */
   async release(lease: string, consumed: boolean): Promise<boolean> {
-    const state = await this.ctx.storage.get<GateState>("gate");
+    const state = await this.ctx.storage.get<GateState>(KEY.gate);
     if (!state || !holdsLease(state, lease)) return false;
-    await this.ctx.storage.put("gate", released(state, lease, consumed));
+    await this.ctx.storage.put(KEY.gate, released(state, lease, consumed));
     return true;
   }
 
   /** 줄이 센 사용 턴 수(운영 화면, C9K-434). 읽기만 하고 상태를 만들지 않는다 */
   async used(): Promise<number> {
-    return (await this.ctx.storage.get<GateState>("gate"))?.used ?? 0;
+    return (await this.ctx.storage.get<GateState>(KEY.gate))?.used ?? 0;
   }
 
   /**
-   * 상태와 지우기 알람을 모두 지운다(운영자의 기록 지우기, C9K-434). 처리 중인 턴이 있으면 그 턴의 release 는
-   * 상태가 없어 아무 일도 하지 않고 false 를 돌려준다(위 release). 그 턴은 턴 기록을 쓰지 않는다(InviteTurn, C9K-471).
-   * 링크는 지우기 전에 회수되므로 다음 질문은 턴 소비에서 거절된다
+   * 포기한 턴을 되돌린다(쓴 턴 수의 정본은 이 카운트다, C9K-492). 턴마다 한 번이다: 마지막으로 센 잠금(countedLease)과 같을 때만
+   * 하나 내린다(ChatGate.refunded). 줄이 지워진 뒤(reset)에 오면 아무것도 하지 않는다. 지운 뒤에 상태를 다시 만들지 않는다.
+   * 되돌렸는가를 돌려준다
+   */
+  async refundTurn(lease: string): Promise<boolean> {
+    const state = await this.ctx.storage.get<GateState>(KEY.gate);
+    if (!state) return false;
+    const result = refunded(state, lease);
+    if (result.changed) await this.ctx.storage.put(KEY.gate, result.state);
+    return result.changed;
+  }
+
+  /** 방문을 적는다. 처음 시각은 한 번만 적고 최근 시각은 매번 바꾼다 */
+  async recordVisit(nowMs: number, expiresAtMs: number): Promise<void> {
+    const current = await this.ctx.storage.get<VisitState>(KEY.visit);
+    const next: VisitState = { firstSeenAt: current?.firstSeenAt ?? nowMs, lastSeenAt: nowMs };
+    await this.ctx.storage.put(KEY.visit, next);
+    await this.noteExpiry(expiresAtMs);
+  }
+
+  /** 동의를 적는다. 이미 동의한 항목의 시각은 바꾸지 않는다(withConsent, 처음 동의한 시각이 증거다) */
+  async recordConsent(items: ConsentItem[], nowMs: number, expiresAtMs: number): Promise<ChatConsent> {
+    const current = await this.ctx.storage.get<ChatConsent>(KEY.consent);
+    const next = withConsent(current, items, new Date(nowMs));
+    await this.ctx.storage.put(KEY.consent, next);
+    await this.noteExpiry(expiresAtMs);
+    return next;
+  }
+
+  /** 회수한다. 처음 회수한 시각을 남긴다. 되돌리는 메서드는 없다(회수는 한 방향이다) */
+  async revoke(nowMs: number, expiresAtMs: number): Promise<void> {
+    if ((await this.ctx.storage.get<number>(KEY.revoked)) === undefined) await this.ctx.storage.put(KEY.revoked, nowMs);
+    await this.noteExpiry(expiresAtMs);
+  }
+
+  /** 상태 전부를 읽는다. 읽기만 하고 상태를 만들지 않는다 */
+  async snapshot(): Promise<InviteStateRecord> {
+    const got = await this.ctx.storage.get<unknown>([KEY.gate, KEY.visit, KEY.consent, KEY.revoked, KEY.expiresAt]);
+    const gate = got.get(KEY.gate) as GateState | undefined;
+    const visit = got.get(KEY.visit) as VisitState | undefined;
+    const consent = got.get(KEY.consent) as ChatConsent | undefined;
+    const revokedAt = got.get(KEY.revoked) as number | undefined;
+    const expiresAt = got.get(KEY.expiresAt) as number | undefined;
+    return {
+      used: gate?.used ?? 0,
+      ...(visit ? { firstSeenAt: visit.firstSeenAt, lastSeenAt: visit.lastSeenAt } : {}),
+      ...(consent ? { consent } : {}),
+      ...(revokedAt !== undefined ? { revokedAt } : {}),
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+    };
+  }
+
+  /**
+   * 운영자의 기록 지우기(C9K-434, C9K-492). 줄(사용 턴 수, 잠금, 마지막 질문 시각)만 지우고 방문 시각, 동의, 회수, 만료, 닫힘 표시는 남긴다.
+   * 처리 중인 턴이 있으면 그 턴의 release 는 줄이 없어 아무 일도 하지 않고 false 를 돌려준다(위 release). 그 턴은 턴 기록을
+   * 쓰지 않는다(InviteTurn, C9K-471). 링크는 지우기 전에 회수되므로 다음 질문은 턴 소비에서 거절된다.
+   * 남은 상태가 없으면 지우기 알람도 지운다
    */
   async reset(): Promise<void> {
-    // 운영자가 닫았다는 표시(close)는 남긴다. 지우기는 표시를 남긴 뒤에 오고, 표시는 그 뒤에 들어온 쓰기를 위해 있다
-    const closed = await this.ctx.storage.get<ClosureMark>("closed");
+    await this.ctx.storage.delete(KEY.gate);
+    await this.retain();
+  }
+
+  /** "초대 레코드까지 지우기"(처리방침 6번). 상태와 지우기 알람을 모두 지운다 */
+  async erase(): Promise<void> {
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
-    if (closed) {
-      await this.ctx.storage.put("closed", closed);
-      await this.ctx.storage.setAlarm(closed.at + RETENTION_DAYS * 86_400_000);
-    }
   }
 
   /**
    * 운영자가 이 초대를 닫았다는 표시를 남긴다(C9K-471, KV 되살아남 M2). removed 는 revoked 를 덮고, 거꾸로는 덮지 않는다.
-   * 남긴 때부터 90일 뒤에 지운다(알람이 그보다 늦으면 늦은 쪽을 그대로 둔다)
+   * 남긴 때부터 90일 뒤까지는 지우지 않는다(알람이 그보다 늦으면 늦은 쪽을 그대로 둔다).
+   * C9K-501 에서 유스케이스가 KV 대신 이 DO 의 회수 필드를 쓰면 걷어 낸다
    */
   async close(kind: InviteClosureKind): Promise<void> {
-    const now = Date.now();
-    const current = await this.ctx.storage.get<ClosureMark>("closed");
-    const next: ClosureMark = current?.kind === "removed" ? current : { kind, at: now };
-    await this.ctx.storage.put("closed", next);
-    const until = now + RETENTION_DAYS * 86_400_000;
-    const alarm = await this.ctx.storage.getAlarm();
-    if (alarm === null || alarm < until) await this.ctx.storage.setAlarm(until);
+    const current = await this.ctx.storage.get<ClosureMark>(KEY.closed);
+    const next: ClosureMark = current?.kind === "removed" ? current : { kind, at: Date.now() };
+    await this.ctx.storage.put(KEY.closed, next);
+    await this.retain();
   }
 
   /** 남은 표시. 읽기만 한다 */
   async closure(): Promise<InviteClosureKind | null> {
-    return (await this.ctx.storage.get<ClosureMark>("closed"))?.kind ?? null;
+    return (await this.ctx.storage.get<ClosureMark>(KEY.closed))?.kind ?? null;
+  }
+
+  /** 초대의 만료 시각을 적고 지우기 알람을 다시 건다. 읽을 수 없는 값은 적지 않는다 */
+  private async noteExpiry(expiresAtMs: number): Promise<void> {
+    if (Number.isFinite(expiresAtMs)) await this.ctx.storage.put(KEY.expiresAt, expiresAtMs);
+    await this.retain();
+  }
+
+  /**
+   * 지우기 알람을 남은 상태에 맞춘다. 만료를 알면 만료 + 90일이다(초대 레코드와 같은 기한, ADR-045 결정 4).
+   * 만료를 모르는 줄은 마지막 질문 + 90일, 닫힘 표시는 남긴 때 + 90일이고, 여럿이면 가장 늦은 쪽이다.
+   * 만료를 아는 초대는 만료 뒤에 질문할 수 없어 줄의 기한이 만료 + 90일을 넘지 않는다.
+   * 셋 다 없는데 상태가 남았으면(만료를 읽지 못한 방문, 동의, 회수) 지금 + 90일이다.
+   * 남은 상태가 하나도 없으면 알람과 저장소를 비운다
+   */
+  private async retain(): Promise<void> {
+    const got = await this.ctx.storage.get<unknown>([KEY.gate, KEY.visit, KEY.consent, KEY.revoked, KEY.expiresAt, KEY.closed]);
+    if (got.size === 0) {
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    const retention = RETENTION_DAYS * DAY_MS;
+    const candidates: number[] = [];
+    const expiresAt = got.get(KEY.expiresAt) as number | undefined;
+    const lastAskedAt = (got.get(KEY.gate) as GateState | undefined)?.lastAskedAt;
+    const closedAt = (got.get(KEY.closed) as ClosureMark | undefined)?.at;
+    if (expiresAt !== undefined) candidates.push(expiresAt + retention);
+    if (lastAskedAt !== undefined) candidates.push(gateRetainUntilMs(lastAskedAt, RETENTION_DAYS));
+    if (closedAt !== undefined) candidates.push(closedAt + retention);
+    // 만료를 읽지 못한 채 방문, 동의, 회수만 남은 경우. 기한 없이 남지 않게 지금부터 90일에 지운다
+    if (candidates.length === 0) candidates.push(Date.now() + retention);
+    const until = Math.max(...candidates);
+    if ((await this.ctx.storage.getAlarm()) !== until) await this.ctx.storage.setAlarm(until);
   }
 }
 
@@ -159,7 +282,7 @@ const BUDGET_NAME = "chat-budget";
 const monthOf = budgetMonthOf;
 
 /** 초대 링크마다의 줄. DO 이름이 곧 keyId 다 */
-export function durableChatGate(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGate {
+export function durableChatGate(namespace: DurableObjectNamespace<InviteState>): ChatGate {
   const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
   return {
     acquire: (keyId, now) => stub(keyId).acquire(now.getTime()),
@@ -195,12 +318,12 @@ export function durableChatLedger(namespace: DurableObjectNamespace<ChatBudget>)
 }
 
 /** 줄이 센 사용 턴 수만 읽는다. 남은 턴의 하한(InviteTurn). 운영 화면의 것과 같은 바인딩이다 */
-export function durableChatGateTally(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGateTally {
+export function durableChatGateTally(namespace: DurableObjectNamespace<InviteState>): ChatGateTally {
   return { used: (keyId) => namespace.get(namespace.idFromName(keyId)).used() };
 }
 
 /** 운영 화면이 줄을 읽고 지운다. 채팅 플래그(CHAT_ENABLED)와 상관없이 바인딩만 있으면 만든다(container.ts) */
-export function durableChatGateAdmin(namespace: DurableObjectNamespace<ChatKeyGate>): ChatGateAdmin {
+export function durableChatGateAdmin(namespace: DurableObjectNamespace<InviteState>): ChatGateAdmin {
   const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
   return {
     used: (keyId) => stub(keyId).used(),
@@ -216,10 +339,37 @@ export function durableChatSpend(namespace: DurableObjectNamespace<ChatBudget>):
 }
 
 /** 운영자가 초대를 닫았다는 표시(C9K-471). 줄과 같은 DO(초대 링크마다 하나)에 둔다. 채팅 플래그와 상관없이 바인딩만 있으면 만든다 */
-export function durableInviteClosure(namespace: DurableObjectNamespace<ChatKeyGate>): InviteClosure {
+export function durableInviteClosure(namespace: DurableObjectNamespace<InviteState>): InviteClosure {
   const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
   return {
     read: (keyId) => stub(keyId).closure(),
     mark: (keyId, kind) => stub(keyId).close(kind),
+  };
+}
+
+/**
+ * 초대 링크의 바뀌는 상태(C9K-492). DO 이름이 곧 keyId 다. 만료는 KV 초대 레코드의 expiresAt(ISO)을 그대로 받는다.
+ * 유스케이스는 C9K-501 에서 이 포트로 옮긴다
+ */
+export function durableInviteState(namespace: DurableObjectNamespace<InviteState>): InviteStateStore {
+  const stub = (keyId: string) => namespace.get(namespace.idFromName(keyId));
+  const iso = (ms: number | undefined) => (ms === undefined ? undefined : new Date(ms).toISOString());
+  return {
+    read: async (keyId) => {
+      const s = await stub(keyId).snapshot();
+      return {
+        used: s.used,
+        ...(s.firstSeenAt !== undefined ? { firstSeenAt: iso(s.firstSeenAt) } : {}),
+        ...(s.lastSeenAt !== undefined ? { lastSeenAt: iso(s.lastSeenAt) } : {}),
+        ...(s.consent ? { consent: s.consent } : {}),
+        ...(s.revokedAt !== undefined ? { revokedAt: iso(s.revokedAt) } : {}),
+      };
+    },
+    recordVisit: (keyId, now, expiresAt) => stub(keyId).recordVisit(now.getTime(), Date.parse(expiresAt)),
+    recordConsent: (keyId, items, now, expiresAt) => stub(keyId).recordConsent([...items], now.getTime(), Date.parse(expiresAt)),
+    revoke: (keyId, now, expiresAt) => stub(keyId).revoke(now.getTime(), Date.parse(expiresAt)),
+    refundTurn: (keyId, lease) => stub(keyId).refundTurn(lease),
+    reset: (keyId) => stub(keyId).reset(),
+    erase: (keyId) => stub(keyId).erase(),
   };
 }

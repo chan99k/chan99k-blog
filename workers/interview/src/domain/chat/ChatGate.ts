@@ -28,6 +28,11 @@ export interface GateState {
   leaseUntil?: number;
   /** 마지막으로 질문을 받아들인 시각(epoch ms). 5초 간격 검사용 */
   lastAskedAt?: number;
+  /**
+   * 마지막으로 사용 턴 수를 올린 잠금(C9K-500). 포기한 턴을 되돌릴 때 이 값과 같은 잠금만 한 번 되돌린다(refunded).
+   * 같은 턴의 재시도나 세지 않은 턴의 되돌리기가 다른 턴 몫을 깎지 못하게 한다
+   */
+  countedLease?: string;
 }
 
 export type GateRefusal = "busy" | "too_soon";
@@ -64,7 +69,19 @@ export function holdsLease(state: GateState | undefined, lease: string): boolean
 export function released(state: GateState, lease: string, consumed: boolean): GateState {
   if (state.lease !== lease) return state;
   const next: GateState = { ...state, used: state.used + (consumed ? 1 : 0) };
+  if (consumed) next.countedLease = lease;
   delete next.lease;
   delete next.leaseUntil;
   return next;
+}
+
+/**
+ * 포기한 턴을 되돌린 뒤의 상태(C9K-500). 마지막으로 센 잠금과 같을 때만 사용 턴 수를 하나 내리고 표시를 지운다.
+ * 그 밖(다른 턴, 이미 되돌림, 세지 않은 턴)은 그대로 둔다. 되돌렸으면 changed 가 true 다
+ */
+export function refunded(state: GateState, lease: string): { state: GateState; changed: boolean } {
+  if (state.countedLease !== lease || state.used <= 0) return { state, changed: false };
+  const next: GateState = { ...state, used: state.used - 1 };
+  delete next.countedLease;
+  return { state: next, changed: true };
 }

@@ -3169,6 +3169,9 @@ interview-worker ---- Access 서비스 토큰 ----> K3s 쓰기 API (api.chan99k.
 > **ADR-049 가 대체 (2026-12-05).** 초대 레코드를 발급 뒤 아무도 다시 쓰지 않고 바뀌는 상태를 초대별 DO `InviteState` 의 필드로 옮기면서,
 > 이 개정의 닫힘 표시와 `InviteClosure` 포트는 걷어 낸다(구현 C9K-500, C9K-501). 구현 전까지는 위 동작이 그대로다.
 
+> **구현 (C9K-500).** `ChatKeyGate` 를 `InviteState` 로, 바인딩 `CHAT_GATE` 를 `INVITE_STATE` 로 rename(마이그레이션 tag v3)하고 바뀌는 상태를
+> 필드마다 나눴다(ADR-049 결정 2, 포트 `InviteStateStore`). 유스케이스 이동과 닫힘 표시 걷어 내기는 C9K-501 이다.
+
 **기각**
 
 - **KV 위에서 조건부 쓰기를 흉내 내기**: 낡은 읽기 때문에 원리적으로 막지 못한다.
