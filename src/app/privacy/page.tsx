@@ -35,7 +35,7 @@ export default function PrivacyPage() {
         >
           개인정보 처리방침
         </h1>
-        <p className="mt-4 text-[var(--text-secondary)]">작성일 2026-12-04</p>
+        <p className="mt-4 text-[var(--text-secondary)]">작성일 2026-12-05</p>
       </header>
 
       <div className="prose mt-10" style={{ wordBreak: "keep-all" }}>
@@ -89,6 +89,10 @@ export default function PrivacyPage() {
           </li>
           <li>초대 링크의 기록과 동의한 시각: 초대 링크가 만료된 날부터 {days} 뒤에 지웁니다.</li>
           <li>초대 링크마다의 질문 간격과 사용 횟수: 마지막 질문부터 {days} 뒤에 지웁니다.</li>
+          <li>
+            삭제 표시: 운영자가 초대 링크를 막거나 기록을 지우면, 그 뒤에 들어온 요청이 기록을 되살리지 않도록 초대 링크의
+            식별자와 그 시각을 남기고 {days} 뒤에 지웁니다.
+          </li>
           <li>
             달마다의 채팅 비용 합계는 초대 링크와 이어지지 않는 숫자라 기한 없이 보관합니다.
           </li>
