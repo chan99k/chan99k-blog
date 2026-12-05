@@ -236,7 +236,7 @@ terms:
     note: >
       코드에서는 초대 레코드를 ReviewerKeyRecord(role reviewer)로, 저장 위치를 KEYS KV 의 invite:<uuid> 로 부른다.
       발급은 workers/interview/scripts/mint-invite.mjs 다. 회수와 손 수정 규칙은 .claude/rules/ops.md 를 따른다.
-      ADR-049(구현 C9K-500, C9K-501) 뒤에는 발급 뒤 아무도 레코드를 다시 쓰지 않는다. 기한 연장과 열람 등급 변경은 새 링크로 한다.
+      ADR-049(구현 C9K-500, C9K-501) 뒤에는 발급 뒤 운영 경로(워커, 운영 화면)가 레코드를 다시 쓰지 않는다. 예외는 비상 손 회수 하나다. 기한 연장과 열람 등급 변경은 새 링크로 한다.
       만료는 토큰과 레코드에 같은 값이 실리고 판정의 정본은 레코드다. 초대 링크 module 은 초대받은 사람의 링크만 맡고,
       소유자 키는 인증 쪽이 읽으며 채팅 기록(DRILLS chat-turn:)은 지우기만 조율한다.
     code: workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord), workers/interview/src/infrastructure/kv/KvKeyStore.ts (KEYS invite:<uuid>)
@@ -317,7 +317,7 @@ terms:
       - sensitive  # 민감 자료
     note: >
       등급이 없는 기존 초대는 포트폴리오로 본다. 바꾸려면 새 링크를 발급한다(ADR-049 결정 5, 8).
-      영문 값 이름과 글 표시, 보여 주는 방식은 C9K-498 에서 정한다. 아직 코드가 없다.
+      글 표시와 보여 주는 방식은 C9K-498 에서 정한다. 아직 코드가 없다.
 
   # ── 예산 (ADR-024, ADR-045 결정 6, ADR-046) ─────────────────
 
