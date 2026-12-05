@@ -107,6 +107,8 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
   (문서만 바뀐 push) 그 앞의 마지막 실행을 본다. `next build` 와 `check-draft-leak` 은 `test.yml` 범위 밖이다. 배포 워크플로는 `npm run build` 로 둘 다 돌리고, 로컬 비상 배포와 커밋 전 검사에서는 로컬 `npm run build` 책임이다
 - 롤백은 워크플로에 main 의 이전 커밋 sha 를 넣어 배포한다. 다만 배포 워크플로가 main 에 들어오기 전 커밋은
   렌더링 스크립트가 없어 실패한다. 그보다 오래된 상태는 로컬 `npm run deploy -- --allow-unsynced` 로 되돌린다
+- C9K-500(마이그레이션 v3, `ChatKeyGate` 를 `InviteState` 로 rename) 이전 커밋으로 되돌리려면 sha 롤백이 아니라 v4 로 반대 방향
+  `renamed_classes` 를 더한 새 커밋을 배포한다. 이미 적용된 v3 를 모르는 옛 설정으로는 되돌릴 수 없다
 - Pages 프로젝트(`chan99k-blog`)는 남겨둔다. 도메인을 되돌리는 것이 Worker 자체를 피하는 마지막 롤백 경로다
 
 ## 커밋 메시지

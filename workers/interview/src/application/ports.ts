@@ -442,8 +442,12 @@ export interface InviteStateStore {
   recordConsent(keyId: string, items: readonly ConsentItem[], now: Date, expiresAt: string): Promise<ChatConsent>;
   /** 회수한다. 처음 회수한 시각을 남기고 되돌리지 않는다 */
   revoke(keyId: string, now: Date, expiresAt: string): Promise<void>;
-  /** 포기한 턴을 되돌린다. 0 아래로 내려가지 않고, 줄이 지워진 뒤면 아무것도 하지 않는다 */
-  refundTurn(keyId: string): Promise<void>;
+  /**
+   * 포기한 턴을 되돌린다. 턴마다 한 번이다: lease 가 마지막으로 사용 턴 수를 올린 잠금(release 의 consumed)일 때만 하나 내린다.
+   * 같은 턴을 두 번 되돌리거나 세지 않은 턴을 되돌려도 다른 턴 몫은 깎이지 않는다. 줄이 지워진 뒤면 아무것도 하지 않는다.
+   * 되돌렸는가를 돌려준다
+   */
+  refundTurn(keyId: string, lease: string): Promise<boolean>;
   /** 운영 화면의 "기록 지우기". 줄과 쓴 턴 수만 비우고 방문 시각, 동의, 회수는 남긴다 */
   reset(keyId: string): Promise<void>;
   /** "초대 레코드까지 지우기". 상태를 모두 지운다 */

@@ -54,7 +54,7 @@ describe("POST /api/invite/verify", () => {
     expect(body.firstVisit).toBe(true);
   });
 
-  it("남은 턴은 줄(ChatKeyGate)이 센 값을 하한으로 센다. 채팅 상태와 같은 숫자다 (C9K-487)", async () => {
+  it("남은 턴은 줄(InviteState)이 센 값을 하한으로 센다. 채팅 상태와 같은 숫자다 (C9K-487)", async () => {
     // KV 집계는 비어 있고 줄만 두 턴을 셌다(KV 가 방금 쓴 키를 늦게 보이는 상황)
     const gate = durableChatGate(env.INVITE_STATE!);
     for (let i = 0; i < 2; i++) {

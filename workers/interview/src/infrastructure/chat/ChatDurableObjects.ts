@@ -10,7 +10,7 @@ import type {
   InviteStateStore,
 } from "../../application/ports";
 import { budgetMonthOf, canReserve } from "../../domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, gateRetainUntilMs, holdsLease, released, type GateState } from "../../domain/chat/ChatGate";
+import { acquired, gateRefusal, gateRetainUntilMs, holdsLease, refunded, released, type GateState } from "../../domain/chat/ChatGate";
 import { withConsent, type ChatConsent, type ConsentItem } from "../../domain/chat/Consent";
 import { RETENTION_DAYS } from "../../domain/chat/Retention";
 
@@ -91,13 +91,16 @@ export class InviteState extends DurableObject {
   }
 
   /**
-   * 포기한 턴을 되돌린다(쓴 턴 수의 정본은 이 카운트다, C9K-492). 0 아래로 내려가지 않는다.
-   * 줄이 지워진 뒤(reset)에 오면 아무것도 하지 않는다. 지운 뒤에 상태를 다시 만들지 않는다
+   * 포기한 턴을 되돌린다(쓴 턴 수의 정본은 이 카운트다, C9K-492). 턴마다 한 번이다: 마지막으로 센 잠금(countedLease)과 같을 때만
+   * 하나 내린다(ChatGate.refunded). 줄이 지워진 뒤(reset)에 오면 아무것도 하지 않는다. 지운 뒤에 상태를 다시 만들지 않는다.
+   * 되돌렸는가를 돌려준다
    */
-  async refundTurn(): Promise<void> {
+  async refundTurn(lease: string): Promise<boolean> {
     const state = await this.ctx.storage.get<GateState>(KEY.gate);
-    if (!state || state.used <= 0) return;
-    await this.ctx.storage.put(KEY.gate, { ...state, used: state.used - 1 });
+    if (!state) return false;
+    const result = refunded(state, lease);
+    if (result.changed) await this.ctx.storage.put(KEY.gate, result.state);
+    return result.changed;
   }
 
   /** 방문을 적는다. 처음 시각은 한 번만 적고 최근 시각은 매번 바꾼다 */
@@ -184,6 +187,7 @@ export class InviteState extends DurableObject {
    * 지우기 알람을 남은 상태에 맞춘다. 만료를 알면 만료 + 90일이다(초대 레코드와 같은 기한, ADR-045 결정 4).
    * 만료를 모르는 줄은 마지막 질문 + 90일, 닫힘 표시는 남긴 때 + 90일이고, 여럿이면 가장 늦은 쪽이다.
    * 만료를 아는 초대는 만료 뒤에 질문할 수 없어 줄의 기한이 만료 + 90일을 넘지 않는다.
+   * 셋 다 없는데 상태가 남았으면(만료를 읽지 못한 방문, 동의, 회수) 지금 + 90일이다.
    * 남은 상태가 하나도 없으면 알람과 저장소를 비운다
    */
   private async retain(): Promise<void> {
@@ -201,7 +205,8 @@ export class InviteState extends DurableObject {
     if (expiresAt !== undefined) candidates.push(expiresAt + retention);
     if (lastAskedAt !== undefined) candidates.push(gateRetainUntilMs(lastAskedAt, RETENTION_DAYS));
     if (closedAt !== undefined) candidates.push(closedAt + retention);
-    if (candidates.length === 0) return;
+    // 만료를 읽지 못한 채 방문, 동의, 회수만 남은 경우. 기한 없이 남지 않게 지금부터 90일에 지운다
+    if (candidates.length === 0) candidates.push(Date.now() + retention);
     const until = Math.max(...candidates);
     if ((await this.ctx.storage.getAlarm()) !== until) await this.ctx.storage.setAlarm(until);
   }
@@ -363,7 +368,7 @@ export function durableInviteState(namespace: DurableObjectNamespace<InviteState
     recordVisit: (keyId, now, expiresAt) => stub(keyId).recordVisit(now.getTime(), Date.parse(expiresAt)),
     recordConsent: (keyId, items, now, expiresAt) => stub(keyId).recordConsent([...items], now.getTime(), Date.parse(expiresAt)),
     revoke: (keyId, now, expiresAt) => stub(keyId).revoke(now.getTime(), Date.parse(expiresAt)),
-    refundTurn: (keyId) => stub(keyId).refundTurn(),
+    refundTurn: (keyId, lease) => stub(keyId).refundTurn(lease),
     reset: (keyId) => stub(keyId).reset(),
     erase: (keyId) => stub(keyId).erase(),
   };

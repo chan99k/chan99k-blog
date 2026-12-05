@@ -470,18 +470,43 @@ describe("InviteState(Durable Object): 초대 링크의 바뀌는 상태 (C9K-50
     });
   });
 
-  it("포기한 턴은 되돌리고 0 아래로 내려가지 않는다. 줄이 없으면 상태를 만들지 않는다", async () => {
+  it("포기한 턴은 턴마다 한 번만 되돌린다. 다른 턴, 세지 않은 턴, 두 번째 되돌리기는 깎지 않는다", async () => {
     const key = fresh();
     const stub = stubOf(key);
-    await store().refundTurn(key);
+    // 줄이 없으면 상태를 만들지 않는다
+    expect(await store().refundTurn(key, "nothing")).toBe(false);
     await runInDurableObject(stub, async (_i, s) => expect((await s.storage.list()).size).toBe(0));
-    const got = await stub.acquire(Date.UTC(2030, 0, 2));
-    if (!got.ok) throw new Error("줄에 서지 못했다");
-    await stub.release(got.lease, true);
+    const a = await stub.acquire(Date.UTC(2030, 0, 2));
+    if (!a.ok) throw new Error("줄에 서지 못했다");
+    await stub.release(a.lease, true);
+    const b = await stub.acquire(Date.UTC(2030, 0, 3));
+    if (!b.ok) throw new Error("줄에 서지 못했다");
+    await stub.release(b.lease, true);
+    // 세지 않은 턴(consumed=false)은 되돌릴 몫이 없다
+    const c = await stub.acquire(Date.UTC(2030, 0, 4));
+    if (!c.ok) throw new Error("줄에 서지 못했다");
+    await stub.release(c.lease, false);
+    expect(await stub.used()).toBe(2);
+    expect(await store().refundTurn(key, c.lease)).toBe(false);
+    // 앞 턴(a)은 마지막으로 센 턴이 아니라 되돌리지 않는다
+    expect(await store().refundTurn(key, a.lease)).toBe(false);
+    expect(await store().refundTurn(key, b.lease)).toBe(true);
+    // 같은 턴의 재시도
+    expect(await store().refundTurn(key, b.lease)).toBe(false);
     expect(await stub.used()).toBe(1);
-    await store().refundTurn(key);
-    await store().refundTurn(key);
-    expect(await stub.used()).toBe(0);
+  });
+
+  it("만료를 읽지 못한 채 방문만 남으면 지금 + 90일에 지운다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const before = Date.now();
+    await store().recordVisit(key, t("2030-01-03T00:00:00Z"), "not-a-date");
+    await runInDurableObject(stub, async (_i, s) => {
+      const alarm = await s.storage.getAlarm();
+      expect(alarm).not.toBeNull();
+      expect(alarm!).toBeGreaterThanOrEqual(before + 90 * DAY);
+      expect(alarm!).toBeLessThanOrEqual(Date.now() + 90 * DAY);
+    });
   });
 
   it("ChatKeyGate 때 저장된 gate 값을 그대로 읽는다 (배포 뒤 호환)", async () => {
@@ -499,5 +524,20 @@ describe("InviteState(Durable Object): 초대 링크의 바뀌는 상태 (C9K-50
     expect(await stub.used()).toBe(4);
     await store().recordVisit(key, t("2030-01-11T00:00:00Z"), EXPIRES);
     expect((await store().read(key)).used).toBe(4);
+  });
+
+  it("ChatKeyGate 때 남긴 닫힘 표시를 읽고, reset 뒤 알람은 표시를 남긴 때 + 90일이다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const at = Date.UTC(2030, 0, 10);
+    await runInDurableObject(stub, async (_i, s) => {
+      await s.storage.put("gate", { used: 2, lastAskedAt: at - 5 * DAY });
+      await s.storage.put("closed", { kind: "removed", at });
+    });
+    expect(await durableInviteClosure(ns()).read(key)).toBe("removed");
+    await stub.reset();
+    expect(await durableInviteClosure(ns()).read(key)).toBe("removed");
+    expect(await stub.used()).toBe(0);
+    await runInDurableObject(stub, async (_i, s) => expect(await s.storage.getAlarm()).toBe(at + 90 * DAY));
   });
 });

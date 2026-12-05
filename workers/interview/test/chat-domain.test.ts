@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assembleAnswer, isValidAnswer, type ChatAnswer } from "../src/domain/chat/ChatAnswer";
 import { MIN_INTERVAL_MS, checkQuestion, trimHistory } from "../src/domain/chat/ChatLimits";
-import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, gateRefusal, gateRetainUntilMs, released } from "../src/domain/chat/ChatGate";
+import { GATE_LEASE_MS, TURN_DEADLINE_MS, acquired, gateRefusal, gateRetainUntilMs, refunded, released } from "../src/domain/chat/ChatGate";
 import { escapeVisitorText, renderBundle, renderSections, renderSelection, renderUserTurn } from "../src/domain/chat/ChatPrompt";
 import {
   MAX_SELECTION_PARAGRAPH_CHARS,
@@ -199,6 +199,18 @@ describe("초대 링크의 줄 (PR #44 리뷰 H1)", () => {
   it("다른 잠금으로 풀려고 하면 아무 일도 없다(늦게 온 옛 턴이 새 턴의 잠금을 풀지 못한다)", () => {
     const s = acquired({ used: 0 }, "new", T);
     expect(released(s, "old", true)).toEqual(s);
+  });
+
+  it("되돌리기는 마지막으로 센 잠금에만 한 번 일한다 (C9K-500)", () => {
+    const s = released(acquired({ used: 3 }, "l1", T), "l1", true);
+    expect(s.countedLease).toBe("l1");
+    expect(refunded(s, "other")).toEqual({ state: s, changed: false });
+    const once = refunded(s, "l1");
+    expect(once.changed).toBe(true);
+    expect(once.state.used).toBe(3);
+    expect(refunded(once.state, "l1").changed).toBe(false);
+    // 세지 않은 턴은 표시를 남기지 않는다
+    expect(released(acquired({ used: 3 }, "l2", T), "l2", false).countedLease).toBeUndefined();
   });
 });
 
