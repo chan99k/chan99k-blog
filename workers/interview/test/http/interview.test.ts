@@ -412,7 +412,7 @@ describe("면접 경로의 접근 제한 (tier 격리)", () => {
     const res = await post(`/sessions/${id}/messages`, { cookie: reviewerCookie }, { content: "안녕하세요" });
     expect(res.status).toBe(403);
     expect((await res.json() as { error: string }).error).toBe("ACCESS_FORBIDDEN");
-    expect(await containerFor(env).usage.read(REVIEWER)).toEqual({ total: 0 });
+    expect((await containerFor(env).inviteLinks.find(REVIEWER))?.used ?? 0).toBe(0);
     const sess = await env.SESSIONS.get<{ turnCount: number }>(`sess:${id}`, "json");
     expect(sess?.turnCount).toBe(0);
   });

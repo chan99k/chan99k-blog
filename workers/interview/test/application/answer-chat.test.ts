@@ -10,18 +10,18 @@ import type {
   KeyStore,
   Notifier,
   PublicCorpus,
-  UsageCounter,
 } from "../../src/application/ports";
 import { answerChat, type ChatStreamEvent } from "../../src/application/usecases/AnswerChat";
 import { readChatStatus, recordChatConsent } from "../../src/application/usecases/ChatConsent";
 import type { KeyRecord, ReviewerKeyRecord } from "../../src/domain/access/KeyRecord";
 import { CHAT_BUDGET_KRW, canReserve } from "../../src/domain/budget/BudgetPolicy";
-import { acquired, gateRefusal, holdsLease, released, type GateState } from "../../src/domain/chat/ChatGate";
+import { acquired } from "../../src/domain/chat/ChatGate";
 import type { ChatTurnRecord } from "../../src/domain/chat/ChatRecord";
 import { TURN_RESERVE_KRW, turnReserveKrw } from "../../src/domain/chat/Estimates";
 import type { UnansweredQuestion } from "../../src/domain/chat/Unanswered";
 import { AppError } from "../../src/errors";
 import { BUNDLE, RETRY_DOC } from "../fixtures/chat";
+import { inviteWorld } from "../fixtures/invite";
 
 const NOW = new Date("2026-12-03T03:00:00Z");
 const KEY = "invite:abc";
@@ -63,29 +63,21 @@ function world(opts: {
   hang?: boolean;
   /** true 면 모델이 답하는 동안 운영자가 이 링크의 기록을 지운다(줄의 상태가 사라진다) */
   resetGateDuringTurn?: boolean;
+  /** true 면 초대 링크 상태에 회수가 있다(운영 화면의 회수) */
+  revokedInState?: boolean;
 } = {}) {
-  const records = new Map<string, KeyRecord>();
   const record = opts.record === undefined ? reviewer() : opts.record;
-  if (record) records.set(record.key, record);
-  const keys: KeyStore = {
-    find: async (k) => records.get(k) ?? null,
-    save: async (r) => void records.set(r.key, r),
-  };
-
-  let used = opts.used ?? 0;
-  const receipts = new Set<string>();
-  const usage: UsageCounter = {
-    read: async () => ({ total: used }),
-    consume: async () => {
-      used += 1;
-      const r = `r${used}`;
-      receipts.add(r);
-      return r;
-    },
-    release: async (r) => {
-      if (receipts.delete(r)) used -= 1;
-    },
-  };
+  // 키 레코드, 초대 링크 상태(쓴 턴 수, 회수, 동의), 줄은 InviteState 와 같은 규칙의 메모리 세계다(fixtures/invite.ts).
+  // DO 어댑터는 test/chat-adapters.test.ts 가 본다
+  const iw = inviteWorld(record ? [record] : []);
+  const records = iw.records;
+  const keys: KeyStore = iw.keys;
+  const stateKey = record?.key ?? KEY;
+  iw.setUsed(stateKey, opts.used ?? opts.gateUsed ?? 0);
+  const gateOf = () => iw.states.get(stateKey)?.gate ?? { used: 0 };
+  if (opts.lastAskedAt) iw.states.get(stateKey)!.gate = { ...gateOf(), lastAskedAt: Date.parse(opts.lastAskedAt) };
+  if (opts.busy) iw.states.get(stateKey)!.gate = acquired(gateOf(), "someone-else", NOW.getTime());
+  if (opts.revokedInState) iw.states.get(stateKey)!.revokedAt = "2026-12-02T00:00:00Z";
 
   const ledgerEntries = new Map<string, number>();
   let seq = 0;
@@ -117,25 +109,12 @@ function world(opts: {
     };
   }
 
-  // 줄은 도메인 규칙(ChatGate.ts)을 그대로 쓰는 메모리 구현이다. DO 어댑터는 test/chat-adapters.test.ts 가 본다
-  let gateState: GateState = { used: opts.gateUsed ?? 0, ...(opts.lastAskedAt ? { lastAskedAt: Date.parse(opts.lastAskedAt) } : {}) };
-  if (opts.busy) gateState = acquired(gateState, "someone-else", NOW.getTime());
-  const releases: { lease: string; consumed: boolean }[] = [];
-  let leaseSeq = 0;
+  const releases: string[] = [];
   const chatGate: ChatGate = {
-    acquire: async (_k, now) => {
-      const refusal = gateRefusal(gateState, now.getTime());
-      if (refusal) return { ok: false, reason: refusal };
-      const lease = `lease${++leaseSeq}`;
-      const used = gateState.used;
-      gateState = acquired(gateState, lease, now.getTime());
-      return { ok: true, lease, used };
-    },
-    release: async (_k, lease, consumed) => {
-      releases.push({ lease, consumed });
-      const held = holdsLease(gateState, lease);
-      gateState = released(gateState, lease, consumed);
-      return held;
+    acquire: iw.gate.acquire,
+    release: async (k, lease) => {
+      releases.push(lease);
+      return iw.gate.release(k, lease);
     },
   };
   const budget: BudgetLedger = { spent: async () => opts.interviewSpent ?? 0, accrue: async () => undefined };
@@ -159,7 +138,8 @@ function world(opts: {
     call: async ({ signal, ...req }) => {
       calls.push(structuredClone(req));
       signals.push(signal);
-      if (opts.resetGateDuringTurn) gateState = { used: 0 };
+      // 운영자의 기록 지우기가 줄을 비웠다(InviteState.reset)
+      if (opts.resetGateDuringTurn) delete iw.states.get(stateKey)?.gate;
       const round = rounds.shift() ?? [];
       if (round instanceof Error) throw round;
       return (async function* () {
@@ -192,8 +172,9 @@ function world(opts: {
   const notifier: Notifier = { notify: async (m) => void alerts.push(m.text) };
 
   return {
-    deps: { keys, usage, budget, chatLedger, chatGate, publicCorpus, chatModel, chatRecords, notifier },
-    gate: () => gateState,
+    deps: { keys, inviteLinks: iw.links, budget, chatLedger, chatGate, publicCorpus, chatModel, chatRecords, notifier },
+    iw,
+    gate: gateOf,
     untils,
     releases,
     ceilings,
@@ -205,7 +186,7 @@ function world(opts: {
     unanswered,
     alerts,
     records,
-    used: () => used,
+    used: () => gateOf().used,
     ledger: () => [...ledgerEntries.entries()],
   };
 }
@@ -235,7 +216,7 @@ describe("answerChat: 모델을 부르기 전에 끝나는 거절 (턴과 예산
     ["한 항목만 동의", { record: reviewer({ consent: { transferAt: "x" } }) }, "CONSENT_REQUIRED", 403],
     ["5초 안의 두 번째 질문", { lastAskedAt: new Date(NOW.getTime() - 4999).toISOString() }, "TOO_SOON", 429],
     ["같은 초대 링크의 질문이 처리 중", { busy: true }, "CHAT_BUSY", 429],
-    ["줄이 센 사용 턴이 한도에 닿음(KV 집계가 늦어도)", { gateUsed: 15 }, "RATE_LIMITED", 429],
+    ["상태에서 회수된 초대", { revokedInState: true }, "RATE_LIMITED", 429],
     ["면접이 월 상한을 다 씀(합계 15,000원)", { interviewSpent: 15000 }, "BUDGET_EXCEEDED", 503],
     ["채팅 몫 소진", { chatSpent: CHAT_BUDGET_KRW - TURN_RESERVE_KRW + 1 }, "BUDGET_EXCEEDED", 503],
     ["공개 자료 없음", { bundle: null }, "CHAT_UNAVAILABLE", 503],
@@ -251,7 +232,6 @@ describe("answerChat: 모델을 부르기 전에 끝나는 거절 (턴과 예산
     expect(w.ledger().filter(([k]) => k !== "seed")).toEqual([]);
     // 줄에 섰다가 거절됐으면 줄을 비웠다(턴은 쓰지 않았다). 남의 잠금(busy 경우)은 그대로다
     expect(w.gate().lease ?? "").not.toMatch(/^lease/);
-    expect(w.releases.every((x) => !x.consumed)).toBe(true);
   });
 
   it.each([
@@ -500,7 +480,7 @@ describe("answerChat: 방문자가 끊은 턴 (PR #44 리뷰 M1)", () => {
     expect(w.ledger().map(([, v]) => v)).toEqual([2800]);
     expect(w.used()).toBe(0);
     expect(w.turns).toEqual([]);
-    expect(w.releases).toEqual([{ lease: "lease1", consumed: false }]);
+    expect(w.releases).toEqual(["lease1"]);
   });
 
   it("턴 전체 마감이 지나면 상류를 끊고 환불한다 (PR #44 재리뷰 N4)", async () => {
@@ -535,7 +515,7 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
     await drain((ok[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof ask>>>).value.events);
   });
 
-  it("끝난 턴은 줄을 비우고 사용 턴 수를 올린다. 5초 뒤에는 다시 받는다", async () => {
+  it("끝난 턴은 줄을 비우고 쓴 턴 수가 하나 오른 채 남는다. 5초 뒤에는 다시 받는다", async () => {
     const w = world({ rounds: [[{ type: "text", text: "a [[b1]]" }], [{ type: "text", text: "b [[b1]]" }]] });
     await drain((await ask(w)).events);
     expect(w.gate()).toMatchObject({ used: 1 });
@@ -545,15 +525,15 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
     expect(w.gate().used).toBe(2);
   });
 
-  it("처리 중 모델이 실패하면 줄을 비우고 턴을 세지 않는다", async () => {
+  it("처리 중 모델이 실패하면 줄을 비우고 센 턴을 되돌린다", async () => {
     const w = world({ rounds: [new AppError("CLAUDE_API_ERROR", 502, "x")] });
     await rejection(ask(w));
     expect(w.gate().lease).toBeUndefined();
     expect(w.gate().used).toBe(0);
-    expect(w.releases).toEqual([{ lease: "lease1", consumed: false }]);
+    expect(w.releases).toEqual(["lease1"]);
   });
 
-  it("스트림 도중 실패와 끊김 뒤에도 줄이 비고 턴을 세지 않는다", async () => {
+  it("스트림 도중 실패와 끊김 뒤에도 줄이 비고 센 턴을 되돌린다", async () => {
     const failing = world({ rounds: [[usageOf(10, 0)]], midStreamFailure: true });
     await expect(drain((await ask(failing)).events)).rejects.toThrow();
     expect(failing.gate().lease).toBeUndefined();
@@ -619,7 +599,7 @@ describe("answerChat: 처리 중에 기록을 지웠을 때 (C9K-471)", () => {
 });
 
 describe("동의와 상태", () => {
-  it("동의는 레코드를 읽어 그 위에 얹는다(방문 기록을 지우지 않는다)", async () => {
+  it("동의는 초대 링크 상태에 쓰고 KV 레코드는 다시 쓰지 않는다 (ADR-049)", async () => {
     const w = world({ record: reviewer({ consent: undefined }) });
     const status = await recordChatConsent(w.deps, { key: KEY, items: ["transfer", "records"], now: NOW });
     expect(status).toEqual({
@@ -630,7 +610,9 @@ describe("동의와 상태", () => {
       canAsk: true,
       turnsRemaining: 15,
     });
-    expect(w.records.get(KEY)).toMatchObject({ firstSeenAt: "2026-12-01T01:00:00Z", consent: { transferAt: NOW.toISOString() } });
+    expect(w.iw.states.get(KEY)?.consent).toEqual({ transferAt: NOW.toISOString(), recordsAt: NOW.toISOString() });
+    expect(w.records.get(KEY)).toEqual(reviewer({ consent: undefined }));
+    expect(w.iw.control.kvWrites).toBe(0);
   });
 
   it("한 항목만 동의하면 자유 질문은 닫혀 있다", async () => {
@@ -743,7 +725,6 @@ describe("answerChat: 선택 첨부 (조각 6, C9K-433)", () => {
     expect(w.used()).toBe(0);
     expect(w.ledger()).toEqual([]);
     expect(w.gate().lease).toBeUndefined();
-    expect(w.releases.every((x) => !x.consumed)).toBe(true);
   });
 
   it("고른 문단을 모델이 인용해도 턴 기록의 cites 에는 남기지 않는다 (C9K-472)", async () => {

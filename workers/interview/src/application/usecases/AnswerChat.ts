@@ -53,13 +53,13 @@ import type {
   KeyStore,
   Notifier,
   PublicCorpus,
-  UsageCounter,
 } from "../ports";
+import type { InviteLinks } from "./InviteLinks";
 import { enterInviteTurn } from "./InviteTurn";
 
 export interface AnswerChatDeps {
   keys: KeyStore;
-  usage: UsageCounter;
+  inviteLinks: Pick<InviteLinks, "find" | "countTurn" | "refundTurn">;
   /** 면접 몫. 합계 상한을 보려고 읽기만 한다 */
   budget: BudgetLedger;
   chatLedger: ChatLedger;

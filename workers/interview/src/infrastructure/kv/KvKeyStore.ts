@@ -1,25 +1,17 @@
 import type { KeyRecord, ReviewerKeyRecord } from "../../domain/access/KeyRecord";
-import { inviteRecordRetainUntil } from "../../domain/chat/Retention";
 import type { InviteDirectory, KeyStore } from "../../application/ports";
 import { listKeyNames } from "./counters";
 
-/** KV expiration 은 지금부터 60초 뒤보다 이를 수 없다 */
-const MIN_AHEAD_SEC = 60;
-
+/**
+ * KEYS 의 키 레코드. 쓰기는 owner 레코드뿐이고 기한을 걸지 않는다. 초대 레코드는 발급 스크립트(scripts/mint-invite.mjs)가
+ * 만료 90일 뒤의 기한을 붙여 쓰고(ADR-045 결정 4, 계산의 SSOT 는 domain/chat/Retention.ts 의 inviteRecordRetainUntil),
+ * 워커는 다시 쓰지 않는다(ADR-049)
+ */
 export function kvKeyStore(keys: KVNamespace): KeyStore {
   return {
     find: (key) => keys.get<KeyRecord>(key, "json"),
-    // 초대 레코드는 만료 90일 뒤에 KV 가 지운다(ADR-045 결정 4). 만료 판정은 여전히 expiresAt 이 하고,
-    // 지우는 시각이 만료보다 90일 늦어서 만료된 링크는 그동안 "만료됨"으로 보인다.
-    // owner 레코드에는 기한을 걸지 않는다.
     save: async (record) => {
-      if (record.role !== "reviewer") {
-        await keys.put(record.key, JSON.stringify(record));
-        return;
-      }
-      const until = inviteRecordRetainUntil(record.expiresAt, new Date());
-      const expiration = Math.max(Math.floor(until.getTime() / 1000), Math.floor(Date.now() / 1000) + MIN_AHEAD_SEC);
-      await keys.put(record.key, JSON.stringify(record), { expiration });
+      await keys.put(record.key, JSON.stringify(record));
     },
   };
 }

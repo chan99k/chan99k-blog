@@ -41,7 +41,8 @@ export async function throwFromResponse(res: Response): Promise<never> {
 
 /**
  * 초대 링크 검증. 성공하면 서버가 세션 쿠키를 심는다(HttpOnly라 여기선 못 읽는다).
- * turnsRemaining 은 이번 방문의 첫 답변 전 남은 횟수다. 모양이 다르면 null(모름).
+ * turnsRemaining 은 이번 방문의 첫 답변 전 남은 횟수다. 모양이 다르면 null(모름). 서버가 초대 링크 상태를 읽지 못해
+ * 쓴 턴 수를 모를 때도 null 을 보낸다(C9K-501). 화면은 이 값을 남은 횟수로 단정하지 않는다(채팅바는 /api/chat/status 의 값을 쓴다).
  */
 export async function verifyInvite(
   invite: string,
@@ -215,7 +216,7 @@ const MESSAGES: Record<InterviewErrorCode, string> = {
   CHAT_BUSY: "앞의 질문에 답하는 중입니다. 답이 끝난 뒤에 보내 주세요.",
   CHAT_UNAVAILABLE: "답에 쓸 공개 자료가 아직 없습니다. 검색과 미리 쓴 답은 쓸 수 있습니다.",
   INVITE_NOT_FOUND: "그 초대 링크의 레코드가 없습니다.",
-  REVOKE_UNCONFIRMED: "회수가 확인되지 않아 아무것도 지우지 않았습니다. 잠시 뒤 다시 시도해 주세요.",
+  INVITE_STATE_UNAVAILABLE: "초대 링크 상태를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
   INTERNAL_ERROR: "오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
 };
 

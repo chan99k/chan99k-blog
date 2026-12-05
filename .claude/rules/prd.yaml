@@ -161,12 +161,13 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         - 빌드와 배포 잡 분리로 토큰 완전 격리(C9K-486 후속)
     - name: 운영 화면 (조각 8, C9K-434)
       status: in_progress  # 2026-12-04 워커 API(/api/admin/ops/*)와 화면(/write/ops). 리뷰와 배포는 소유자
-      adr: [ADR-036, ADR-045, ADR-046]
+      adr: [ADR-036, ADR-045, ADR-046, ADR-049]
       note: >
         소유자만 본다(authMiddleware + ownerOnly, 초대 쿠키는 403). 이번 달 채팅 몫과 면접 몫의 사용액, 초대 링크별 남은
-        질문 수와 인용된 글, 답하지 못한 질문(500자까지)을 보여 준다. 링크의 기록 지우기는 회수한 뒤 chat-turn, COUNTERS 집계,
-        InviteState 의 줄 상태를 지우고 초대 레코드(방문 기록)는 남긴다. 처리방침 6번의 삭제 요청은 초대 레코드까지 지운다.
-        초대 발급은 화면으로 옮기지 않았다(로컬 스크립트).
+        질문 수와 인용된 글, 답하지 못한 질문(500자까지)을 보여 준다. 초대 링크마다 세 단추가 있다(C9K-501, 초대 링크 module
+        InviteLinks): "회수만 하기"(POST .../revoke, 회수 풀기는 없다), "기록 지우기"(회수한 뒤 chat-turn 과 InviteState 의
+        줄, 쓴 턴 수를 지우고 방문 시각과 동의는 남긴다), "초대 레코드까지 지우기"(처리방침 6번의 삭제 요청, KV 레코드를 지운 것을
+        본 뒤 InviteState 상태를 모두 지운다). 어느 쪽도 KV 초대 레코드를 다시 쓰지 않는다. 초대 발급은 화면으로 옮기지 않았다(로컬 스크립트).
     - name: 초대 채팅의 모델 답 (조각 5, C9K-432)
       status: in_progress  # 2026-12-03 워커 쪽(도메인, 유스케이스, 어댑터, /api/chat/*)과 업로드. 2026-12-04 화면(동의 판, 스트리밍 답, 출처, 안내, /privacy). 배포와 CHAT_ENABLED 는 소유자
       adr: [ADR-036, ADR-038, ADR-041, ADR-042, ADR-045]
@@ -179,7 +180,9 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         질문 500자, 지난 대화 6턴, 답 600토큰, 초대 링크당 5초 간격과 처리 중 1건(Durable Object InviteState, 예전 ChatKeyGate, ADR-046).
         채팅 몫 장부도 Durable Object(ChatBudget)라 선점이 상한을 넘지 않는다. 턴 기록과 답하지 못한 질문(주 단위 날짜)은 90일 기한.
         기능 플래그 CHAT_ENABLED 가 "true" 일 때만 열린다(기본 꺼짐).
-        동의 두 항목은 초대 레코드에 남는다(/api/chat/consent). 단가, 캐시 적중, 렌더러는 추정값이다
+        동의 두 항목, 방문 시각, 회수, 쓴 턴 수는 초대 링크 상태(InviteState DO)에 남는다(ADR-049, C9K-501). KV 초대 레코드는 발급값만 갖고
+        다시 쓰지 않으며, 예전 레코드의 방문 시각, 동의, revoked 는 상태에 값이 없을 때만 대신 읽는다. 상태에 닿지 못하면 채팅은 503 으로 막고
+        초대 확인은 방문 시각 없이 성공한다. 단가, 캐시 적중, 렌더러는 추정값이다
         (workers/interview/src/domain/chat/Estimates.ts).
       remaining:
         - 동의 문구와 /privacy 문구의 소유자 확인(화면은 2026-12-04 붙였다. lib/inviteChat.ts, components/chat/ConsentPanel.tsx)
@@ -263,6 +266,11 @@ known_issues:
     severity: LOW
     action: 판정용 카운터와 추적용 집계를 분리할지 결정 (보류)
     found: 2026-08-15
+    resolved: 2026-12-05  # C9K-501 구현(배포 전)
+    resolution: >
+      ADR-049 로 쓴 턴 수의 정본을 초대 링크 상태(InviteState DO)의 카운트로 옮기고 COUNTERS turn: 영수증을 걷어 냈다.
+      카운트는 만료 + 90일까지 남아 만료된 초대도 운영 화면에서 쓴 턴 수가 보인다. list-invites.mjs 는 KV 레코드의
+      발급값과 손 회수만 보이고 쓴 턴 수는 운영 화면으로 안내한다
   - id: I5
     issue: >
       Cloudflare AI Gateway(chan99k-interview-gt)의 로그 수집이 켜져 있었다.

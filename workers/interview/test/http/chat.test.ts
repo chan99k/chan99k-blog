@@ -1,5 +1,6 @@
 import { env, SELF, fetchMock } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { durableInviteState } from "../../src/infrastructure/chat/ChatDurableObjects";
 import { sign } from "../../src/infrastructure/crypto/token";
 import { createApp } from "../../src/interfaces/http/app";
 import { containerFor } from "../../src/interfaces/http/container";
@@ -146,12 +147,12 @@ describe("인증 게이팅: 토큰 없는 자유 질문은 모델을 부르지 �
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toBe("CONSENT_REQUIRED");
     expect(modelCalls).toBe(0);
-    expect((await env.COUNTERS.list({ prefix: `turn:${NO_CONSENT}:` })).keys).toHaveLength(0);
+    expect((await durableInviteState(env.INVITE_STATE!).read(NO_CONSENT)).used).toBe(0);
   });
 });
 
 describe("동의와 상태", () => {
-  it("두 항목에 동의하면 질문이 열리고 방문 기록은 그대로다", async () => {
+  it("두 항목에 동의하면 질문이 열린다. 동의는 초대 링크 상태에 쓰고 KV 레코드는 그대로다 (ADR-049)", async () => {
     const cookie = await cookieFor(NO_CONSENT);
     const before = await SELF.fetch("https://example.com/api/chat/status", { headers: { cookie } });
     expect(await before.json()).toMatchObject({ canAsk: false, turnsRemaining: 15 });
@@ -162,21 +163,13 @@ describe("동의와 상태", () => {
       body: JSON.stringify({ transfer: true, records: true }),
     });
     expect(await res.json()).toMatchObject({ canAsk: true, consent: { transfer: true, records: true } });
-    const stored = await env.KEYS.get<{ firstSeenAt: string; consent: object }>(NO_CONSENT, "json");
+    const stored = await env.KEYS.get<{ firstSeenAt: string; consent?: object }>(NO_CONSENT, "json");
     expect(stored?.firstSeenAt).toBe("2026-12-01T00:00:00.000Z");
-    expect(stored?.consent).toBeTruthy();
-  });
-
-  it("초대 레코드는 만료 90일 뒤에 지워지도록 기한이 걸린다", async () => {
-    const cookie = await cookieFor(NO_CONSENT);
-    await SELF.fetch("https://example.com/api/chat/consent", {
-      method: "POST",
-      headers: { ...json, cookie },
-      body: JSON.stringify({ transfer: true }),
+    expect(stored?.consent).toBeUndefined();
+    expect((await durableInviteState(env.INVITE_STATE!).read(NO_CONSENT)).consent).toMatchObject({
+      transferAt: expect.any(String),
+      recordsAt: expect.any(String),
     });
-    const { keys } = await env.KEYS.list({ prefix: NO_CONSENT });
-    const expected = Math.floor((Date.parse(FUTURE) + 90 * 86400_000) / 1000);
-    expect(keys[0].expiration).toBe(expected);
   });
 });
 
@@ -222,7 +215,9 @@ describe("POST /api/chat/ask", () => {
     await Promise.all(responses.map((r) => r.text()));
     expect(statuses).toEqual([200, 429, 429, 429, 429]);
     expect(modelCalls).toBe(1);
-    expect((await env.COUNTERS.list({ prefix: `turn:${KEY}:` })).keys).toHaveLength(1);
+    expect((await durableInviteState(env.INVITE_STATE!).read(KEY)).used).toBe(1);
+    // 예전 영수증(COUNTERS turn:)은 더 쓰지 않는다
+    expect((await env.COUNTERS.list({ prefix: `turn:${KEY}:` })).keys).toHaveLength(0);
   });
 
   it("5초 안의 두 번째 질문은 429 이고 모델을 부르지 않는다", async () => {

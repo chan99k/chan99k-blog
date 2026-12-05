@@ -23,12 +23,14 @@ export interface ReviewerKeyRecord {
   /** ISO8601. 총량과 만료 중 먼저 걸리는 쪽이 이긴다 */
   expiresAt: string;
   issuedAt: string;
-  /** 최초·최근 방문 시각 (추적용, 검증 성공 시 기록) */
+  /**
+   * 아래 넷은 C9K-501 이전에 워커가 레코드에 얹어 쓰던 값이다. 지금은 발급 뒤 운영 경로(워커, 운영 화면)가 레코드를 다시 쓰지
+   * 않고(ADR-049) 바뀌는 상태는 초대 링크 상태(InviteState)에 쓴다. 남은 레코드의 값은 상태에 값이 없을 때만 대신 읽는다
+   * (InviteLink.inviteLinkOf). revoked 는 예외로 비상 손 회수(ops.md)가 지금도 쓰고, 판정은 상태의 회수와 함께 이것도 읽는다
+   */
   firstSeenAt?: string;
   lastSeenAt?: string;
-  /** 유출 시 즉시 회수. 서명된 토큰은 회수할 수 없으므로 상태는 레코드가 소유한다 */
   revoked?: boolean;
-  /** 채팅의 두 동의(ADR-045 결정 5). 회수처럼 레코드를 읽어 그 위에 얹어 쓴다 */
   consent?: ChatConsent;
 }
 

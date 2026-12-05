@@ -42,9 +42,8 @@ export interface OpsSummary {
 
 export interface EraseResult {
   keyId: string;
-  /** 지운 뒤 다시 읽었을 때 회수가 남아 있는가 */
-  revoked: boolean;
-  removed: { chatTurns: number; tallies: number; gate: "reset" | "unavailable" };
+  /** 지운 턴 기록의 수. 쓴 질문 수와 줄 상태도 함께 지운다(초대 링크 상태, 워커 InviteLinks) */
+  removed: { chatTurns: number };
   /** 초대 레코드까지 지웠을 때만 있다 */
   recordRemoved?: boolean;
 }
@@ -53,6 +52,15 @@ export async function readOpsSummary(): Promise<OpsSummary> {
   const res = await fetch(`${OPS_API}/summary`, { credentials: "include", cache: "no-store" });
   if (!res.ok) return throwFromResponse(res);
   return res.json();
+}
+
+/** 회수만 한다. 되돌리는 경로는 없다(ADR-049 결정 4). 기록은 남는다 */
+export async function revokeInvite(keyId: string): Promise<void> {
+  const res = await fetch(`${OPS_API}/invites/${encodeURIComponent(keyId)}/revoke`, {
+    method: "POST",
+    credentials: "include",
+  });
+  if (!res.ok) return throwFromResponse(res);
 }
 
 /** 이용 기록 지우기. 링크를 회수하고 방문 기록은 남긴다 */
@@ -98,10 +106,10 @@ export function stamp(iso: string | undefined): string {
   return iso ? iso.slice(0, 16).replace("T", " ") : "-";
 }
 
-/** 지운 직후 안내. KV 는 쓴 값이 곳곳에 보이기까지 시간이 걸려 목록이 예전 상태로 보일 수 있다(리뷰 M2 의 완화) */
-export const KV_DELAY_NOTICE = "KV 반영에 1분쯤 걸릴 수 있으니 잠시 뒤 새로고침해 회수 상태를 다시 확인하세요.";
-
-/** 초대 레코드까지 지운 뒤의 안내. 레코드가 없으니 회수 상태를 볼 일이 없고, 목록에 잠시 남아 보일 수만 있다(C9K-471) */
+/**
+ * 초대 레코드까지 지운 뒤의 안내. KV 는 지운 값이 곳곳에 보이기까지 시간이 걸려 목록에 잠시 남아 보일 수 있다(C9K-471).
+ * 회수와 기록 지우기는 초대 링크 상태(Durable Object)에 바로 반영되어 이런 안내가 없다(C9K-501)
+ */
 export const KV_DELAY_REMOVED_NOTICE =
   "KV 반영에 1분쯤 걸려 목록에 잠시 더 보일 수 있습니다. 1분 뒤 새로고침해도 보이면 한 번 더 지워 주세요.";
 
@@ -122,14 +130,8 @@ export function eraseConfirmMatches(typed: string, company: string): boolean {
 
 /** 지우기 결과를 화면 문장으로 바꾼다 */
 export function describeErase(result: EraseResult): string {
-  const parts = [
-    `턴 기록 ${result.removed.chatTurns}건`,
-    `집계 ${result.removed.tallies}건`,
-    result.removed.gate === "reset" ? "줄 상태" : "줄 상태(바인딩 없음)",
-  ];
-  let text = `지운 것: ${parts.join(", ")}.`;
-  if (result.recordRemoved === true) text += " 초대 레코드도 지웠습니다.";
-  if (result.recordRemoved === false) text += " 초대 레코드가 다시 보입니다. 한 번 더 지워 주세요.";
-  if (!result.revoked && result.recordRemoved !== true) text += " 회수가 남지 않았습니다. 한 번 더 지워 주세요.";
-  return `${text} ${result.recordRemoved === true ? KV_DELAY_REMOVED_NOTICE : KV_DELAY_NOTICE}`;
+  const text = `지운 것: 턴 기록 ${result.removed.chatTurns}건, 쓴 질문 수와 줄 상태.`;
+  if (result.recordRemoved === true) return `${text} 초대 레코드와 초대 링크 상태도 지웠습니다. ${KV_DELAY_REMOVED_NOTICE}`;
+  if (result.recordRemoved === false) return `${text} 링크는 회수했지만 초대 레코드가 다시 보입니다. 한 번 더 지워 주세요.`;
+  return `${text} 링크는 회수했습니다.`;
 }

@@ -5,13 +5,10 @@ import type {
   ChatGate,
   ChatLedger,
   ChatModel,
-  ChatGateAdmin,
-  ChatGateTally,
   InviteStateStore,
   ChatRecordAdmin,
   ChatRecordStore,
   ChatSpendReader,
-  InviteDirectory,
   PublicCorpus,
   CorpusReader,
   DrillSelector,
@@ -25,16 +22,11 @@ import type {
   PostStore,
   SessionRecordStore,
   SessionStore,
-  UsageAdmin,
-  UsageCounter,
 } from "../../application/ports";
-import type { InviteClosureDeps } from "../../application/usecases/InviteClosure";
+import { inviteLinks, type InviteLinks } from "../../application/usecases/InviteLinks";
 import { cloudflareAccessVerifier } from "../../infrastructure/access/CloudflareAccessVerifier";
 import {
   durableChatGate,
-  durableChatGateAdmin,
-  durableChatGateTally,
-  durableInviteClosure,
   durableInviteState,
   durableChatLedger,
   durableChatSpend,
@@ -53,7 +45,6 @@ import { kvDrillStore } from "../../infrastructure/kv/KvDrillStore";
 import { kvInviteDirectory, kvKeyStore } from "../../infrastructure/kv/KvKeyStore";
 import { kvSessionRecordStore } from "../../infrastructure/kv/KvSessionRecordStore";
 import { kvSessionStore } from "../../infrastructure/kv/KvSessionStore";
-import { kvUsageAdmin, kvUsageCounter } from "../../infrastructure/kv/KvUsageCounter";
 import { slackNotifier } from "../../infrastructure/slack/SlackNotifier";
 import type { Env } from "../../types";
 
@@ -64,7 +55,6 @@ import type { Env } from "../../types";
 export interface Container {
   keys: KeyStore;
   sessions: SessionStore;
-  usage: UsageCounter;
   budget: BudgetLedger;
   corpus: CorpusReader;
   model: InterviewerModel;
@@ -97,23 +87,13 @@ export interface Container {
    */
   chat?: ChatPorts;
   /**
-   * 초대 링크의 줄이 센 사용 턴 수(남은 턴의 하한, InviteTurn). 초대 확인과 채팅 상태가 읽는다. 채팅 플래그와 상관없이
-   * 줄 DO 바인딩이 있으면 워커가 채운다. 비어 있으면 KV 집계만 본다(로컬 연습 런타임, 바인딩 없는 환경)
+   * 초대 링크 module(ADR-049, C9K-501). 초대 확인, 채팅 상태와 동의, 초대 턴, 운영 화면이 초대 링크의 방문, 동의, 회수, 지우기,
+   * 쓴 턴 수를 모두 이것으로 다룬다. 워커는 채팅 플래그와 상관없이 늘 채운다. 상태 DO 바인딩(INVITE_STATE)이 없으면 상태가
+   * 늘 닿지 않는 module 이 된다: 초대 확인은 방문 시각 없이 성공하고 채팅과 운영 화면의 지우기는 503 이다
    */
-  gateTally?: ChatGateTally;
+  inviteLinks: InviteLinks;
   /**
-   * 운영자가 초대를 닫았다는 표시(C9K-471, KV 되살아남 M2). 초대 확인과 채팅 동의가 레코드를 쓴 뒤에 읽고, 운영 화면의 지우기가
-   * 남긴다. 줄 DO 바인딩이 있으면 워커가 채운다. 비어 있으면 표시를 보지 않는다(로컬 연습 런타임)
-   */
-  inviteClosure?: InviteClosureDeps;
-  /**
-   * 초대 링크의 바뀌는 상태(방문 시각, 동의, 회수, 쓴 턴 수. C9K-492). 줄과 같은 InviteState DO 다. 채팅 플래그와 상관없이
-   * 바인딩이 있으면 워커가 채운다. 유스케이스는 아직 읽거나 쓰지 않는다(C9K-501 에서 KV 레코드 쓰기를 이리로 옮긴다).
-   * 비어 있으면 로컬 연습 런타임이나 바인딩 없는 환경이다
-   */
-  inviteState?: InviteStateStore;
-  /**
-   * 운영 화면(조각 8, C9K-434). 채팅 기록을 읽고 초대 링크마다 지운다. 채팅 플래그와 상관없이 워커가 채운다:
+   * 운영 화면(조각 8, C9K-434). 채팅 기록을 읽는다(초대 링크마다의 회수와 지우기는 inviteLinks). 채팅 플래그와 상관없이 워커가 채운다:
    * 채팅을 끈 뒤에도 남은 기록을 보고 지울 수 있어야 한다(처리방침의 삭제 요청). 로컬 연습 런타임은 채우지 않아
    * routes/ops.ts 가 404 로 끝난다. 소유자 검사는 라우트가 한다
    */
@@ -121,11 +101,8 @@ export interface Container {
 }
 
 export interface OpsPorts {
-  invites: InviteDirectory;
-  chatRecords: ChatRecordAdmin;
-  usageAdmin: UsageAdmin;
-  /** 줄 DO 바인딩이 없으면 비어 있다 */
-  gate?: ChatGateAdmin;
+  /** 턴 기록과 답하지 못한 질문을 읽는다. 초대 링크마다의 지우기는 inviteLinks 가 한다 */
+  chatRecords: Pick<ChatRecordAdmin, "listTurns" | "listUnanswered">;
   /** 장부 DO 바인딩이 없으면 비어 있다 */
   chatSpend?: ChatSpendReader;
 }
@@ -139,10 +116,11 @@ export interface ChatPorts {
 }
 
 export function containerFor(env: Env): Container {
+  const keys = kvKeyStore(env.KEYS);
+  const chatRecordAdmin = kvChatRecordAdmin(env.DRILLS);
   return {
-    keys: kvKeyStore(env.KEYS),
+    keys,
     sessions: kvSessionStore(env.SESSIONS),
-    usage: kvUsageCounter(env.COUNTERS),
     budget: kvBudgetLedger(env.COUNTERS),
     corpus: kvCorpusReader(env.CORPUS),
     // 모델 호출만 EgressRelay를 거친다. 상류가 지역으로 거부하는 유일한 호출이고,
@@ -166,20 +144,30 @@ export function containerFor(env: Env): Container {
       ? slackNotifier(env.SLACK_DRILL_WEBHOOK_URL)
       : unconfiguredNotifier,
     chat: chatPortsFor(env),
-    ...(env.INVITE_STATE ? { gateTally: durableChatGateTally(env.INVITE_STATE) } : {}),
-    ...(env.INVITE_STATE
-      ? { inviteClosure: { marks: durableInviteClosure(env.INVITE_STATE), directory: kvInviteDirectory(env.KEYS) } }
-      : {}),
-    ...(env.INVITE_STATE ? { inviteState: durableInviteState(env.INVITE_STATE) } : {}),
+    inviteLinks: inviteLinks({
+      keys,
+      directory: kvInviteDirectory(env.KEYS),
+      state: env.INVITE_STATE ? durableInviteState(env.INVITE_STATE) : unreachableInviteState,
+      chatRecords: chatRecordAdmin,
+    }),
     ops: {
-      invites: kvInviteDirectory(env.KEYS),
-      chatRecords: kvChatRecordAdmin(env.DRILLS),
-      usageAdmin: kvUsageAdmin(env.COUNTERS),
-      ...(env.INVITE_STATE ? { gate: durableChatGateAdmin(env.INVITE_STATE) } : {}),
+      chatRecords: chatRecordAdmin,
       ...(env.CHAT_BUDGET ? { chatSpend: durableChatSpend(env.CHAT_BUDGET) } : {}),
     },
   };
 }
+
+/** 상태 DO 바인딩이 없는 환경의 상태. 모든 호출이 실패한다(초대 링크 module 이 그 실패를 장애로 다룬다) */
+const unreachableInviteState: InviteStateStore = {
+  read: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  recordVisit: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  recordConsent: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  revoke: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  countTurn: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  refundTurn: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  reset: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+  erase: () => Promise.reject(new Error("INVITE_STATE binding missing")),
+};
 
 /** 채팅이 켜져 있을 때만 포트를 만든다. 플래그와 바인딩이 모두 있어야 한다 */
 function chatPortsFor(env: Env): ChatPorts | undefined {

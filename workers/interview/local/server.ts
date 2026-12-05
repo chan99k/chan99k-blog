@@ -24,10 +24,10 @@ import {
   jsonlPostEventLog,
   localKeyStore,
   memorySessionStore,
-  memoryUsageCounter,
   OWNER_KEY,
   unsupportedDrillSelector,
   unsupportedDrillStore,
+  unsupportedInviteLinks,
   unsupportedNotifier,
   zeroBudgetLedger,
 } from "./adapters";
@@ -51,7 +51,6 @@ const SESSION_SECRET = randomBytes(32).toString("base64");
 const container: Container = {
   keys: localKeyStore(),
   sessions: memorySessionStore(),
-  usage: memoryUsageCounter(),
   budget: zeroBudgetLedger(),
   corpus: fileCorpusReader(path.join(HERE, "..", "..", "..")),
   model: cliInterviewerModel({ model: process.env.CLAUDE_MODEL, cwd: HERE }),
@@ -63,6 +62,7 @@ const container: Container = {
   candidates: memoryCandidateStore(),
   selector: unsupportedDrillSelector,
   notifier: unsupportedNotifier,
+  inviteLinks: unsupportedInviteLinks,
   // 저작 어드민(owner 전용). 워커 컨테이너(containerFor)는 이 둘을 두지 않는다 -
   // 그래서 routes/posts.ts가 프로덕션에서는 항상 404다.
   posts: filePostStore(path.join(HERE, "..", "..", "..")),

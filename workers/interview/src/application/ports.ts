@@ -1,5 +1,5 @@
-import type { KeyRecord, ReviewerKeyRecord } from "../domain/access/KeyRecord";
-import type { UsageSnapshot } from "../domain/access/UsagePolicy";
+import type { KeyRecord, OwnerKeyRecord, ReviewerKeyRecord } from "../domain/access/KeyRecord";
+import type { InviteStateView } from "../domain/access/InviteLink";
 import type { Drill } from "../domain/drill/Drill";
 import type { DrillCursor } from "../domain/drill/DrillCursor";
 import type { StuckRecord } from "../domain/drill/StuckRecord";
@@ -17,7 +17,7 @@ import type { TokenUsage } from "../domain/budget/BudgetPolicy";
 import type { DocRef, PublicBundle, PublicDoc } from "../domain/chat/PublicCorpus";
 import type { ChatTurnRecord } from "../domain/chat/ChatRecord";
 import type { UnansweredQuestion } from "../domain/chat/Unanswered";
-import type { GateRefusal } from "../domain/chat/ChatGate";
+import type { CountRefusal, GateRefusal } from "../domain/chat/ChatGate";
 import type { ChatConsent, ConsentItem } from "../domain/chat/Consent";
 
 /**
@@ -25,9 +25,14 @@ import type { ChatConsent, ConsentItem } from "../domain/chat/Consent";
  * 테스트는 in-memory 구현을 꽂아 KV·네트워크 없이 돈다.
  */
 
+/**
+ * KEYS 의 키 레코드(owner, 초대)를 읽는다. 쓰기는 owner 레코드뿐이다(소유자 첫 진입 때 만든다, AuthenticateOwner).
+ * 초대 레코드는 발급 뒤 운영 경로가 다시 쓰지 않는다(ADR-049): 발급은 로컬 스크립트(scripts/mint-invite.mjs)가,
+ * 비상 손 회수는 wrangler kv 가 한다(ops.md). 바뀌는 상태는 초대 링크 상태(InviteStateStore)에 쓴다
+ */
 export interface KeyStore {
   find(key: string): Promise<KeyRecord | null>;
-  save(record: KeyRecord): Promise<void>;
+  save(record: OwnerKeyRecord): Promise<void>;
 }
 
 export interface SessionStore {
@@ -153,27 +158,6 @@ export interface CandidateStore {
   claim(of: ArchiveRef): Promise<boolean>;
   /** "분류 중" 표시를 지운다. 이미 없어도 조용히 성공한다 */
   release(of: ArchiveRef): Promise<void>;
-}
-
-/**
- * 소비 한 건을 가리키는 영수증. 환불할 때 "아무거나 하나"가 아니라 "방금 그것"을
- * 지목하기 위해 존재한다. 접두사 조회로 되찾으려 하면 KV list의 지연 때문에 방금 쓴
- * 것이 안 보여 환불이 조용히 실패한다. 어댑터마다 형식이 다르므로 내용은 불투명하다.
- */
-export type TurnReceipt = string;
-
-export interface UsageCounter {
-  read(key: string): Promise<UsageSnapshot>;
-  /**
-   * 한 턴을 소비한다. retainUntil은 "이 집계가 언제까지 의미 있는가"라는 도메인 사실이고,
-   * 그것을 저장소 TTL로 옮기는 건 어댑터의 일이다.
-   */
-  consume(key: string, retainUntil: Date): Promise<TurnReceipt>;
-  /**
-   * 소비를 되돌린다. 모델을 부르지 못한 턴은 청구할 근거가 없다.
-   * 이미 지워졌거나 TTL로 사라진 영수증에 대해서도 조용히 성공해야 한다.
-   */
-  release(receipt: TurnReceipt): Promise<void>;
 }
 
 export interface BudgetLedger {
@@ -304,7 +288,7 @@ export interface PostEventLog {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 채팅 (ADR-045, 조각 5 C9K-432). 면접과 다른 도메인 묶음이다. 예산(BudgetLedger)과 접근(KeyStore, UsageCounter)은 공유한다
+// 채팅 (ADR-045, 조각 5 C9K-432). 면접과 다른 도메인 묶음이다. 예산(BudgetLedger)과 접근(KeyStore)은 공유한다
 // ─────────────────────────────────────────────────────────────
 
 /** CORPUS KV 의 `public:` 자료. 읽을 수 없거나 판이 다르면 null 이다 */
@@ -314,40 +298,47 @@ export interface PublicCorpus {
 }
 
 /**
+ * 채팅 몫 예산 예약 하나를 가리키는 식별자. 정산하거나 되돌릴 때 "방금 그 예약"을 지목한다. 어댑터마다 형식이 다르므로
+ * 내용은 불투명하다. 예전에는 턴 영수증(TurnReceipt)과 같은 타입이었고, 영수증을 걷어 내며(ADR-049 결정 3) 이름을 나눴다
+ */
+export type ReservationId = string;
+
+/**
  * 채팅 몫의 월 예산 장부. 실제 토큰으로 계산한 금액을 쌓는다(ADR-045 결정 6).
  * 턴을 시작할 때 추정 금액을 잡아 두고(tryReserve), 끝나면 실제 금액으로 바꾸고(settle), 실패하면 지운다(release).
  * 선점은 "상한 안인가 확인하고 잡기"를 한 번에 한다(어댑터는 전역 Durable Object 하나). 따로 하면 동시에 들어온 턴들이
  * 모두 "아직 여유 있음"을 보고 몫을 넘긴다(PR #44 리뷰 H1).
  */
 export interface ChatLedger {
-  /** 잡아 둔 금액을 포함한 지출에 costKrw 를 더해 ceilingKrw 를 넘지 않으면 잡고 영수증을 준다. 넘으면 null */
-  tryReserve(costKrw: number, now: Date, ceilingKrw: number): Promise<TurnReceipt | null>;
+  /** 잡아 둔 금액을 포함한 지출에 costKrw 를 더해 ceilingKrw 를 넘지 않으면 잡고 예약 식별자를 준다. 넘으면 null */
+  tryReserve(costKrw: number, now: Date, ceilingKrw: number): Promise<ReservationId | null>;
   /**
-   * 잡아 둔 금액을 실제 금액으로 바꾼다. 이미 지워진 영수증이어도 실제 금액은 쌓는다.
+   * 잡아 둔 금액을 실제 금액으로 바꾼다. 이미 지워진 예약이어도 실제 금액은 쌓는다.
    * 돌려주는 값은 이 턴을 빼고 본 지출(before)과 정산 뒤 지출(after)이다. 알림 비율 계산에 쓴다
    */
-  settle(receipt: TurnReceipt, costKrw: number): Promise<{ beforeKrw: number; afterKrw: number }>;
+  settle(reservation: ReservationId, costKrw: number): Promise<{ beforeKrw: number; afterKrw: number }>;
   /** 잡아 둔 금액을 지운다(환불). 이미 없어도 조용히 성공한다 */
-  release(receipt: TurnReceipt): Promise<void>;
+  release(reservation: ReservationId): Promise<void>;
 }
 
 export type GateAcquired = { ok: true; lease: string; used: number };
 export type GateRefused = { ok: false; reason: GateRefusal };
 
 /**
- * 초대 링크(keyId)마다 채팅 턴을 한 줄로 세운다(PR #44 리뷰 H1). 처리 중인 턴은 하나뿐이고, 5초 간격과
- * 사용 턴 수를 함께 지킨다. 어댑터는 초대 링크마다 하나인 Durable Object 다. owner 도 같은 줄을 선다.
+ * 초대 링크(keyId)마다 채팅 턴을 한 줄로 세운다(PR #44 리뷰 H1). 처리 중인 턴은 하나뿐이고 5초 간격을 지킨다.
+ * 어댑터는 초대 링크마다 하나인 Durable Object(InviteState)다. owner 도 같은 줄을 선다.
+ * 쓴 턴 수를 세고 되돌리는 일은 초대 링크 상태(InviteStateStore.countTurn, refundTurn)가 한다
  */
 export interface ChatGate {
-  /** 처리 중이 있거나(busy) 5초가 안 됐으면(too_soon) 거절한다. 받아들이면 잠금과 이 줄이 센 사용 턴 수를 준다 */
+  /** 처리 중이 있거나(busy) 5초가 안 됐으면(too_soon) 거절한다. 받아들이면 잠금과 지금까지 쓴 턴 수를 준다 */
   acquire(keyId: string, now: Date): Promise<GateAcquired | GateRefused>;
   /**
-   * 잠금을 푼다. consumed 면 사용 턴 수를 하나 올린다. 다른 잠금이거나 이미 풀렸으면 아무 일도 없다.
+   * 잠금을 푼다. 다른 잠금이거나 이미 풀렸으면 아무 일도 없다.
    * 잠금은 일정 시간(GATE_LEASE_MS)이 지나면 저절로 풀린다(워커가 도중에 죽었을 때).
    * 돌려주는 값은 이 잠금을 아직 쥐고 있었는가다. 운영자가 그사이 줄을 지웠으면(기록 지우기, C9K-434) false 다.
    * 초대 턴은 false 면 턴 기록을 쓰지 않는다(지운 뒤에 기록이 다시 생기지 않게, C9K-471)
    */
-  release(keyId: string, lease: string, consumed: boolean): Promise<boolean>;
+  release(keyId: string, lease: string): Promise<boolean>;
 }
 
 /** 채팅의 기록. 본문은 담지 않는다. 기한(retainUntil)이 지나면 저장소가 지운다 */
@@ -358,26 +349,10 @@ export interface ChatRecordStore {
 
 // ─────────────────────────────────────────────────────────────
 // 운영 화면 (조각 8, C9K-434). 소유자만 부른다(routes/ops.ts 의 authMiddleware + ownerOnly).
-// 채팅 기록을 읽고 초대 링크마다 지운다. 새 저장 위치는 없다: 조각 5 가 쓴 키를 읽고 지우기만 한다
+// 채팅 기록을 읽고, 초대 링크마다의 회수와 지우기는 초대 링크 module(InviteLinks)이 한다
 // ─────────────────────────────────────────────────────────────
 
-export type InviteClosureKind = "revoked" | "removed";
-
-/**
- * 운영자가 초대를 닫았다는 표시(C9K-471, KV 되살아남 M2). KV 에는 조건부 쓰기가 없어서, 회수나 삭제와 거의 같은 순간에
- * 레코드를 읽어 얹어 쓰는 요청(초대 확인의 방문 기록, 채팅 동의)이 회수 전 레코드로 덮거나 지운 레코드를 되살릴 수 있다.
- * 이 표시는 강한 일관성을 가진 저장소(초대 링크마다의 InviteState DO)에 둔다. 운영자는 회수나 삭제 전에 표시를 남기고,
- * 레코드를 쓰는 쪽은 쓴 뒤에 표시를 읽어 회수를 다시 얹거나 레코드를 다시 지운다(InviteClosure.ts).
- * 표시는 남긴 때부터 90일 뒤에 지워진다
- */
-export interface InviteClosure {
-  /** 남은 표시. 없으면 null */
-  read(keyId: string): Promise<InviteClosureKind | null>;
-  /** 표시를 남긴다. removed 는 revoked 를 덮는다 */
-  mark(keyId: string, kind: InviteClosureKind): Promise<void>;
-}
-
-/** KEYS 의 초대 레코드 목록과 삭제. 쓰기(회수)는 KeyStore.save 로 한다(만료 기한을 거는 곳이 거기다) */
+/** KEYS 의 초대 레코드 목록과 삭제. 쓰기는 없다(ADR-049) */
 export interface InviteDirectory {
   /** `invite:` 접두사의 reviewer 레코드 전부. 읽을 수 없거나 reviewer 가 아닌 값은 건너뛴다 */
   list(): Promise<ReviewerKeyRecord[]>;
@@ -394,64 +369,51 @@ export interface ChatRecordAdmin {
   listUnanswered(): Promise<UnansweredQuestion[]>;
 }
 
-/** COUNTERS 의 초대 링크마다 집계(turn:<keyId>:<uuid>). 전역 월 예산(budget:)은 건드리지 않는다 */
-export interface UsageAdmin {
-  /** 이 초대 링크의 집계 키를 모두 지운다. 지운 개수를 준다 */
-  clear(keyId: string): Promise<number>;
-}
+export type { InviteStateView };
 
-/** 초대 링크마다의 줄(InviteState DO 의 줄 필드) 상태 */
-/**
- * 줄이 센 사용 턴 수만 읽는다. 남은 턴의 하한이다(UsagePolicy.usedTurns). 초대 확인과 채팅 상태가 쓴다.
- * 채팅 플래그와 상관없이 줄 DO 바인딩만 있으면 있다. 채팅을 끈 뒤에도 앞서 센 값이 남아 있어서다
- */
-export interface ChatGateTally {
-  /** 줄이 센 사용 턴 수. 상태가 없으면 0 */
-  used(keyId: string): Promise<number>;
-}
-
-export interface ChatGateAdmin extends ChatGateTally {
-  /** 줄(사용 턴 수, 잠금, 마지막 질문 시각)을 지운다. 방문 시각, 동의, 회수는 남긴다(C9K-492). 남은 상태가 없으면 지우기 알람도 지운다 */
-  reset(keyId: string): Promise<void>;
-}
-
-/** 초대 링크의 바뀌는 상태를 한 번에 읽은 값(C9K-492). 시각은 ISO 다 */
-export interface InviteStateView {
-  /** 쓴 턴 수. 정본이다(포기한 턴은 refundTurn 으로 되돌린다) */
-  used: number;
-  firstSeenAt?: string;
-  lastSeenAt?: string;
-  consent?: ChatConsent;
-  /** 회수한 시각. 없으면 회수되지 않았다 */
-  revokedAt?: string;
-}
+/** 턴 하나를 센 결과. 세면 센 뒤의 쓴 턴 수를 준다 */
+export type TurnCount = { ok: true; used: number } | { ok: false; reason: CountRefusal };
 
 /**
- * 초대 링크마다의 바뀌는 상태(C9K-492, 2026-12-05 소유자 결정). KV 초대 레코드는 발급 뒤 다시 쓰지 않고, 방문 시각, 동의,
+ * 초대 링크마다의 바뀌는 상태(ADR-049, 2026-12-05 소유자 결정). KV 초대 레코드는 발급 뒤 다시 쓰지 않고, 방문 시각, 동의,
  * 회수, 쓴 턴 수는 여기에 필드로 따로 쓴다. 한 필드의 쓰기가 다른 필드를 덮지 않는다(C9K-490 의 덮어쓰기 유실).
  * 어댑터는 줄(ChatGate)과 같은 초대 링크마다의 Durable Object(InviteState)다. 상태는 초대 만료 + 90일에 지워진다.
  * expiresAt 은 KV 초대 레코드의 만료(ISO)를 그대로 넘긴다. 지우기 기한을 거는 데 쓴다.
- * 유스케이스(초대 확인, 채팅 동의, 운영 화면의 지우기, 초대 턴)는 C9K-501 에서 이 포트로 옮긴다
+ * 유스케이스는 이 포트를 직접 쓰지 않고 초대 링크 module(InviteLinks)을 거친다
  */
 export interface InviteStateStore {
   /** 상태를 읽는다. 읽기만 하고 상태를 만들지 않는다. 없으면 used 0 */
   read(keyId: string): Promise<InviteStateView>;
-  /** 방문을 적는다. 처음 시각은 한 번만, 최근 시각은 매번 */
-  recordVisit(keyId: string, now: Date, expiresAt: string): Promise<void>;
-  /** 동의를 적고 반영된 동의를 돌려준다. 이미 동의한 항목의 시각은 바꾸지 않는다 */
-  recordConsent(keyId: string, items: readonly ConsentItem[], now: Date, expiresAt: string): Promise<ChatConsent>;
+  /** 방문을 적는다. 처음 시각은 한 번만(처음 적을 때 seedFirstSeenAt 이 있으면 그것), 최근 시각은 매번 */
+  recordVisit(keyId: string, now: Date, expiresAt: string, seedFirstSeenAt?: string): Promise<void>;
+  /** 동의를 적고 반영된 동의를 돌려준다. 이미 동의한 항목의 시각은 바꾸지 않는다. 처음 적을 때 seed 가 있으면 그 위에 얹는다 */
+  recordConsent(
+    keyId: string,
+    items: readonly ConsentItem[],
+    now: Date,
+    expiresAt: string,
+    seed?: ChatConsent,
+  ): Promise<ChatConsent>;
   /** 회수한다. 처음 회수한 시각을 남기고 되돌리지 않는다 */
   revoke(keyId: string, now: Date, expiresAt: string): Promise<void>;
   /**
-   * 포기한 턴을 되돌린다. 턴마다 한 번이다: lease 가 마지막으로 사용 턴 수를 올린 잠금(release 의 consumed)일 때만 하나 내린다.
+   * 턴 하나를 센다. 이 잠금(ChatGate.acquire 가 준 것)을 쥐고 있고, 상태에 회수가 없고, 쓴 턴 수가 limit 아래일 때만 하나 올린다.
+   * 확인과 증가는 한 번에 일어난다
+   */
+  countTurn(keyId: string, lease: string, limit: number): Promise<TurnCount>;
+  /**
+   * 포기한 턴을 되돌린다. 턴마다 한 번이다: lease 가 마지막으로 쓴 턴 수를 올린 잠금(countTurn)일 때만 하나 내린다.
    * 같은 턴을 두 번 되돌리거나 세지 않은 턴을 되돌려도 다른 턴 몫은 깎이지 않는다. 줄이 지워진 뒤면 아무것도 하지 않는다.
    * 되돌렸는가를 돌려준다
    */
   refundTurn(keyId: string, lease: string): Promise<boolean>;
   /** 운영 화면의 "기록 지우기". 줄과 쓴 턴 수만 비우고 방문 시각, 동의, 회수는 남긴다 */
   reset(keyId: string): Promise<void>;
-  /** "초대 레코드까지 지우기". 상태를 모두 지운다 */
-  erase(keyId: string): Promise<void>;
+  /**
+   * "초대 레코드까지 지우기". 방문, 동의, 줄과 쓴 턴 수를 지금 지우고 회수만 남긴 채 잠시(ERASE_DELAY_MS, 5분) 뒤에 모두 지운다.
+   * 그사이 방문, 동의 쓰기는 받지 않고 턴 세기는 회수로 거절한다. KV 의 지운 레코드가 다른 곳에서 잠시 더 보여도 예전 쿠키가 빈 상태를 보지 못하게 한다
+   */
+  erase(keyId: string, now: Date): Promise<void>;
 }
 
 /** 채팅 몫의 이번 달 지출(정산 + 잡아 둔 금액, 원). 읽기만 한다 */
