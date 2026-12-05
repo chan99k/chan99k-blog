@@ -22,7 +22,7 @@ export interface EraseInviteRecordsResult {
 /**
  * 초대 링크 하나의 이용 기록을 지운다(C9K-434, 처리방침의 운영자 삭제 도구).
  *
- * 지우는 것: ChatKeyGate 의 상태, DRILLS 의 chat-turn 기록, COUNTERS 의 집계(turn:<keyId>:). 이 순서로 지운다(줄이 먼저).
+ * 지우는 것: InviteState 의 상태, DRILLS 의 chat-turn 기록, COUNTERS 의 집계(turn:<keyId>:). 이 순서로 지운다(줄이 먼저).
  * 남기는 것: KEYS 의 초대 레코드(회사, 발급과 만료, firstSeenAt, lastSeenAt, 동의 시각), 다른 링크의 기록,
  * 채팅 몫과 면접 몫의 월 합계(초대 링크와 이어지지 않는 숫자), 답하지 못한 질문(누가 물었는지 없음).
  *

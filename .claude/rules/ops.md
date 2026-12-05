@@ -25,7 +25,7 @@
   레코드를 읽어 얹어 쓰므로, 회수와 거의 같은 순간에 들어온 요청이 회수 전 레코드로 덮어쓸 수 있다
   (KV 에 조건부 쓰기가 없다). 사라졌으면 회수를 한 번 더 한다
 - **운영 화면(`/write/ops`, C9K-434)의 "기록 지우기"는 위 회수 규칙을 그대로 따른다.** 레코드를 읽어 `revoked: true` 를
-  얹고(`KvKeyStore.save` 가 만료 + 90일 기한을 건다), 그 링크의 DRILLS `chat-turn:`, COUNTERS `turn:`, `ChatKeyGate` 상태를
+  얹고(`KvKeyStore.save` 가 만료 + 90일 기한을 건다), 그 링크의 DRILLS `chat-turn:`, COUNTERS `turn:`, `InviteState` 의 줄 상태를
   지운 뒤 다시 읽어 회수가 남았는지 본다. 집계를 지우면 쓴 질문 수가 0 으로 돌아가므로 회수 없이 지우지 않는다.
   "초대 레코드까지 지우기"는 처리방침 6번의 삭제 요청용이고 KEYS 레코드도 지운다. 손으로 `wrangler kv` 를 칠 일이 줄지만,
   화면이 "회수가 남지 않았다"고 알리면 한 번 더 지운다. "초대 레코드까지 지우기"는 확인 판에서 회사 이름을 그대로 쳐야 열린다(C9K-471)
@@ -34,7 +34,7 @@
   소유자 이메일 하나만 허용한다. `/api/chat/*` 를 비롯한 `/api/*` 전체에는 걸지 않는다. Access 세션이 owner 쿠키보다 먼저
   끝나면 화면 요청이 로그인 302 로 실패해 연결 오류로 보이니 새로고침해 다시 로그인한다. 절차와 검증은
   `infra/terraform/README.md` 의 Access 절
-- **운영 화면의 지우기는 회수 전에 닫힘 표시를 남긴다(C9K-471, ADR-046 개정).** 초대 링크의 `ChatKeyGate` DO 에 종류
+- **운영 화면의 지우기는 회수 전에 닫힘 표시를 남긴다(C9K-471, ADR-046 개정).** 초대 링크의 `InviteState` DO(예전 `ChatKeyGate`)에 종류
   (`revoked`, "초대 레코드까지 지우기"는 `removed`)와 시각을 남기고 90일 뒤 지운다. 초대 확인과 채팅 동의는 레코드를 쓴 뒤 이 표시를
   읽어 회수를 다시 얹거나 레코드를 다시 지운다. 그래서 회수와 겹친 쓰기가 레코드를 되살리지 않는다. DO 를 읽거나 쓰지 못하면 표시 없이
   예전 KV 동작으로 돌아가므로 위의 "다시 읽어 확인"은 그대로 한다
@@ -49,7 +49,7 @@
   `[vars] CHAT_ENABLED` 를 `"true"` 로 바꿔 main 에 넣고 배포한다. 배포는 소유자가 Actions 의 `deploy` 워크플로로
   하거나(템플릿을 그대로 렌더링하므로 terraform 이 필요 없다), 비상시 `terraform apply` 로 `wrangler.deploy.toml` 을
   다시 만든 뒤 로컬 `npm run deploy`. 급히 끌 때는 같은 값을 `"false"` 로 되돌려 배포한다. 플래그와 함께 Durable Object 바인딩
-  (`CHAT_GATE`, `CHAT_BUDGET`, 마이그레이션 tag v2)이 있어야 열린다(ADR-046)
+  (`INVITE_STATE`, `CHAT_BUDGET`, 마이그레이션 tag v2 와 v3)이 있어야 열린다(ADR-046). `INVITE_STATE` 는 예전 `CHAT_GATE` 다(C9K-500)
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면

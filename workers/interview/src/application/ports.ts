@@ -18,6 +18,7 @@ import type { DocRef, PublicBundle, PublicDoc } from "../domain/chat/PublicCorpu
 import type { ChatTurnRecord } from "../domain/chat/ChatRecord";
 import type { UnansweredQuestion } from "../domain/chat/Unanswered";
 import type { GateRefusal } from "../domain/chat/ChatGate";
+import type { ChatConsent, ConsentItem } from "../domain/chat/Consent";
 
 /**
  * 유스케이스가 바깥 세계에 요구하는 것들. 구현은 infrastructure/에 있고,
@@ -365,7 +366,7 @@ export type InviteClosureKind = "revoked" | "removed";
 /**
  * 운영자가 초대를 닫았다는 표시(C9K-471, KV 되살아남 M2). KV 에는 조건부 쓰기가 없어서, 회수나 삭제와 거의 같은 순간에
  * 레코드를 읽어 얹어 쓰는 요청(초대 확인의 방문 기록, 채팅 동의)이 회수 전 레코드로 덮거나 지운 레코드를 되살릴 수 있다.
- * 이 표시는 강한 일관성을 가진 저장소(초대 링크마다의 ChatKeyGate DO)에 둔다. 운영자는 회수나 삭제 전에 표시를 남기고,
+ * 이 표시는 강한 일관성을 가진 저장소(초대 링크마다의 InviteState DO)에 둔다. 운영자는 회수나 삭제 전에 표시를 남기고,
  * 레코드를 쓰는 쪽은 쓴 뒤에 표시를 읽어 회수를 다시 얹거나 레코드를 다시 지운다(InviteClosure.ts).
  * 표시는 남긴 때부터 90일 뒤에 지워진다
  */
@@ -399,7 +400,7 @@ export interface UsageAdmin {
   clear(keyId: string): Promise<number>;
 }
 
-/** 초대 링크마다의 줄(ChatKeyGate) 상태 */
+/** 초대 링크마다의 줄(InviteState DO 의 줄 필드) 상태 */
 /**
  * 줄이 센 사용 턴 수만 읽는다. 남은 턴의 하한이다(UsagePolicy.usedTurns). 초대 확인과 채팅 상태가 쓴다.
  * 채팅 플래그와 상관없이 줄 DO 바인딩만 있으면 있다. 채팅을 끈 뒤에도 앞서 센 값이 남아 있어서다
@@ -410,8 +411,43 @@ export interface ChatGateTally {
 }
 
 export interface ChatGateAdmin extends ChatGateTally {
-  /** 상태(사용 턴 수, 잠금, 마지막 질문 시각)와 지우기 알람을 모두 지운다 */
+  /** 줄(사용 턴 수, 잠금, 마지막 질문 시각)을 지운다. 방문 시각, 동의, 회수는 남긴다(C9K-492). 남은 상태가 없으면 지우기 알람도 지운다 */
   reset(keyId: string): Promise<void>;
+}
+
+/** 초대 링크의 바뀌는 상태를 한 번에 읽은 값(C9K-492). 시각은 ISO 다 */
+export interface InviteStateView {
+  /** 쓴 턴 수. 정본이다(포기한 턴은 refundTurn 으로 되돌린다) */
+  used: number;
+  firstSeenAt?: string;
+  lastSeenAt?: string;
+  consent?: ChatConsent;
+  /** 회수한 시각. 없으면 회수되지 않았다 */
+  revokedAt?: string;
+}
+
+/**
+ * 초대 링크마다의 바뀌는 상태(C9K-492, 2026-12-05 소유자 결정). KV 초대 레코드는 발급 뒤 다시 쓰지 않고, 방문 시각, 동의,
+ * 회수, 쓴 턴 수는 여기에 필드로 따로 쓴다. 한 필드의 쓰기가 다른 필드를 덮지 않는다(C9K-490 의 덮어쓰기 유실).
+ * 어댑터는 줄(ChatGate)과 같은 초대 링크마다의 Durable Object(InviteState)다. 상태는 초대 만료 + 90일에 지워진다.
+ * expiresAt 은 KV 초대 레코드의 만료(ISO)를 그대로 넘긴다. 지우기 기한을 거는 데 쓴다.
+ * 유스케이스(초대 확인, 채팅 동의, 운영 화면의 지우기, 초대 턴)는 C9K-501 에서 이 포트로 옮긴다
+ */
+export interface InviteStateStore {
+  /** 상태를 읽는다. 읽기만 하고 상태를 만들지 않는다. 없으면 used 0 */
+  read(keyId: string): Promise<InviteStateView>;
+  /** 방문을 적는다. 처음 시각은 한 번만, 최근 시각은 매번 */
+  recordVisit(keyId: string, now: Date, expiresAt: string): Promise<void>;
+  /** 동의를 적고 반영된 동의를 돌려준다. 이미 동의한 항목의 시각은 바꾸지 않는다 */
+  recordConsent(keyId: string, items: readonly ConsentItem[], now: Date, expiresAt: string): Promise<ChatConsent>;
+  /** 회수한다. 처음 회수한 시각을 남기고 되돌리지 않는다 */
+  revoke(keyId: string, now: Date, expiresAt: string): Promise<void>;
+  /** 포기한 턴을 되돌린다. 0 아래로 내려가지 않고, 줄이 지워진 뒤면 아무것도 하지 않는다 */
+  refundTurn(keyId: string): Promise<void>;
+  /** 운영 화면의 "기록 지우기". 줄과 쓴 턴 수만 비우고 방문 시각, 동의, 회수는 남긴다 */
+  reset(keyId: string): Promise<void>;
+  /** "초대 레코드까지 지우기". 상태를 모두 지운다 */
+  erase(keyId: string): Promise<void>;
 }
 
 /** 채팅 몫의 이번 달 지출(정산 + 잡아 둔 금액, 원). 읽기만 한다 */

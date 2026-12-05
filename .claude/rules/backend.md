@@ -29,7 +29,7 @@ paths:
 | 로컬 연습 | ADR-039 | `npm run local` = Node 런타임 + `claude` CLI(개인 구독). owner 전용·`127.0.0.1`·검증 수단 아님 |
 | 상류 지역 차단 | ADR-041 | HKG egress는 Anthropic이 막는다. 실패 턴은 환불하고 재시도는 브라우저가 한다 |
 | egress 위치 고정 | ADR-042 | 모델 호출은 `EgressRelay` DO(`apac-ne`)를 거쳐 나간다. `apac-se`는 홍콩이라 금지 |
-| 채팅 동시성 | ADR-046 | 초대 링크마다 `ChatKeyGate` DO(처리 중 1건, 5초 간격, 사용 턴 수), 채팅 몫 장부는 전역 `ChatBudget` DO. 겹친 질문은 모델 호출 없이 429 `CHAT_BUSY`. owner 도 같은 줄 |
+| 채팅 동시성 | ADR-046 | 초대 링크마다 `InviteState` DO(처리 중 1건, 5초 간격, 사용 턴 수, 방문, 동의, 회수 필드. 예전 `ChatKeyGate`, C9K-500), 채팅 몫 장부는 전역 `ChatBudget` DO. 겹친 질문은 모델 호출 없이 429 `CHAT_BUSY`. owner 도 같은 줄 |
 
 ## 계층 규칙 (ADR-035)
 

@@ -301,7 +301,7 @@ terms:
       처리방침의 표기는 "삭제 표시"다. 레코드를 읽어 얹어 쓰는 요청(초대 확인, 채팅 동의)이 쓴 뒤 이 표시를 읽어
       회수를 다시 얹거나 레코드를 다시 지운다. removed 는 revoked 를 덮는다. 손 회수(wrangler kv)는 표시를 남기지 않는다.
     code: workers/interview/src/application/ports.ts (InviteClosure, InviteClosureKind), workers/interview/src/application/usecases/InviteClosure.ts,
-      workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatKeyGate.close, closure)
+      workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState.close, closure). C9K-501 에서 걷어 낸다
 
   # ── 예산 (ADR-024, ADR-045 결정 6, ADR-046) ─────────────────
 
@@ -484,10 +484,20 @@ terms:
     definition: >
       초대 링크마다 채팅 질문을 한 줄로 세우는 것. 처리 중인 턴 하나(잠금, Lease), 질문 간격(5초), 줄이 센 사용 턴 수(used)를
       함께 지키고, 운영 화면이 남긴 닫힘 표시(InviteClosure)도 둔다
-    code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatKeyGate)
+    code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState, 예전 ChatKeyGate)
     note: >
       겹친 질문은 모델을 부르지 않고 429 CHAT_BUSY 다. owner 도 같은 줄을 선다. 채팅 몫 장부(ChatBudget)와 함께
       Durable Object 다 (ADR-046). 초대 링크의 줄이라고 풀어 불러도 된다.
+
+  InviteState:
+    ko: 초대 링크 상태
+    definition: >
+      초대 링크마다 하나인 Durable Object 와 그 안의 바뀌는 상태. 줄(잠금, 마지막 질문 시각, 쓴 턴 수)에 더해 방문 시각,
+      동의 시각, 회수를 필드마다 따로 갖는다. KV 초대 레코드는 발급 뒤 다시 쓰지 않고 바뀌는 것은 여기에 쓴다 (C9K-492)
+    code: workers/interview/src/application/ports.ts (InviteStateStore), workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState, durableInviteState)
+    note: >
+      예전 이름은 ChatKeyGate, 바인딩은 CHAT_GATE 였다(C9K-500, 마이그레이션 tag v3). 상태는 초대 만료 + 90일에 지워진다.
+      기록 지우기는 줄과 쓴 턴 수만 비우고, 초대 레코드까지 지우기는 상태를 모두 지운다.
 
   ChatConsent:
     ko: 채팅 동의

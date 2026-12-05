@@ -50,7 +50,7 @@ const turnRecord = (keyId: string, slug: string) => ({
 const cookieFor = async (key: string, ttl?: number) =>
   `trial_token=${await sign(key, env.TOKEN_SIGNING_SECRET, ttl)}`;
 
-const gate = (key: string) => env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+const gate = (key: string) => env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(key));
 
 async function clear(prefix: string, ns: KVNamespace) {
   const { keys } = await ns.list({ prefix });

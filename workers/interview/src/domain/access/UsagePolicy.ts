@@ -45,7 +45,7 @@ export function closedReason(record: ReviewerKeyRecord, now: Date): "revoked" | 
 }
 
 /**
- * 쓴 턴 수. KV 집계(counted)는 방금 쓴 키를 늦게 보일 수 있어서, 초대 링크의 줄(ChatKeyGate)이 센 값(gated)을
+ * 쓴 턴 수. KV 집계(counted)는 방금 쓴 키를 늦게 보일 수 있어서, 초대 링크의 줄(InviteState)이 센 값(gated)을
  * 하한으로 둔다. 둘 가운데 큰 쪽이다. 줄이 없으면 gated 는 0 이다
  */
 export function usedTurns(counted: number, gated: number): number {

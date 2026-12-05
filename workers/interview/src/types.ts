@@ -35,8 +35,8 @@ export interface Env {
    * 켜는 방법은 ops.md
    */
   CHAT_ENABLED?: string;
-  /** 초대 링크마다의 채팅 줄(처리 중 1건, 5초 간격, 사용 턴 수). PR #44 리뷰 H1 */
-  CHAT_GATE?: DurableObjectNamespace<import("./infrastructure/chat/ChatDurableObjects").ChatKeyGate>;
+  /** 초대 링크마다의 상태(줄: 처리 중 1건, 5초 간격, 쓴 턴 수. 방문, 동의, 회수 필드). PR #44 리뷰 H1, C9K-492. 예전 이름 CHAT_GATE */
+  INVITE_STATE?: DurableObjectNamespace<import("./infrastructure/chat/ChatDurableObjects").InviteState>;
   /** 채팅 몫의 월 장부(전역 하나) */
   CHAT_BUDGET?: DurableObjectNamespace<import("./infrastructure/chat/ChatDurableObjects").ChatBudget>;
   /** 오늘의 질문 알림을 보낼 Slack webhook. 시크릿이며 로그에 남기지 않는다 */

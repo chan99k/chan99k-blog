@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
 import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
-import { durableChatGate, durableChatLedger, durableChatSpend, durableInviteClosure } from "../src/infrastructure/chat/ChatDurableObjects";
+import { durableChatGate, durableChatLedger, durableChatSpend, durableInviteClosure, durableInviteState } from "../src/infrastructure/chat/ChatDurableObjects";
 import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
 import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
@@ -87,8 +87,8 @@ describe("ChatBudget(Durable Object): 채팅 몫 장부", () => {
   });
 });
 
-describe("ChatKeyGate(Durable Object): 초대 링크의 줄", () => {
-  const gate = () => durableChatGate(env.CHAT_GATE!);
+describe("InviteState(Durable Object): 초대 링크의 줄", () => {
+  const gate = () => durableChatGate(env.INVITE_STATE!);
   const T = new Date("2030-01-01T00:00:00Z");
   const at = (ms: number) => new Date(T.getTime() + ms);
 
@@ -123,7 +123,7 @@ describe("ChatKeyGate(Durable Object): 초대 링크의 줄", () => {
     if (!first.ok) throw new Error("x");
     await gate().release(key, first.lease, true);
     await gate().acquire(key, at(10_000));
-    const stub = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+    const stub = env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(key));
     await runInDurableObject(stub, async (_instance, state) => {
       expect(await state.storage.getAlarm()).toBe(T.getTime() + 10_000 + 90 * 86_400_000);
     });
@@ -312,7 +312,7 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
   });
 
   it("release 는 잠금을 쥐고 있었는지 돌려준다. reset 뒤의 release 는 false 이고 상태를 다시 만들지 않는다 (C9K-471)", async () => {
-    const ns = env.CHAT_GATE!;
+    const ns = env.INVITE_STATE!;
     const stub = ns.get(ns.idFromName("invite:release-after-reset"));
     const now = Date.UTC(2030, 5, 1);
     const a = await stub.acquire(now);
@@ -331,7 +331,7 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
   });
 
   it("닫힘 표시: removed 는 revoked 를 덮고 거꾸로는 덮지 않는다. reset 뒤에도 남고 지우기 알람이 걸린다 (C9K-471)", async () => {
-    const closure = durableInviteClosure(env.CHAT_GATE!);
+    const closure = durableInviteClosure(env.INVITE_STATE!);
     const key = "invite:closure-check";
     expect(await closure.read(key)).toBeNull();
     await closure.mark(key, "revoked");
@@ -339,7 +339,7 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
     await closure.mark(key, "removed");
     await closure.mark(key, "revoked");
     expect(await closure.read(key)).toBe("removed");
-    const stub = env.CHAT_GATE!.get(env.CHAT_GATE!.idFromName(key));
+    const stub = env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(key));
     await stub.reset();
     expect(await closure.read(key)).toBe("removed");
     await runInDurableObject(stub, async (_instance, state) => {
@@ -351,7 +351,7 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
   });
 
   it("줄의 reset 은 상태와 지우기 알람을 함께 지운다", async () => {
-    const ns = env.CHAT_GATE!;
+    const ns = env.INVITE_STATE!;
     const stub = ns.get(ns.idFromName("invite:reset-check"));
     const got = await stub.acquire(Date.now());
     if (got.ok) await stub.release(got.lease, true);
@@ -361,5 +361,143 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
     await runInDurableObject(stub, async (_instance, state) => {
       expect(await state.storage.getAlarm()).toBeNull();
     });
+  });
+});
+
+describe("InviteState(Durable Object): 초대 링크의 바뀌는 상태 (C9K-500)", () => {
+  const ns = () => env.INVITE_STATE!;
+  const store = () => durableInviteState(ns());
+  const stubOf = (key: string) => ns().get(ns().idFromName(key));
+  const fresh = () => `invite:state-${crypto.randomUUID()}`;
+  const EXPIRES = "2030-02-01T00:00:00.000Z";
+  const DAY = 86_400_000;
+  const t = (iso: string) => new Date(iso);
+
+  it("필드마다 따로 써서 방문, 동의, 회수, 쓴 턴 수가 서로를 지우지 않는다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const got = await stub.acquire(Date.UTC(2030, 0, 2));
+    if (!got.ok) throw new Error("줄에 서지 못했다");
+    await stub.release(got.lease, true);
+    await store().recordVisit(key, t("2030-01-03T00:00:00Z"), EXPIRES);
+    expect(await store().recordConsent(key, ["transfer"], t("2030-01-04T00:00:00Z"), EXPIRES)).toEqual({
+      transferAt: "2030-01-04T00:00:00.000Z",
+    });
+    await store().recordVisit(key, t("2030-01-05T00:00:00Z"), EXPIRES);
+    await store().recordConsent(key, ["transfer", "records"], t("2030-01-06T00:00:00Z"), EXPIRES);
+    await store().revoke(key, t("2030-01-07T00:00:00Z"), EXPIRES);
+    await store().revoke(key, t("2030-01-08T00:00:00Z"), EXPIRES);
+    await store().recordVisit(key, t("2030-01-09T00:00:00Z"), EXPIRES);
+    expect(await store().read(key)).toEqual({
+      used: 1,
+      firstSeenAt: "2030-01-03T00:00:00.000Z",
+      lastSeenAt: "2030-01-09T00:00:00.000Z",
+      // 처음 동의한 시각은 바뀌지 않는다
+      consent: { transferAt: "2030-01-04T00:00:00.000Z", recordsAt: "2030-01-06T00:00:00.000Z" },
+      revokedAt: "2030-01-07T00:00:00.000Z",
+    });
+  });
+
+  it("동시에 방문과 동의를 적어도 둘 다 남는다", async () => {
+    const key = fresh();
+    await Promise.all([
+      store().recordVisit(key, t("2030-01-03T00:00:00Z"), EXPIRES),
+      store().recordConsent(key, ["transfer", "records"], t("2030-01-03T00:00:00Z"), EXPIRES),
+      store().revoke(key, t("2030-01-03T00:00:00Z"), EXPIRES),
+    ]);
+    const state = await store().read(key);
+    expect(state.firstSeenAt).toBeDefined();
+    expect(state.consent?.recordsAt).toBeDefined();
+    expect(state.revokedAt).toBeDefined();
+  });
+
+  it("지우기 알람은 초대 만료 + 90일이고, 줄을 받아들여도 그보다 당겨지거나 미뤄지지 않는다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const until = Date.parse(EXPIRES) + 90 * DAY;
+    await store().recordVisit(key, t("2030-01-03T00:00:00Z"), EXPIRES);
+    await runInDurableObject(stub, async (_i, state) => expect(await state.storage.getAlarm()).toBe(until));
+    const got = await stub.acquire(Date.UTC(2030, 0, 10));
+    if (!got.ok) throw new Error("줄에 서지 못했다");
+    await runInDurableObject(stub, async (_i, state) => expect(await state.storage.getAlarm()).toBe(until));
+    // 알람이 울리면 상태를 모두 지운다
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await store().read(key)).toEqual({ used: 0 });
+  });
+
+  it("만료를 모르는 줄은 예전처럼 마지막 질문 + 90일에 지운다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const now = Date.UTC(2030, 0, 10);
+    await stub.acquire(now);
+    await runInDurableObject(stub, async (_i, state) => expect(await state.storage.getAlarm()).toBe(now + 90 * DAY));
+  });
+
+  it("reset 은 줄과 쓴 턴 수만 비우고 방문, 동의, 회수와 지우기 알람은 남긴다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const got = await stub.acquire(Date.UTC(2030, 0, 2));
+    if (!got.ok) throw new Error("줄에 서지 못했다");
+    await stub.release(got.lease, true);
+    await store().recordVisit(key, t("2030-01-03T00:00:00Z"), EXPIRES);
+    await store().recordConsent(key, ["transfer", "records"], t("2030-01-03T00:00:00Z"), EXPIRES);
+    await store().revoke(key, t("2030-01-04T00:00:00Z"), EXPIRES);
+    await store().reset(key);
+    const state = await store().read(key);
+    expect(state.used).toBe(0);
+    expect(state.firstSeenAt).toBe("2030-01-03T00:00:00.000Z");
+    expect(state.consent).toEqual({ transferAt: "2030-01-03T00:00:00.000Z", recordsAt: "2030-01-03T00:00:00.000Z" });
+    expect(state.revokedAt).toBe("2030-01-04T00:00:00.000Z");
+    await runInDurableObject(stub, async (_i, s) => {
+      expect(await s.storage.get("gate")).toBeUndefined();
+      expect(await s.storage.getAlarm()).toBe(Date.parse(EXPIRES) + 90 * DAY);
+    });
+    // 지운 뒤 다시 줄에 서면 0 부터 센다
+    const again = await stub.acquire(Date.UTC(2030, 0, 5));
+    expect(again.ok && again.used).toBe(0);
+  });
+
+  it("erase 는 상태와 지우기 알람을 모두 지운다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    await store().recordVisit(key, t("2030-01-03T00:00:00Z"), EXPIRES);
+    await store().revoke(key, t("2030-01-04T00:00:00Z"), EXPIRES);
+    await store().erase(key);
+    expect(await store().read(key)).toEqual({ used: 0 });
+    await runInDurableObject(stub, async (_i, s) => {
+      expect(await s.storage.getAlarm()).toBeNull();
+      expect((await s.storage.list()).size).toBe(0);
+    });
+  });
+
+  it("포기한 턴은 되돌리고 0 아래로 내려가지 않는다. 줄이 없으면 상태를 만들지 않는다", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    await store().refundTurn(key);
+    await runInDurableObject(stub, async (_i, s) => expect((await s.storage.list()).size).toBe(0));
+    const got = await stub.acquire(Date.UTC(2030, 0, 2));
+    if (!got.ok) throw new Error("줄에 서지 못했다");
+    await stub.release(got.lease, true);
+    expect(await stub.used()).toBe(1);
+    await store().refundTurn(key);
+    await store().refundTurn(key);
+    expect(await stub.used()).toBe(0);
+  });
+
+  it("ChatKeyGate 때 저장된 gate 값을 그대로 읽는다 (배포 뒤 호환)", async () => {
+    const key = fresh();
+    const stub = stubOf(key);
+    const now = Date.UTC(2030, 0, 10);
+    // 예전 클래스가 남긴 모양 그대로: 처리 중인 잠금과 사용 턴 수
+    await runInDurableObject(stub, async (_i, s) => {
+      await s.storage.put("gate", { used: 3, lease: "old-lease", leaseUntil: now + 60_000, lastAskedAt: now - 1_000 });
+    });
+    expect(await stub.used()).toBe(3);
+    expect(await store().read(key)).toEqual({ used: 3 });
+    expect(await stub.acquire(now)).toEqual({ ok: false, reason: "busy" });
+    expect(await stub.release("old-lease", true)).toBe(true);
+    expect(await stub.used()).toBe(4);
+    await store().recordVisit(key, t("2030-01-11T00:00:00Z"), EXPIRES);
+    expect((await store().read(key)).used).toBe(4);
   });
 });
