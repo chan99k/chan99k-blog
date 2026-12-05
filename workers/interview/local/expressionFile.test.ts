@@ -115,7 +115,7 @@ describe("fileExpressionStore 와 승인 취소", () => {
   }
 
   const keys: KeyStore = {
-    find: async (key) => (key === OWNER_KEY ? { role: "owner", key, tier: "sonnet" } : null),
+    find: async (key) => (key === OWNER_KEY ? { role: "owner", key } : null),
     save: async () => undefined,
   };
 
