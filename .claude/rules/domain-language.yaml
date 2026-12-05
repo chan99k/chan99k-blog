@@ -225,7 +225,8 @@ terms:
   Invite:
     ko: 초대 링크
     definition: >
-      소유자가 한 회사에 준 접근권 하나. 턴 한도, 만료, 회수, 동의, 방문 기록을 가진다.
+      소유자가 한 회사에 준 접근권 하나. 발급 때 정해져 바뀌지 않는 값(회사, 만료, 턴 한도, 열람 등급)은 KV 초대 레코드에,
+      바뀌는 상태(방문 시각, 동의 시각, 회수, 쓴 턴 수)는 초대 링크 상태(InviteState)에 둔다(ADR-049).
       담는 것은 초대 토큰(InviteToken)과 접근 쿠키(AccessCookie)이고 둘은 따로 정의한다.
     avoid:
       - 체험 키
@@ -235,6 +236,9 @@ terms:
     note: >
       코드에서는 초대 레코드를 ReviewerKeyRecord(role reviewer)로, 저장 위치를 KEYS KV 의 invite:<uuid> 로 부른다.
       발급은 workers/interview/scripts/mint-invite.mjs 다. 회수와 손 수정 규칙은 .claude/rules/ops.md 를 따른다.
+      ADR-049(구현 C9K-500, C9K-501) 뒤에는 발급 뒤 운영 경로(워커, 운영 화면)가 레코드를 다시 쓰지 않는다. 예외는 비상 손 회수 하나다. 기한 연장과 열람 등급 변경은 새 링크로 한다.
+      만료는 토큰과 레코드에 같은 값이 실리고 판정의 정본은 레코드다. 초대 링크 module 은 초대받은 사람의 링크만 맡고,
+      소유자 키는 인증 쪽이 읽으며 채팅 기록(DRILLS chat-turn:)은 지우기만 조율한다.
     code: workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord), workers/interview/src/infrastructure/kv/KvKeyStore.ts (KEYS invite:<uuid>)
 
   InviteToken:
@@ -276,7 +280,8 @@ terms:
       - 체험 턴
     note: >
       화면 표기는 "질문 수"다. 만료와 턴 한도 가운데 먼저 걸리는 쪽이 이긴다.
-      쓴 턴 수는 영수증 집계(COUNTERS turn:)와 줄이 센 수(used) 가운데 큰 쪽이다(UsagePolicy.usedTurns).
+      쓴 턴 수는 초대 링크 상태(InviteState)의 카운트가 정본이다(ADR-049). 구현(C9K-500, C9K-501) 전까지는
+      영수증 집계(COUNTERS turn:)와 줄이 센 수(used) 가운데 큰 쪽이다(UsagePolicy.usedTurns).
     code: workers/interview/src/domain/access/KeyRecord.ts (totalLimit), workers/interview/src/domain/access/UsagePolicy.ts (remainingTurns, usedTurns)
 
   DenialReason:
@@ -289,19 +294,30 @@ terms:
       - exhausted  # 턴 한도 소진
     note: >
       판정 순서는 revoked, expired, exhausted 다. closedReason(회수와 만료만 보는 함수)은 걷어 낼 이름이다.
-      "closed" 는 닫힘 표시(InviteClosure)만 뜻하고 거절 사유를 부르는 데 쓰지 않는다.
+      "closed" 는 거절 사유를 부르는 데 쓰지 않는다.
     code: workers/interview/src/domain/access/UsagePolicy.ts (DenialReason, decideUsage, closedReason)
 
-  InviteClosure:
-    ko: 닫힘 표시
+  InviteState:
+    ko: 초대 링크 상태
     definition: >
-      운영 화면이 초대 링크를 회수하거나 지울 때 그 링크의 줄(ChatGate) DO 에 남기는 표시.
-      종류(revoked, removed)와 시각을 담고 90일 뒤 지워진다
+      초대 링크마다 하나씩 두는 Durable Object. 바뀌는 상태(방문 시각, 동의 시각, 회수, 쓴 턴 수)와 줄(ChatGate)을 필드로 가진다.
+      쓰는 쪽이 이것 하나라 KV 레코드를 덮어써 값을 잃는 일이 없다(ADR-049)
     note: >
-      처리방침의 표기는 "삭제 표시"다. 레코드를 읽어 얹어 쓰는 요청(초대 확인, 채팅 동의)이 쓴 뒤 이 표시를 읽어
-      회수를 다시 얹거나 레코드를 다시 지운다. removed 는 revoked 를 덮는다. 손 회수(wrangler kv)는 표시를 남기지 않는다.
-    code: workers/interview/src/application/ports.ts (InviteClosure, InviteClosureKind), workers/interview/src/application/usecases/InviteClosure.ts,
-      workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState.close, closure). C9K-501 에서 걷어 낸다
+      예전 이름은 ChatKeyGate, 바인딩은 CHAT_GATE 였다(C9K-500 이 마이그레이션 tag v3 로 바꾸고 필드를 만들었다. 유스케이스 이동은 C9K-501).
+      쓴 턴 수는 이 DO 의 카운트가 정본이고 포기한 턴은 되돌린다. 회수 풀기는 없다. 만료 + 90일에 알람이 상태를 지운다.
+      DO 에 값이 없으면 기존 KV 레코드의 방문 시각, 동의, revoked 를 대신 읽는다. 닿지 못하면 채팅은 막고 초대 확인은 성공시킨다(방문 시각만 빠진다).
+    code: workers/interview/src/application/ports.ts (InviteStateStore), workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState, durableInviteState)
+
+  AccessLevel:
+    ko: 열람 등급
+    kind: enum
+    definition: 초대 링크마다 발급 때 정하는 열람 범위. 채팅의 근거 자료도 같은 등급을 따른다
+    values:
+      - portfolio  # 포트폴리오
+      - sensitive  # 민감 자료
+    note: >
+      등급이 없는 기존 초대는 포트폴리오로 본다. 바꾸려면 새 링크를 발급한다(ADR-049 결정 5, 8).
+      글 표시와 보여 주는 방식은 C9K-498 에서 정한다. 아직 코드가 없다.
 
   # ── 예산 (ADR-024, ADR-045 결정 6, ADR-046) ─────────────────
 
@@ -359,9 +375,9 @@ terms:
   InviteTurn:
     ko: 초대 턴
     definition: >
-      초대 링크로 묻는 질문 하나를 받아 답하기까지, 줄(ChatGate), 예산 예약, 영수증(TurnReceipt)을 잡고 돌려주는 과정.
+      초대 링크로 묻는 질문 하나를 받아 답하기까지, 줄(ChatGate), 예산 예약, 턴 카운트를 잡고 돌려주는 과정.
       끝내는 길은 complete(정상 종료)와 abandon(포기) 둘이고 먼저 불린 쪽만 일한다.
-      abandon 은 턴(영수증)을 돌려주고, 예약은 알려진 비용이 있으면 정산하고 0 일 때만 환불한다
+      abandon 은 턴을 돌려주고(ADR-049 뒤에는 InviteState 의 카운트를 되돌린다), 예약은 알려진 비용이 있으면 정산하고 0 일 때만 환불한다
     note: 턴 기록(ChatTurnRecord)과 다르다. 턴 기록은 끝난 턴의 토큰과 비용, 인용을 남기는 저장물이다.
     code: workers/interview/src/application/usecases/InviteTurn.ts
 
@@ -377,7 +393,9 @@ terms:
     ko: 영수증
     definition: 턴마다 남는 고유 기록. COUNTERS KV 의 turn:<keyId>:<uuid> 에 둔다. 쓴 턴의 집계는 영수증의 합이다
     note: >
-      환불할 때 "방금 그 턴"을 지목하려고 있다. 코드의 TurnReceipt 타입은 채팅 몫 예산 예약의 식별자(ChatLedger.tryReserve)에도 쓰인다.
+      걷어 낼 대상이다(ADR-049 결정 3, 구현 C9K-500, C9K-501). 쓴 턴 수의 정본은 초대 링크 상태(InviteState)의 카운트로 옮기고
+      max(counted, gated) 규칙도 함께 걷어 낸다. 그때까지는 환불할 때 "방금 그 턴"을 지목하려고 있다.
+      코드의 TurnReceipt 타입은 채팅 몫 예산 예약의 식별자(ChatLedger.tryReserve)에도 쓰인다. 예약 식별자 쪽은 걷어 낼 때 이름을 따로 정한다.
     code: workers/interview/src/application/ports.ts (TurnReceipt, UsageCounter), workers/interview/src/infrastructure/kv/counters.ts
 
   # ── 채팅과 소유자 면접 (ADR-045, 조각 5 C9K-432 에서 워커 쪽 구현) ─────────────────
@@ -476,34 +494,26 @@ terms:
     code: workers/interview/src/domain/chat/ChatRecord.ts
     note: >
       DRILLS KV 의 chat-turn:{keyId}:{날짜}:{uuid} 에 90일 기한으로 둔다.
-      판정에 쓰는 쓴 턴 수는 이 기록의 개수가 아니다. 영수증(TurnReceipt) 집계와 줄이 센 used 가운데 큰 쪽이다.
-      초대 턴(InviteTurn)이 이 기록을 쓰지 못하고 끝나도 영수증은 남을 수 있다.
+      판정에 쓰는 쓴 턴 수는 이 기록의 개수가 아니다. 초대 링크 상태(InviteState)의 카운트다(ADR-049, 구현 전에는 영수증 집계와 줄이 센 used 가운데 큰 쪽).
+      초대 턴(InviteTurn)이 이 기록을 쓰지 못하고 끝나도 턴은 세어질 수 있다. 초대 링크 module 은 이 기록을 지우기만 조율한다.
 
   ChatGate:
     ko: 줄
     definition: >
-      초대 링크마다 채팅 질문을 한 줄로 세우는 것. 처리 중인 턴 하나(잠금, Lease), 질문 간격(5초), 줄이 센 사용 턴 수(used)를
-      함께 지키고, 운영 화면이 남긴 닫힘 표시(InviteClosure)도 둔다
-    code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState, 예전 ChatKeyGate)
+      초대 링크마다 채팅 질문을 한 줄로 세우는 것. 처리 중인 턴 하나(잠금, Lease), 질문 간격(5초), 사용 턴 수(used)를
+      함께 지킨다. ADR-049 뒤에는 초대 링크 상태(InviteState)의 필드이고 used 가 쓴 턴 수의 정본이다
+    code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState)
     note: >
       겹친 질문은 모델을 부르지 않고 429 CHAT_BUSY 다. owner 도 같은 줄을 선다. 채팅 몫 장부(ChatBudget)와 함께
-      Durable Object 다 (ADR-046). 초대 링크의 줄이라고 풀어 불러도 된다.
-
-  InviteState:
-    ko: 초대 링크 상태
-    definition: >
-      초대 링크마다 하나인 Durable Object 와 그 안의 바뀌는 상태. 줄(잠금, 마지막 질문 시각, 쓴 턴 수)에 더해 방문 시각,
-      동의 시각, 회수를 필드마다 따로 갖는다. KV 초대 레코드는 발급 뒤 다시 쓰지 않고 바뀌는 것은 여기에 쓴다 (C9K-492)
-    code: workers/interview/src/application/ports.ts (InviteStateStore), workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (InviteState, durableInviteState)
-    note: >
-      예전 이름은 ChatKeyGate, 바인딩은 CHAT_GATE 였다(C9K-500, 마이그레이션 tag v3). 상태는 초대 만료 + 90일에 지워진다.
-      기록 지우기는 줄과 쓴 턴 수만 비우고, 초대 레코드까지 지우기는 상태를 모두 지운다.
+      Durable Object 다 (ADR-046). 초대 링크의 줄이라고 풀어 불러도 된다. 예전 DO 이름은 ChatKeyGate 다(C9K-500).
 
   ChatConsent:
     ko: 채팅 동의
     definition: 첫 자유 질문 전에 따로 받는 두 동의. 해외 AI 서비스 전송(transfer)과 이용 기록(records)
     code: workers/interview/src/domain/chat/Consent.ts
-    note: 초대 레코드의 consent 에 처음 동의한 시각을 남긴다. 둘 다 있어야 자유 질문이 열린다.
+    note: >
+      처음 동의한 시각을 남긴다. 둘 다 있어야 자유 질문이 열린다. 지금은 초대 레코드의 consent 에 쓰고,
+      ADR-049(구현 C9K-500, C9K-501) 뒤에는 초대 링크 상태(InviteState)의 필드에 쓴다. 기존 레코드의 consent 는 DO 에 값이 없을 때 대신 읽는다.
 
   QuestionList:
     ko: 질문 목록
