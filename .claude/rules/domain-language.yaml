@@ -219,6 +219,167 @@ terms:
       포트 이름 DrillSelector는 설계 문서와 같다.
     code: workers/interview/src/domain/drill/DrillCursor.ts
 
+  # ── 초대 링크와 접근 (C9K-489, 2026-12-05 소유자 결정) ─────────────────
+  # 화면, 문서, 대화에서 아래 이름을 쓴다. 코드 이름이 다른 곳은 code 칸에 적고, 코드 이름 변경은 별도 작업이다.
+
+  Invite:
+    ko: 초대 링크
+    definition: >
+      소유자가 한 회사에 준 접근권 하나. 턴 한도, 만료, 회수, 동의, 방문 기록을 가진다.
+      담는 것은 초대 토큰(InviteToken)과 접근 쿠키(AccessCookie)이고 둘은 따로 정의한다.
+    avoid:
+      - 체험 키
+      - 리뷰어 초대 토큰
+      - reviewer
+      - "대화에서의 \"키\""
+    note: >
+      코드에서는 초대 레코드를 ReviewerKeyRecord(role reviewer)로, 저장 위치를 KEYS KV 의 invite:<uuid> 로 부른다.
+      발급은 workers/interview/scripts/mint-invite.mjs 다. 회수와 손 수정 규칙은 .claude/rules/ops.md 를 따른다.
+    code: workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord), workers/interview/src/infrastructure/kv/KvKeyStore.ts (KEYS invite:<uuid>)
+
+  InviteToken:
+    ko: 초대 토큰
+    definition: 초대 링크 URL 의 ?invite= 에 실린 서명 문자열. 초대 확인(VerifyInvite)이 검증하고 접근 쿠키를 남긴다
+    note: >
+      HMAC 서명이라 회수할 수 없다. 회수와 만료는 초대 레코드가 가진다.
+    code: workers/interview/src/application/usecases/VerifyInvite.ts, src/components/home/InviteNotice.tsx
+
+  AccessCookie:
+    ko: 접근 쿠키
+    definition: 초대 확인 뒤 브라우저에 남는 쿠키(HttpOnly). 이후 요청은 이 쿠키의 서명을 검증해 주체를 찾는다
+    note: 지금 쿠키 이름은 trial_token 이다. 이름의 trial 은 걷어 낼 표현이다.
+    code: workers/interview/src/interfaces/http/cookie.ts (SESSION_COOKIE), workers/interview/src/interfaces/http/auth.ts
+
+  Owner:
+    ko: 소유자
+    definition: 블로그와 면접 워커의 주인. Cloudflare Access 를 통과한 소유자 이메일 하나다
+    avoid:
+      - 관리자
+    note: >
+      역할은 소유자와 초대받은 사람(Invitee) 둘이다. 코드는 role: owner | reviewer 로 나눈다.
+      소유자는 턴 한도가 없고 월 예산(Budget)만 상한이다.
+    code: workers/interview/src/domain/access/KeyRecord.ts (OwnerKeyRecord), workers/interview/src/application/usecases/AuthenticateOwner.ts
+
+  Invitee:
+    ko: 초대받은 사람
+    definition: 초대 링크로 들어온 사람
+    avoid:
+      - 리뷰어
+      - "면접관 (채팅 페르소나와 겹친다)"
+    note: 코드의 role 값은 reviewer 다.
+    code: workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord.role)
+
+  TurnLimit:
+    ko: 턴 한도
+    definition: 초대 링크 하나가 쓸 수 있는 턴의 총량. 일이나 달 단위가 아니라 생애 총량이다
+    avoid:
+      - 체험 턴
+    note: >
+      화면 표기는 "질문 수"다. 만료와 턴 한도 가운데 먼저 걸리는 쪽이 이긴다.
+      쓴 턴 수는 영수증 집계(COUNTERS turn:)와 줄이 센 수(used) 가운데 큰 쪽이다(UsagePolicy.usedTurns).
+    code: workers/interview/src/domain/access/KeyRecord.ts (totalLimit), workers/interview/src/domain/access/UsagePolicy.ts (remainingTurns, usedTurns)
+
+  DenialReason:
+    ko: 거절 사유
+    kind: enum
+    definition: 판정상 초대 링크의 턴이 막힌 이유
+    values:
+      - revoked    # 회수
+      - expired    # 만료
+      - exhausted  # 턴 한도 소진
+    note: >
+      판정 순서는 revoked, expired, exhausted 다. closedReason(회수와 만료만 보는 함수)은 걷어 낼 이름이다.
+      "closed" 는 닫힘 표시(InviteClosure)만 뜻하고 거절 사유를 부르는 데 쓰지 않는다.
+    code: workers/interview/src/domain/access/UsagePolicy.ts (DenialReason, decideUsage, closedReason)
+
+  InviteClosure:
+    ko: 닫힘 표시
+    definition: >
+      운영 화면이 초대 링크를 회수하거나 지울 때 그 링크의 줄(ChatGate) DO 에 남기는 표시.
+      종류(revoked, removed)와 시각을 담고 90일 뒤 지워진다
+    note: >
+      처리방침의 표기는 "삭제 표시"다. 레코드를 읽어 얹어 쓰는 요청(초대 확인, 채팅 동의)이 쓴 뒤 이 표시를 읽어
+      회수를 다시 얹거나 레코드를 다시 지운다. removed 는 revoked 를 덮는다. 손 회수(wrangler kv)는 표시를 남기지 않는다.
+    code: workers/interview/src/application/ports.ts (InviteClosure, InviteClosureKind), workers/interview/src/application/usecases/InviteClosure.ts,
+      workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatKeyGate.close, closure)
+
+  # ── 예산 (ADR-024, ADR-045 결정 6, ADR-046) ─────────────────
+
+  Budget:
+    ko: 예산
+    definition: 모델 호출에 쓰는 돈의 월 상한(15,000원). 채팅 몫과 면접 몫으로 나눈다
+    fields:
+      - "월 상한: 15,000원  # MONTHLY_BUDGET_KRW. 두 몫의 합"
+      - "채팅 몫: 10,000원  # CHAT_BUDGET_KRW. 월 상한에서 면접이 쓴 만큼을 뺀 것보다 크지 않다(chatCeiling)"
+      - "면접 몫: 5,000원  # INTERVIEW_BUDGET_KRW. 면접과 분류기가 쓴다"
+    note: >
+      달은 한국 시간으로 나눈다(budgetMonthOf). 채팅 몫 장부는 전역 Durable Object 하나(ChatBudget)이고
+      면접 몫 장부는 KV budget: 접두사다.
+    code: workers/interview/src/domain/budget/BudgetPolicy.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatBudget),
+      workers/interview/src/infrastructure/kv/KvBudgetLedger.ts
+
+  BudgetReservation:
+    ko: 예약, 정산, 환불
+    definition: >
+      채팅 한 턴의 돈 흐름. 턴을 시작할 때 추정 금액을 예약(reserve)하고, 끝나면 실제 금액으로 정산(settle)하거나,
+      알려진 비용이 0 이면 환불(release)한다. 모델 호출 도중 끊긴 턴은 그때까지의 비용으로 정산한다. 이 세 말만 쓴다
+    avoid:
+      - 선점
+      - 잡아 둔 금액
+    note: 예약은 상한 안인지 확인하고 예약하는 것을 한 번에 한다. 따로 하면 동시에 들어온 턴들이 함께 몫을 넘긴다.
+    code: workers/interview/src/application/ports.ts (ChatLedger.tryReserve, settle, release), workers/interview/src/domain/budget/BudgetPolicy.ts (canReserve)
+
+  # ── 면접과 세션 ─────────────────
+
+  Interview:
+    ko: 면접
+    definition: 소유자가 면접관 페르소나와 주고받는 모의 면접. 끝나면 세션 기록과 종료 리포트를 남긴다
+    note: 채팅(Chat)과 다른 도메인 묶음이고 예산과 접근은 공유한다.
+    code: workers/interview/src/domain/interview/
+
+  Persona:
+    ko: 면접관 페르소나
+    definition: 면접관의 말투와 진행 방식을 정한 문서. 레포 루트 SOUL.md 를 배포 때 CORPUS KV 의 persona:default 로 올린다
+    note: >
+      대리인(Agent)과 다른 문서다. 면접관은 이 페르소나만 가리키고 초대받은 사람을 부르는 데 쓰지 않는다.
+      초대 레코드의 tier: "sonnet" 은 판정과 화면 어디서도 읽지 않는 필드(routes/invite.ts 응답에만 실린다)라 지울 대상이다.
+    code: SOUL.md, workers/interview/scripts/upload-corpus.mjs (persona:default), workers/interview/src/infrastructure/kv/KvCorpusReader.ts
+
+  Session:
+    ko: 세션
+    definition: 소유자가 면접이나 오늘의 질문을 하는 동안의 진행 상태. SESSIONS KV 의 sess:<sessionId> 에 1시간 기한으로 둔다
+    avoid:
+      - 면접 세션
+    note: >
+      끝난 면접의 기록은 세션 기록(SessionRecord)이다. 세션의 주체 필드는 key 이고 세션 기록은 keyId 다. 값은 같고 이름만 다르다.
+    code: workers/interview/src/domain/interview/Session.ts, workers/interview/src/infrastructure/kv/KvSessionStore.ts
+
+  # ── 초대 턴 (C9K-487) ─────────────────
+
+  InviteTurn:
+    ko: 초대 턴
+    definition: >
+      초대 링크로 묻는 질문 하나를 받아 답하기까지, 줄(ChatGate), 예산 예약, 영수증(TurnReceipt)을 잡고 돌려주는 과정.
+      끝내는 길은 complete(정상 종료)와 abandon(포기) 둘이고 먼저 불린 쪽만 일한다.
+      abandon 은 턴(영수증)을 돌려주고, 예약은 알려진 비용이 있으면 정산하고 0 일 때만 환불한다
+    note: 턴 기록(ChatTurnRecord)과 다르다. 턴 기록은 끝난 턴의 토큰과 비용, 인용을 남기는 저장물이다.
+    code: workers/interview/src/application/usecases/InviteTurn.ts
+
+  Lease:
+    ko: 잠금
+    definition: 처리 중인 턴이 줄(ChatGate)을 잡고 있는 것과 그 수명. 수명(120초)이 지나면 저절로 풀린다
+    avoid:
+      - 임대
+    note: 한 턴의 마감(100초)이 잠금 수명보다 짧아, 잠금이 풀릴 때 앞 턴의 모델 호출이 남아 있지 않다.
+    code: workers/interview/src/domain/chat/ChatGate.ts (GATE_LEASE_MS, GateState.lease, holdsLease)
+
+  TurnReceipt:
+    ko: 영수증
+    definition: 턴마다 남는 고유 기록. COUNTERS KV 의 turn:<keyId>:<uuid> 에 둔다. 쓴 턴의 집계는 영수증의 합이다
+    note: >
+      환불할 때 "방금 그 턴"을 지목하려고 있다. 코드의 TurnReceipt 타입은 채팅 몫 예산 예약의 식별자(ChatLedger.tryReserve)에도 쓰인다.
+    code: workers/interview/src/application/ports.ts (TurnReceipt, UsageCounter), workers/interview/src/infrastructure/kv/counters.ts
+
   # ── 채팅과 소유자 면접 (ADR-045, 조각 5 C9K-432 에서 워커 쪽 구현) ─────────────────
   # 아래 용어는 지도 C9K-396 에서 정한 이름이다. 아직 구현이 없는 용어는 code 가 비어 있다.
 
@@ -226,7 +387,7 @@ terms:
     ko: 채팅
     definition: 방문자가 채팅바로 묻고 대리인이 공개 자료를 근거로 답하는 기능
     code: src/components/chat/ChatBar.tsx (채팅바. 검색, 이동, 프리셋의 미리 쓴 답), src/lib/chatbar.ts,
-      workers/interview/src/application/usecases/AnswerChat.ts (자유 질문 한 턴), src/domain/chat/ (워커 도메인)
+      workers/interview/src/application/usecases/AnswerChat.ts (자유 질문 한 턴), workers/interview/src/domain/chat/ (워커 도메인)
     note: >
       소유자 면접(Interview)과 구분한다. 워커에서는 면접과 다른 도메인 묶음(domain/chat)이고 예산과 접근은 공유한다. 익명 방문자는 프리셋의 미리 쓴 답만 받고,
       자유 질문은 초대 링크 소지자만 모델로 답을 받는다 (ADR-036, ADR-045).
@@ -295,7 +456,7 @@ terms:
 
   PublicCorpus:
     ko: 공개 자료
-    definition: CORPUS KV 의 public: 접두사 아래, 발행된 것만 담은 채팅의 근거. 항상 붙는 묶음과 문서별 섹션으로 나뉜다
+    definition: "CORPUS KV 의 public: 접두사 아래, 발행된 것만 담은 채팅의 근거. 항상 붙는 묶음과 문서별 섹션으로 나뉜다"
     code: workers/interview/src/domain/chat/PublicCorpus.ts, workers/interview/scripts/corpus-plan.mjs (planPublicCorpus)
     note: >
       묶음(public:bundle)은 소개, FAQ, 승인된 표현, 글과 프로젝트 목록이고 업로드 때 크기를 잰다(약 2만 토큰 상한).
@@ -313,15 +474,20 @@ terms:
     ko: 채팅 턴 기록
     definition: 채팅 한 턴의 초대 링크, 일 단위 날짜, 토큰과 비용, 인용한 글과 문단 id. 본문은 없다
     code: workers/interview/src/domain/chat/ChatRecord.ts
-    note: DRILLS KV 의 chat-turn:{keyId}:{날짜}:{uuid} 에 90일 기한으로 둔다.
+    note: >
+      DRILLS KV 의 chat-turn:{keyId}:{날짜}:{uuid} 에 90일 기한으로 둔다.
+      판정에 쓰는 쓴 턴 수는 이 기록의 개수가 아니다. 영수증(TurnReceipt) 집계와 줄이 센 used 가운데 큰 쪽이다.
+      초대 턴(InviteTurn)이 이 기록을 쓰지 못하고 끝나도 영수증은 남을 수 있다.
 
   ChatGate:
-    ko: 초대 링크의 줄
-    definition: 초대 링크마다 채팅 질문을 한 줄로 세우는 것. 처리 중 하나, 5초 간격, 사용 턴 수를 함께 지킨다
+    ko: 줄
+    definition: >
+      초대 링크마다 채팅 질문을 한 줄로 세우는 것. 처리 중인 턴 하나(잠금, Lease), 질문 간격(5초), 줄이 센 사용 턴 수(used)를
+      함께 지키고, 운영 화면이 남긴 닫힘 표시(InviteClosure)도 둔다
     code: workers/interview/src/domain/chat/ChatGate.ts, workers/interview/src/infrastructure/chat/ChatDurableObjects.ts (ChatKeyGate)
     note: >
       겹친 질문은 모델을 부르지 않고 429 CHAT_BUSY 다. owner 도 같은 줄을 선다. 채팅 몫 장부(ChatBudget)와 함께
-      Durable Object 다 (ADR-046).
+      Durable Object 다 (ADR-046). 초대 링크의 줄이라고 풀어 불러도 된다.
 
   ChatConsent:
     ko: 채팅 동의
@@ -366,7 +532,7 @@ terms:
 
   SessionRecord:
     ko: 세션 기록
-    definition: 면접 세션 하나의 질문, 시작한 날짜, 턴 수, 원문과 리포트의 유무를 묶는 기록
+    definition: 끝난 면접 하나의 기록. 질문, 시작한 날짜, 턴 수, 원문과 리포트의 유무를 묶는다
     fields:
       - "schemaVersion: 1  # 뜻이 바뀌거나 필드를 뺄 때만 올린다. 모르는 판의 기록은 읽지 않는다"
       - "sessionId: string"
@@ -395,6 +561,7 @@ terms:
       판과 모양을 확인해 못 읽으면 그 구획만 없는 것으로 보여 준다.
       기록 본문의 keyId 에는 주체의 주소가 들어간다. 자리(키)와 본문의 주인을 대조하는 데 쓴다.
       오늘의 질문(Drill)은 세션 기록을 만들지 않고 막힘 기록으로 남는다.
+      진행 중인 상태는 세션(Session)이다. 세션은 주체를 key 로, 세션 기록은 keyId 로 부른다(값은 같다).
     code: workers/interview/src/domain/interview/SessionRecord.ts
 
   DrillDayRecord:
@@ -444,7 +611,3 @@ terms:
   LandingOrder:
     ko: 랜딩 순서와 노출
     definition: 프로젝트 frontmatter 의 landingOrder(정수, 작을수록 위, 비우면 맨 뒤)와 showOnLanding(false 면 랜딩에서만 뺀다)
-
-# ── Phase 2 예약 용어 (착수 시 구체화) ─────────────────────
-#   Interview(AI 모의면접), InterviewKey(체험 키, ADR-023),
-#   Persona(면접관 페르소나, ADR-015), CostTier(2-tier 모델, ADR-024)
