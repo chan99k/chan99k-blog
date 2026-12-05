@@ -118,4 +118,10 @@ describe("문단 안의 mdx 식 (C9K-472, 선택 첨부 위치 어긋남)", () =
     expect(expressionText(source)).toBeNull();
     expect(() => numberParagraphs(root(el("p", [text("앞 "), expr(source), text(" 뒤")])))).toThrow(/mdx 식/);
   });
+
+  it("제목 안의 식도 같다. 값을 알면 섹션 제목에 넣고, 모르면 빌드를 멈춘다", () => {
+    const heading = (value: string) => el("h2", [text("단계 "), expr(value)], "step");
+    expect(numberParagraphs(root(heading('"1"'), p("본문"))).sections).toEqual([{ id: "step", title: "단계 1" }]);
+    expect(() => numberParagraphs(root(heading("n"), p("본문")))).toThrow(/문단이나 제목 안의 mdx 식/);
+  });
 });

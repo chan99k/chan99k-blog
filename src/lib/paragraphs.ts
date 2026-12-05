@@ -83,10 +83,11 @@ export function textOf(node: HastNode, skipTags: ReadonlySet<string> = new Set()
   if (node.type === "text") return node.value ?? "";
   if (node.type === "mdxTextExpression") {
     const rendered = expressionText(node.value ?? "");
-    // 화면 글자를 알 수 없는 식이 문단에 있으면 빌드를 멈춘다. 그대로 두면 그 문단의 선택 첨부 위치가 조용히 어긋난다
+    // 화면 글자를 알 수 없는 식이 문단이나 제목에 있으면 빌드를 멈춘다. 그대로 두면 문단의 선택 첨부 위치나 섹션 제목이
+    // 화면과 조용히 어긋난다
     if (rendered === null) {
       throw new Error(
-        `문단 안의 mdx 식 {${node.value}} 은 화면 글자를 빌드가 알 수 없어 선택 첨부 위치가 어긋납니다. 문자열 리터럴로 쓰거나 식을 빼 주세요.`,
+        `문단이나 제목 안의 mdx 식 {${node.value}} 은 화면 글자를 빌드가 알 수 없어 선택 첨부 위치나 섹션 제목이 화면과 어긋납니다. 문자열 리터럴로 쓰거나 식을 빼 주세요.`,
       );
     }
     return rendered;
