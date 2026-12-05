@@ -21,6 +21,8 @@ export interface MemoryInviteState {
   visit?: { firstSeenAt: string; lastSeenAt: string };
   consent?: ChatConsent;
   revokedAt?: string;
+  /** "초대 레코드까지 지우기" 뒤 회수만 남은 채 알람을 기다린다(InviteState 의 eraseAt) */
+  erasing?: boolean;
 }
 
 export function inviteWorld(initial: KeyRecord[] = []) {
@@ -84,11 +86,13 @@ export function inviteWorld(initial: KeyRecord[] = []) {
     },
     recordVisit: async (k, now, _expiresAt, seed) => {
       guard("recordVisit");
+      if (states.get(k)?.erasing) return;
       const s = of(k);
       s.visit = { firstSeenAt: s.visit?.firstSeenAt ?? seed ?? now.toISOString(), lastSeenAt: now.toISOString() };
     },
     recordConsent: async (k, items, now, _expiresAt, seed) => {
       guard("recordConsent");
+      if (states.get(k)?.erasing) return withConsent(seed, [...items], now);
       const s = of(k);
       s.consent = withConsent(s.consent ?? seed, [...items], now);
       return s.consent;
@@ -101,6 +105,7 @@ export function inviteWorld(initial: KeyRecord[] = []) {
     countTurn: async (k, lease, limit) => {
       guard("countTurn");
       const s = states.get(k);
+      if (s?.erasing) return { ok: false, reason: "revoked" };
       if (!s?.gate) return { ok: false, reason: "lost" };
       const result = counted(s.gate, lease, limit, s.revokedAt !== undefined);
       if (!result.ok) return result;
@@ -120,9 +125,10 @@ export function inviteWorld(initial: KeyRecord[] = []) {
       const s = states.get(k);
       if (s) delete s.gate;
     },
-    erase: async (k) => {
+    erase: async (k, now) => {
       guard("erase");
-      states.delete(k);
+      // 회수만 남기고 나머지를 지운다. 알람(finishErase)이 모두 지운다
+      states.set(k, { revokedAt: states.get(k)?.revokedAt ?? now.toISOString(), erasing: true });
     },
   };
 
@@ -153,5 +159,10 @@ export function inviteWorld(initial: KeyRecord[] = []) {
     s.gate = { ...(s.gate ?? { used: 0 }), used };
   };
 
-  return { records, states, turns, calls, control, keys, directory, chatRecords, state, gate, links, setUsed };
+  /** 지우기 알람이 울린 뒤(5분 뒤) */
+  const finishErase = (k: string) => {
+    if (states.get(k)?.erasing) states.delete(k);
+  };
+
+  return { records, states, turns, calls, control, keys, directory, chatRecords, state, gate, links, setUsed, finishErase };
 }

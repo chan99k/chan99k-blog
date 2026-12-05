@@ -1,10 +1,17 @@
-import { env, SELF } from "cloudflare:test";
+import { env, SELF, runInDurableObject } from "cloudflare:test";
 import { describe, it, expect, beforeEach } from "vitest";
 import { durableChatGate, durableInviteState } from "../../src/infrastructure/chat/ChatDurableObjects";
 import { sign } from "../../src/infrastructure/crypto/token";
 
 const FUTURE = new Date(Date.now() + 21 * 86400_000).toISOString();
 const state = () => durableInviteState(env.INVITE_STATE!);
+
+/** 테스트 사이에 초대 링크 상태를 모두 비운다(지우기 연산은 회수를 5분 남기므로 쓰지 않는다) */
+const wipeState = (key: string) =>
+  runInDurableObject(env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(key)), async (_i, s) => {
+    await s.storage.deleteAlarm();
+    await s.storage.deleteAll();
+  });
 
 async function seed(key: string, over: Record<string, unknown> = {}) {
   await env.KEYS.put(
@@ -33,7 +40,7 @@ async function post(invite: unknown) {
 describe("POST /api/invite/verify", () => {
   beforeEach(async () => {
     await seed("invite:ok");
-    await state().erase("invite:ok");
+    await wipeState("invite:ok");
   });
 
   it("유효한 초대를 받아들이고 httpOnly 쿠키를 심는다", async () => {
@@ -98,7 +105,7 @@ describe("POST /api/invite/verify", () => {
 
   it("C9K-501 이전 레코드에 남은 처음 방문 시각을 대신 읽고 상태로 옮긴다", async () => {
     await seed("invite:legacy-visit", { firstSeenAt: "2026-11-01T00:00:00.000Z", lastSeenAt: "2026-11-02T00:00:00.000Z" });
-    await state().erase("invite:legacy-visit");
+    await wipeState("invite:legacy-visit");
     const res = await post(await sign("invite:legacy-visit", env.TOKEN_SIGNING_SECRET, 3600));
     expect((await res.json() as { firstVisit: boolean }).firstVisit).toBe(false);
     const visited = await state().read("invite:legacy-visit");

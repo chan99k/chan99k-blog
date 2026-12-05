@@ -409,8 +409,11 @@ export interface InviteStateStore {
   refundTurn(keyId: string, lease: string): Promise<boolean>;
   /** 운영 화면의 "기록 지우기". 줄과 쓴 턴 수만 비우고 방문 시각, 동의, 회수는 남긴다 */
   reset(keyId: string): Promise<void>;
-  /** "초대 레코드까지 지우기". 상태를 모두 지운다 */
-  erase(keyId: string): Promise<void>;
+  /**
+   * "초대 레코드까지 지우기". 방문, 동의, 줄과 쓴 턴 수를 지금 지우고 회수만 남긴 채 잠시(ERASE_DELAY_MS, 5분) 뒤에 모두 지운다.
+   * 그사이 방문, 동의 쓰기는 받지 않고 턴 세기는 회수로 거절한다. KV 의 지운 레코드가 다른 곳에서 잠시 더 보여도 예전 쿠키가 빈 상태를 보지 못하게 한다
+   */
+  erase(keyId: string, now: Date): Promise<void>;
 }
 
 /** 채팅 몫의 이번 달 지출(정산 + 잡아 둔 금액, 원). 읽기만 한다 */

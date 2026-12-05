@@ -121,8 +121,11 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
 
   let state: "entered" | "secured" | "finished" = "entered";
   let reservation: ReservationId | null = null;
-  /** 이 턴을 셌는가. 셌으면 포기할 때 되돌린다 */
-  let counted = false;
+  /**
+   * 턴 세기를 시도했는가. 시도했으면 포기할 때 되돌린다. 세기 호출이 실패로 끝나도(응답만 잃고 DO 는 셌을 수 있다) 되돌린다.
+   * 되돌리기는 이 잠금으로 센 턴만 내리므로(countedLease) 세지 않았으면 아무 일도 없다
+   */
+  let countAttempted = false;
 
   let recordable = false;
 
@@ -152,13 +155,13 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
       let turnsRemaining: number | null;
       try {
         // 여기서부터 턴이 걸린다
+        countAttempted = reviewer;
         turnsRemaining = await countTurn(deps, key, lease, now);
       } catch (error) {
         await releaseReservation(reserved);
         throw error;
       }
       reservation = reserved;
-      counted = turnsRemaining !== null;
       state = "secured";
       return turnsRemaining;
     },
@@ -178,9 +181,10 @@ export async function enterInviteTurn(deps: InviteTurnDeps, options: InviteTurnO
       if (state === "finished") return;
       const was = state;
       state = "finished";
+      // 센 턴을 되돌린다. 이 잠금으로 센 턴 하나만 되돌린다(InviteState.refundTurn). secure 가 실패했어도 세기를 시도했으면 부른다.
+      // 되돌리기 자체가 실패하면 턴은 센 채로 남는다(막는 쪽)
+      if (countAttempted) await deps.inviteLinks.refundTurn(key, lease).catch(() => undefined);
       if (was === "secured" && reservation !== null) {
-        // 센 턴을 되돌린다. 이 잠금으로 센 턴 하나만 되돌린다(InviteState.refundTurn). 실패하면 턴은 센 채로 남는다(막는 쪽)
-        if (counted) await deps.inviteLinks.refundTurn(key, lease).catch(() => undefined);
         if (costKrw > 0) await deps.chatLedger.settle(reservation, costKrw).catch(() => side("settle"));
         else await releaseReservation(reservation);
       }

@@ -109,6 +109,7 @@ describe("visit: 초대 확인", () => {
     w.control.down = true;
     const visited = await w.links.visit(KEY, NOW);
     expect(visited.firstVisit).toBe(false);
+    expect(visited.stateKnown).toBe(false);
     expect(visited.link.firstSeenAt).toBeUndefined();
     // 손 회수는 레코드에 있으니 장애 중에도 막는다
     const manual = inviteWorld([reviewer({ revoked: true })]);
@@ -189,14 +190,34 @@ describe("revoke, erase, remove: 운영 화면", () => {
     expect(w.calls).not.toContain(`removeTurns:${KEY}`);
   });
 
-  it("초대 레코드까지 지우기: KV 레코드를 지운 것을 본 뒤에 상태를 모두 지운다", async () => {
+  it("초대 레코드까지 지우기: KV 레코드를 지운 것을 본 뒤에 상태를 지운다. 회수만 남겼다가 알람이 모두 지운다", async () => {
     const w = inviteWorld([reviewer()]);
     await w.links.visit(KEY, NOW);
+    await w.links.consent(KEY, ["transfer", "records"], NOW);
     w.turns.set(KEY, 1);
     expect(await w.links.remove(KEY, LATER)).toEqual({ chatTurns: 1, recordRemoved: true });
     expect(w.records.has(KEY)).toBe(false);
-    expect(w.states.has(KEY)).toBe(false);
+    expect(w.states.get(KEY)).toEqual({ revokedAt: LATER.toISOString(), erasing: true });
     expect(w.calls.indexOf("erase")).toBeGreaterThan(w.calls.indexOf("revoke"));
+    w.finishErase(KEY);
+    expect(w.states.has(KEY)).toBe(false);
+  });
+
+  it("지운 직후 KV 레코드가 다른 곳에서 아직 보여도 예전 쿠키로 확인, 동의, 턴이 다시 열리지 않는다 (리뷰 2)", async () => {
+    const record = reviewer({ consent: { transferAt: "2026-12-02T00:00:00.000Z", recordsAt: "2026-12-02T00:00:00.000Z" } });
+    const w = inviteWorld([record]);
+    w.setUsed(KEY, 3);
+    await w.links.remove(KEY, NOW);
+    // 지운 레코드가 다른 곳에서 아직 보이는 상황
+    w.records.set(KEY, record);
+    await expect(w.links.visit(KEY, LATER)).rejects.toMatchObject({ code: "INVITE_REVOKED" });
+    await expect(w.links.consent(KEY, ["transfer"], LATER)).rejects.toMatchObject({ code: "INVITE_REVOKED" });
+    const link = await w.links.find(KEY);
+    expect(link).toMatchObject({ revoked: true, used: 0 });
+    const gate = await w.gate.acquire(KEY, LATER);
+    if (!gate.ok) throw new Error("줄에 서지 못했다");
+    expect(await w.links.countTurn(link!, gate.lease)).toEqual({ ok: false, reason: "revoked" });
+    expect(w.states.get(KEY)?.visit).toBeUndefined();
   });
 
   it("KV 레코드가 지워진 것을 보지 못하면 상태(회수)를 남긴다. 다시 지우면 레코드가 없어도 상태를 지운다", async () => {
@@ -210,6 +231,8 @@ describe("revoke, erase, remove: 운영 화면", () => {
     w.directory.remove = remove;
     await w.directory.remove(KEY);
     expect(await w.links.remove(KEY, LATER)).toEqual({ chatTurns: 0, recordRemoved: true });
+    expect(w.states.get(KEY)).toEqual({ revokedAt: NOW.toISOString(), erasing: true });
+    w.finishErase(KEY);
     expect(w.states.has(KEY)).toBe(false);
   });
 

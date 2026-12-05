@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test"
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChatModelEvent } from "../src/application/ports";
 import { claudeChatModel, eventsOf, parseChatStream, toRequestBody } from "../src/infrastructure/claude/ClaudeChatModel";
-import { durableChatGate, durableChatLedger, durableChatSpend, durableInviteState } from "../src/infrastructure/chat/ChatDurableObjects";
+import { ERASE_DELAY_MS, durableChatGate, durableChatLedger, durableChatSpend, durableInviteState } from "../src/infrastructure/chat/ChatDurableObjects";
 import { GATE_LEASE_MS } from "../src/domain/chat/ChatGate";
 import { kvPublicCorpus } from "../src/infrastructure/kv/KvPublicCorpus";
 import { kvBudgetLedger } from "../src/infrastructure/kv/KvBudgetLedger";
@@ -435,13 +435,32 @@ describe("InviteState(Durable Object): 초대 링크의 바뀌는 상태 (C9K-50
     expect(again.ok && again.used).toBe(0);
   });
 
-  it("erase 는 상태와 지우기 알람을 모두 지운다", async () => {
+  it("erase 는 회수만 남기고 나머지를 지운 뒤 5분 뒤 알람이 모두 지운다. 그사이 쓰기는 회수를 이기지 못한다 (리뷰 2)", async () => {
     const key = fresh();
     const stub = stubOf(key);
+    const got = await stub.acquire(Date.UTC(2030, 0, 2));
+    if (!got.ok) throw new Error("줄에 서지 못했다");
+    await stub.countTurn(got.lease, 15);
     await store().recordVisit(key, t("2030-01-03T00:00:00Z"), EXPIRES);
+    await store().recordConsent(key, ["transfer", "records"], t("2030-01-03T00:00:00Z"), EXPIRES);
     await store().revoke(key, t("2030-01-04T00:00:00Z"), EXPIRES);
-    await store().erase(key);
-    expect(await store().read(key)).toEqual({ used: 0 });
+    const before = Date.now();
+    await store().erase(key, new Date(before));
+    expect(await store().read(key)).toEqual({ used: 0, revokedAt: "2030-01-04T00:00:00.000Z" });
+    await runInDurableObject(stub, async (_i, s) => expect(await s.storage.getAlarm()).toBe(before + ERASE_DELAY_MS));
+
+    // 지운 직후 예전 쿠키로 온 확인, 동의, 질문(KV 의 지운 레코드가 다른 곳에서 아직 보인다)
+    await store().recordVisit(key, t("2030-01-05T00:00:00Z"), EXPIRES);
+    await store().recordConsent(key, ["transfer", "records"], t("2030-01-05T00:00:00Z"), EXPIRES);
+    const again = await stub.acquire(Date.UTC(2030, 0, 5));
+    if (!again.ok) throw new Error("줄에 서지 못했다");
+    expect(await store().countTurn(key, again.lease, 15)).toEqual({ ok: false, reason: "revoked" });
+    expect(await store().read(key)).toMatchObject({ used: 0, revokedAt: "2030-01-04T00:00:00.000Z" });
+    expect((await store().read(key)).firstSeenAt).toBeUndefined();
+    expect((await store().read(key)).consent).toBeUndefined();
+    // 알람은 미뤄지지 않고, 울리면 모두 지운다
+    await runInDurableObject(stub, async (_i, s) => expect(await s.storage.getAlarm()).toBe(before + ERASE_DELAY_MS));
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
     await runInDurableObject(stub, async (_i, s) => {
       expect(await s.storage.getAlarm()).toBeNull();
       expect((await s.storage.list()).size).toBe(0);
@@ -544,7 +563,7 @@ describe("InviteState(Durable Object): 초대 링크의 바뀌는 상태 (C9K-50
     expect((await store().read(key)).used).toBe(4);
   });
 
-  it("C9K-471 의 닫힘 표시가 남은 DO 는 회수로 읽고, reset 은 그것을 남기며, erase 는 지운다 (C9K-501)", async () => {
+  it("C9K-471 의 닫힘 표시가 남은 DO 는 처음 닿을 때 회수로 옮기고 표시를 지운다. 알람은 표시를 남긴 때 + 90일을 잇는다 (C9K-501)", async () => {
     for (const kind of ["revoked", "removed"] as const) {
       const key = fresh();
       const stub = stubOf(key);
@@ -559,11 +578,11 @@ describe("InviteState(Durable Object): 초대 링크의 바뀌는 상태 (C9K-50
       await stub.reset();
       expect(await store().read(key)).toEqual({ used: 0, revokedAt: new Date(at).toISOString() });
       await runInDurableObject(stub, async (_i, s) => expect(await s.storage.getAlarm()).toBe(at + 90 * DAY));
-      // 표시가 남아도 회수는 한 번만 시각을 남긴다(회수 필드가 이긴다)
+      // 옮긴 회수는 처음 회수 시각(표시를 남긴 때)으로 남는다. 다시 회수해도 바뀌지 않는다
       await store().revoke(key, t("2030-01-20T00:00:00Z"), EXPIRES);
-      expect((await store().read(key)).revokedAt).toBe("2030-01-20T00:00:00.000Z");
-      await store().erase(key);
-      await runInDurableObject(stub, async (_i, s) => expect((await s.storage.list()).size).toBe(0));
+      expect((await store().read(key)).revokedAt).toBe(new Date(at).toISOString());
+      // 표시는 처음 닿을 때 회수로 옮겨지고 지워졌다(처리방침에 없는 항목이 남지 않는다)
+      await runInDurableObject(stub, async (_i, s) => expect(await s.storage.get("closed")).toBeUndefined());
     }
   });
 });

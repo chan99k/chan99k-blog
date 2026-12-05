@@ -184,8 +184,24 @@ describe("InviteTurn: 남은 턴은 세 경로에서 같은 숫자다 (쓴 턴 �
     });
     expect(await rejection(w.enter())).toMatchObject({ code: "INVITE_STATE_UNAVAILABLE", status: 503 });
     expect(w.gate().lastAskedAt).toBeUndefined();
-    // 초대 확인은 성공한다. 쓴 턴 수를 모르니 남은 턴은 레코드의 한도 그대로다
-    expect((await verifyInvite(w.readDeps, TOKEN, NOW)).turnsRemaining).toBe(15);
+    // 초대 확인은 성공한다. 쓴 턴 수를 모르니 남은 턴은 null(모름)이다. 한도 전체로 내지 않는다 (리뷰 3)
+    expect((await verifyInvite(w.readDeps, TOKEN, NOW)).turnsRemaining).toBeNull();
+  });
+
+  it("턴 세기의 응답만 잃어도(DO 는 셌다) 포기할 때 그 턴을 되돌린다 (리뷰 4)", async () => {
+    const w = world({ used: 2 });
+    const turn = await w.enter();
+    const countTurn = w.deps.inviteLinks.countTurn;
+    w.deps.inviteLinks.countTurn = async (link, lease) => {
+      await countTurn(link, lease);
+      throw new Error("응답을 잃었다");
+    };
+    await rejection(turn.secure());
+    expect(w.used()).toBe(3);
+    await turn.abandon();
+    expect(w.used()).toBe(2);
+    expect(w.refunds.n).toBe(1);
+    expect(w.releasedReservations).toHaveLength(1);
   });
 
   it("줄에 선 뒤 상태가 끊기면 secure 는 503 이고 예약을 되돌린다", async () => {

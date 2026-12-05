@@ -27,9 +27,10 @@ export interface InviteLinks {
   find(keyId: string): Promise<InviteLink | null>;
   /**
    * 초대 확인의 방문. 레코드가 없으면 401 INVALID_INVITE, 회수나 만료면 403 이다(소진은 통과한다).
-   * 상태에 닿지 못하면 레코드만으로 판정하고 방문 시각 없이 성공한다(firstVisit 은 false)
+   * 상태에 닿지 못하면 레코드만으로 판정하고 방문 시각 없이 성공한다(firstVisit 은 false, stateKnown 은 false).
+   * 그때 link.used 는 모르는 값이라 0 이다. 남은 턴으로 내보내지 않는다(VerifyInvite 가 null 로 낸다)
    */
-  visit(keyId: string, now: Date): Promise<{ link: InviteLink; firstVisit: boolean }>;
+  visit(keyId: string, now: Date): Promise<{ link: InviteLink; firstVisit: boolean; stateKnown: boolean }>;
   /** 동의를 적는다. 레코드가 없으면 401 INVALID_KEY, 회수나 만료면 403, 상태에 닿지 못하면 503 이다. items 가 비면 읽기만 한다 */
   consent(keyId: string, items: readonly ConsentItem[], now: Date): Promise<InviteLink>;
   /** 회수만 한다. 되돌리는 연산은 없다. 레코드가 없으면 404 INVITE_NOT_FOUND, 상태에 닿지 못하면 503 이다 */
@@ -40,7 +41,8 @@ export interface InviteLinks {
    */
   erase(keyId: string, now: Date): Promise<{ chatTurns: number }>;
   /**
-   * "초대 레코드까지 지우기"(처리방침 6번의 삭제 요청). erase 에 더해 KV 레코드를 지우고, 지운 것이 확인되면 상태를 모두 지운다.
+   * "초대 레코드까지 지우기"(처리방침 6번의 삭제 요청). erase 에 더해 KV 레코드를 지우고, 지운 것이 확인되면 상태를 지운다
+   * (회수만 5분 남겼다가 모두 지운다).
    * 레코드가 이미 없어도(앞선 시도에서 지웠다) 남은 채팅 기록과 상태를 지운다
    */
   remove(keyId: string, now: Date): Promise<{ chatTurns: number; recordRemoved: boolean }>;
@@ -111,16 +113,16 @@ export function inviteLinks(deps: InviteLinksDeps): InviteLinks {
       const link = inviteLinkOf(record, state);
       assertOpen(link, now);
       // 상태에 닿지 못했다. 초대 확인은 성공시키고 방문 시각만 빠뜨린다(ADR-049 결정 7). 채팅은 상태를 다시 읽어 막는다
-      if (state === null) return { link, firstVisit: false };
+      if (state === null) return { link, firstVisit: false, stateKnown: false };
       const firstVisit = link.firstSeenAt === undefined;
       try {
         // 상태에 처음 방문이 없고 레코드에 예전 값이 있으면 그 값을 처음 방문으로 옮긴다(대신 읽기를 끝내는 쓰기)
         await within(deps.state.recordVisit(keyId, now, record.expiresAt, link.firstSeenAt), visitTimeoutMs);
       } catch {
-        return { link, firstVisit: false };
+        return { link, firstVisit: false, stateKnown: true };
       }
       const stamp = now.toISOString();
-      return { link: { ...link, firstSeenAt: link.firstSeenAt ?? stamp, lastSeenAt: stamp }, firstVisit };
+      return { link: { ...link, firstSeenAt: link.firstSeenAt ?? stamp, lastSeenAt: stamp }, firstVisit, stateKnown: true };
     },
 
     async consent(keyId, items, now) {
@@ -154,10 +156,10 @@ export function inviteLinks(deps: InviteLinksDeps): InviteLinks {
         await deps.directory.remove(keyId);
         recordRemoved = (await deps.keys.find(keyId)) === null;
       }
-      // 레코드가 지워진 것을 본 뒤에만 상태(회수 포함)를 지운다. 거꾸로 하면 레코드가 남았을 때 회수가 사라진 살아 있는 링크가 된다.
-      // 남은 위험: KV 는 지운 값이 다른 곳에서 최대 60초 보일 수 있다. 그사이 그곳에서 초대 확인이 오면 방문 시각이 상태에 다시 생긴다
-      // (링크는 레코드가 사라지면 401 이고, 생긴 상태는 만료 + 90일에 알람이 지운다)
-      if (recordRemoved) await stateCall(() => deps.state.erase(keyId));
+      // 레코드가 지워진 것을 본 뒤에만 상태를 지운다. 거꾸로 하면 레코드가 남았을 때 회수가 사라진 살아 있는 링크가 된다.
+      // 상태는 회수만 남긴 채 5분 뒤에 모두 지워진다(InviteStateStore.erase). KV 는 지운 레코드가 다른 곳에서 최대 60초쯤 더 보일 수 있어,
+      // 그사이 예전 쿠키로 온 확인, 동의, 질문이 회수 없는 빈 상태(쓴 턴 0)를 보면 링크가 다시 열린다. 회수가 남아 있으니 모두 막힌다
+      if (recordRemoved) await stateCall(() => deps.state.erase(keyId, now));
       return { chatTurns, recordRemoved };
     },
 

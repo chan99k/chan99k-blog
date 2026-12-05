@@ -190,6 +190,9 @@ describe("기록 지우기와 초대 레코드까지 지우기", () => {
     await t.links.visit(A, NOW);
     expect(await t.links.remove(A, NOW)).toEqual({ chatTurns: 2, recordRemoved: true });
     expect(t.w.records.has(A)).toBe(false);
+    // 회수만 남았다가 알람(5분 뒤)이 모두 지운다
+    expect(t.w.states.get(A)).toEqual({ revokedAt: NOW.toISOString(), erasing: true });
+    t.w.finishErase(A);
     expect(t.w.states.has(A)).toBe(false);
     expect(t.w.records.get(B)).toEqual(invite(B));
   });

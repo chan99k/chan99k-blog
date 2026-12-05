@@ -41,7 +41,8 @@ export async function throwFromResponse(res: Response): Promise<never> {
 
 /**
  * 초대 링크 검증. 성공하면 서버가 세션 쿠키를 심는다(HttpOnly라 여기선 못 읽는다).
- * turnsRemaining 은 이번 방문의 첫 답변 전 남은 횟수다. 모양이 다르면 null(모름).
+ * turnsRemaining 은 이번 방문의 첫 답변 전 남은 횟수다. 모양이 다르면 null(모름). 서버가 초대 링크 상태를 읽지 못해
+ * 쓴 턴 수를 모를 때도 null 을 보낸다(C9K-501). 화면은 이 값을 남은 횟수로 단정하지 않는다(채팅바는 /api/chat/status 의 값을 쓴다).
  */
 export async function verifyInvite(
   invite: string,

@@ -41,12 +41,23 @@ const KEY = {
   expiresAt: "expiresAt",
   /**
    * C9K-471 의 닫힘 표시({ kind, at }). C9K-501 에서 걷어 내 새로 쓰지 않는다. 그 전에 남은 표시는 운영자가 회수했다는
-   * 뜻이므로 회수로 읽고(revokedAtOf), 남긴 때 + 90일에 알람이 지운다. 표시가 남은 DO 는 그 기한이 지나면 사라진다
+   * 뜻이므로 처음 닿는 때 회수(revoked, 시각은 표시를 남긴 때)로 옮기고 지운다(migrateLegacyClosure). 처리방침에 없는 항목이 남지 않게 한다
    */
   legacyClosed: "closed",
+  /**
+   * "초대 레코드까지 지우기"가 상태를 지우는 시각(epoch ms). 이 키가 있으면 회수만 남은 채 방문, 동의, 줄 쓰기를 받지 않고,
+   * 알람이 이 시각에 모두 지운다(retain 이 이 시각을 넘겨 미루지 않는다)
+   */
+  eraseAt: "eraseAt",
 } as const;
 
 const DAY_MS = 86_400_000;
+
+/**
+ * "초대 레코드까지 지우기" 뒤 회수를 남겨 두는 시간. KV 는 지운 레코드가 다른 곳에서 최대 60초쯤 더 보일 수 있다. 그동안 예전 쿠키로
+ * 들어온 동의나 질문이 회수 없는 빈 상태(쓴 턴 0)를 보지 않도록, 회수만 남긴 채 이 시간 뒤에 알람이 모두 지운다
+ */
+export const ERASE_DELAY_MS = 5 * 60_000;
 
 interface VisitState {
   /** epoch ms */
@@ -77,7 +88,8 @@ export class InviteState extends DurableObject {
     if (refusal) return { ok: false, reason: refusal };
     const lease = crypto.randomUUID();
     await this.ctx.storage.put(KEY.gate, acquired(state, lease, nowMs));
-    // 만료를 모르는 줄(owner, 만료를 아직 적지 않은 초대)은 마지막 질문 + 90일에 지운다. 받아들일 때마다 미룬다(PR #44 재리뷰 N5)
+    // 만료를 모르는 줄(owner, 만료를 아직 적지 않은 초대)은 마지막 질문 + 90일에 지운다. 받아들일 때마다 미룬다(PR #44 재리뷰 N5).
+    // 지우는 중(eraseAt)이면 알람은 그 시각 그대로라 여기서 생긴 줄도 함께 지워지고, 턴 세기는 회수로 거절된다
     await this.retain();
     return { ok: true, lease, used: state.used };
   }
@@ -103,6 +115,7 @@ export class InviteState extends DurableObject {
    * 만료는 부르는 쪽이 앞서 본다. 센 뒤의 쓴 턴 수를 돌려준다
    */
   async countTurn(lease: string, limit: number): Promise<TurnCount> {
+    if (await this.erasing()) return { ok: false, reason: "revoked" };
     const state = await this.ctx.storage.get<GateState>(KEY.gate);
     if (!state) return { ok: false, reason: "lost" };
     const result = counted(state, lease, limit, (await this.revokedAtOf()) !== undefined);
@@ -129,6 +142,8 @@ export class InviteState extends DurableObject {
    * 남은 처음 방문 시각)가 있으면 그것을 처음 시각으로 쓴다
    */
   async recordVisit(nowMs: number, expiresAtMs: number, seedFirstSeenAtMs?: number): Promise<void> {
+    // 지우는 중이면 적지 않는다(지운 링크의 방문이 다시 생기지 않게)
+    if (await this.erasing()) return;
     const current = await this.ctx.storage.get<VisitState>(KEY.visit);
     const seed = seedFirstSeenAtMs !== undefined && Number.isFinite(seedFirstSeenAtMs) ? seedFirstSeenAtMs : undefined;
     const next: VisitState = { firstSeenAt: current?.firstSeenAt ?? seed ?? nowMs, lastSeenAt: nowMs };
@@ -144,6 +159,8 @@ export class InviteState extends DurableObject {
   async recordConsent(items: ConsentItem[], nowMs: number, expiresAtMs: number, seed?: ChatConsent): Promise<ChatConsent> {
     const current = (await this.ctx.storage.get<ChatConsent>(KEY.consent)) ?? seed;
     const next = withConsent(current, items, new Date(nowMs));
+    // 지우는 중이면 적지 않는다. 동의만 계산해 돌려준다(부르는 쪽은 회수를 보고 이미 막았거나 곧 막는다)
+    if (await this.erasing()) return next;
     await this.ctx.storage.put(KEY.consent, next);
     await this.noteExpiry(expiresAtMs);
     return next;
@@ -151,7 +168,7 @@ export class InviteState extends DurableObject {
 
   /** 회수한다. 처음 회수한 시각을 남긴다. 되돌리는 메서드는 없다(회수는 한 방향이다, ADR-049 결정 4) */
   async revoke(nowMs: number, expiresAtMs: number): Promise<void> {
-    if ((await this.ctx.storage.get<number>(KEY.revoked)) === undefined) await this.ctx.storage.put(KEY.revoked, nowMs);
+    if ((await this.revokedAtOf()) === undefined) await this.ctx.storage.put(KEY.revoked, nowMs);
     await this.noteExpiry(expiresAtMs);
   }
 
@@ -179,22 +196,45 @@ export class InviteState extends DurableObject {
    * 남은 상태가 없으면 지우기 알람도 지운다
    */
   async reset(): Promise<void> {
+    await this.migrateLegacyClosure();
     await this.ctx.storage.delete(KEY.gate);
     await this.retain();
   }
 
-  /** "초대 레코드까지 지우기"(처리방침 6번). 남은 닫힘 표시까지 상태와 지우기 알람을 모두 지운다 */
-  async erase(): Promise<void> {
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
+  /**
+   * "초대 레코드까지 지우기"(처리방침 6번). 방문, 동의, 줄과 쓴 턴 수, 만료를 지금 지우고, 회수만 남긴 채 ERASE_DELAY_MS 뒤에
+   * 알람이 모두 지운다. 그사이 방문, 동의, 줄 쓰기는 받지 않는다. 회수가 없었으면(부르는 쪽이 먼저 회수한다) 지금 시각으로 남긴다
+   */
+  async erase(nowMs: number = Date.now()): Promise<void> {
+    const revokedAt = (await this.revokedAtOf()) ?? nowMs;
+    await this.ctx.storage.delete([KEY.gate, KEY.visit, KEY.consent, KEY.expiresAt]);
+    await this.ctx.storage.put(KEY.revoked, revokedAt);
+    if ((await this.ctx.storage.get<number>(KEY.eraseAt)) === undefined) {
+      await this.ctx.storage.put(KEY.eraseAt, nowMs + ERASE_DELAY_MS);
+    }
+    await this.retain();
   }
 
-  /** 회수한 시각. 회수 필드가 없으면 예전 닫힘 표시(revoked, removed 모두 운영자가 닫은 것이다)를 회수로 읽는다 */
+  private async erasing(): Promise<boolean> {
+    return (await this.ctx.storage.get<number>(KEY.eraseAt)) !== undefined;
+  }
+
+  /** 회수한 시각. 예전 닫힘 표시가 남았으면 먼저 회수로 옮긴다 */
   private async revokedAtOf(): Promise<number | undefined> {
-    const got = await this.ctx.storage.get<unknown>([KEY.revoked, KEY.legacyClosed]);
-    const revoked = got.get(KEY.revoked) as number | undefined;
-    if (revoked !== undefined) return revoked;
-    return (got.get(KEY.legacyClosed) as LegacyClosure | undefined)?.at;
+    await this.migrateLegacyClosure();
+    return this.ctx.storage.get<number>(KEY.revoked);
+  }
+
+  /**
+   * C9K-471 의 닫힘 표시(revoked, removed 모두 운영자가 닫은 것이다)를 회수로 옮기고 표시를 지운다. 회수가 이미 있으면 표시만 지운다.
+   * 상태를 새로 만들지 않는다(표시가 있을 때만 쓴다)
+   */
+  private async migrateLegacyClosure(): Promise<void> {
+    const closure = await this.ctx.storage.get<LegacyClosure>(KEY.legacyClosed);
+    if (!closure) return;
+    if ((await this.ctx.storage.get<number>(KEY.revoked)) === undefined) await this.ctx.storage.put(KEY.revoked, closure.at);
+    await this.ctx.storage.delete(KEY.legacyClosed);
+    await this.retain();
   }
 
   /** 초대의 만료 시각을 적고 지우기 알람을 다시 건다. 읽을 수 없는 값은 적지 않는다 */
@@ -204,10 +244,11 @@ export class InviteState extends DurableObject {
   }
 
   /**
-   * 지우기 알람을 남은 상태에 맞춘다. 만료를 알면 만료 + 90일이다(초대 레코드와 같은 기한, ADR-045 결정 4, ADR-049 결정 5).
+   * 지우기 알람을 남은 상태에 맞춘다. 지우는 중(eraseAt)이면 그 시각이다(미루지 않는다).
+   * 아니면 만료를 알 때 만료 + 90일이다(초대 레코드와 같은 기한, ADR-045 결정 4, ADR-049 결정 5).
    * 만료를 모르는 줄은 마지막 질문 + 90일, 예전 닫힘 표시는 남긴 때 + 90일이고, 여럿이면 가장 늦은 쪽이다.
    * 만료를 아는 초대는 만료 뒤에 질문할 수 없어 줄의 기한이 만료 + 90일을 넘지 않는다.
-   * 셋 다 없는데 상태가 남았으면(만료를 읽지 못한 방문, 동의, 회수) 지금 + 90일이다.
+   * 셋 다 없는데 상태가 남았으면 회수가 있으면 회수 + 90일(옮긴 닫힘 표시의 기한을 잇는다), 없으면(만료를 읽지 못한 방문, 동의) 지금 + 90일이다.
    * 남은 상태가 하나도 없으면 알람과 저장소를 비운다
    */
   private async retain(): Promise<void> {
@@ -218,10 +259,16 @@ export class InviteState extends DurableObject {
       KEY.revoked,
       KEY.expiresAt,
       KEY.legacyClosed,
+      KEY.eraseAt,
     ]);
     if (got.size === 0) {
       await this.ctx.storage.deleteAlarm();
       await this.ctx.storage.deleteAll();
+      return;
+    }
+    const eraseAt = got.get(KEY.eraseAt) as number | undefined;
+    if (eraseAt !== undefined) {
+      if ((await this.ctx.storage.getAlarm()) !== eraseAt) await this.ctx.storage.setAlarm(eraseAt);
       return;
     }
     const retention = RETENTION_DAYS * DAY_MS;
@@ -229,11 +276,11 @@ export class InviteState extends DurableObject {
     const expiresAt = got.get(KEY.expiresAt) as number | undefined;
     const lastAskedAt = (got.get(KEY.gate) as GateState | undefined)?.lastAskedAt;
     const closedAt = (got.get(KEY.legacyClosed) as LegacyClosure | undefined)?.at;
+    const revokedAt = got.get(KEY.revoked) as number | undefined;
     if (expiresAt !== undefined) candidates.push(expiresAt + retention);
     if (lastAskedAt !== undefined) candidates.push(gateRetainUntilMs(lastAskedAt, RETENTION_DAYS));
     if (closedAt !== undefined) candidates.push(closedAt + retention);
-    // 만료를 읽지 못한 채 방문, 동의, 회수만 남은 경우. 기한 없이 남지 않게 지금부터 90일에 지운다
-    if (candidates.length === 0) candidates.push(Date.now() + retention);
+    if (candidates.length === 0) candidates.push((revokedAt ?? Date.now()) + retention);
     const until = Math.max(...candidates);
     if ((await this.ctx.storage.getAlarm()) !== until) await this.ctx.storage.setAlarm(until);
   }
@@ -375,6 +422,6 @@ export function durableInviteState(namespace: DurableObjectNamespace<InviteState
     countTurn: (keyId, lease, limit) => stub(keyId).countTurn(lease, limit),
     refundTurn: (keyId, lease) => stub(keyId).refundTurn(lease),
     reset: (keyId) => stub(keyId).reset(),
-    erase: (keyId) => stub(keyId).erase(),
+    erase: (keyId, now) => stub(keyId).erase(now.getTime()),
   };
 }

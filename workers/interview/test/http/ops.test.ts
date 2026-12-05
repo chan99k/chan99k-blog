@@ -1,4 +1,4 @@
-import { env, SELF, fetchMock, runInDurableObject } from "cloudflare:test";
+import { env, SELF, fetchMock, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { durableInviteState } from "../../src/infrastructure/chat/ChatDurableObjects";
 import { sign } from "../../src/infrastructure/crypto/token";
@@ -53,6 +53,13 @@ const cookieFor = async (key: string, ttl?: number) =>
 
 const gate = (key: string) => env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(key));
 const state = () => durableInviteState(env.INVITE_STATE!);
+
+/** 테스트 사이에 초대 링크 상태를 모두 비운다(지우기 연산은 회수를 5분 남기므로 쓰지 않는다) */
+const wipeState = (key: string) =>
+  runInDurableObject(env.INVITE_STATE!.get(env.INVITE_STATE!.idFromName(key)), async (_i, s) => {
+    await s.storage.deleteAlarm();
+    await s.storage.deleteAll();
+  });
 
 async function clear(prefix: string, ns: KVNamespace) {
   const { keys } = await ns.list({ prefix });
@@ -115,7 +122,7 @@ beforeEach(async () => {
   for (let i = 0; i < 2; i++) await env.COUNTERS.put(`turn:${B}:${crypto.randomUUID()}`, "1");
   await env.COUNTERS.put(`${budgetPrefix(new Date())}${crypto.randomUUID()}`, "1");
   // 초대 링크 상태(Durable Object)는 테스트 사이에 남는다. 먼저 모두 지운다
-  for (const key of [A, B]) await state().erase(key);
+  for (const key of [A, B]) await wipeState(key);
   await useGate(A);
   await useGate(B);
 });
@@ -384,7 +391,9 @@ describe("삭제 요청(처리방침 6번): 초대 레코드까지 지우기", (
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ keyId: A, recordRemoved: true, removed: { chatTurns: 2 } });
     expect(await env.KEYS.get(A)).toBeNull();
-    // 초대 링크 상태도 모두 지운다
+    // 초대 링크 상태는 회수만 남기고 지웠다가 5분 뒤 알람이 모두 지운다. 그사이 예전 쿠키로도 열리지 않는다
+    expect(await state().read(A)).toEqual({ used: 0, revokedAt: expect.any(String) });
+    expect(await runDurableObjectAlarm(gate(A))).toBe(true);
     await runInDurableObject(gate(A), async (_i, s) => expect((await s.storage.list()).size).toBe(0));
     expect(await turnKeys(A)).toHaveLength(0);
     expect(await env.KEYS.get(B)).not.toBeNull();
