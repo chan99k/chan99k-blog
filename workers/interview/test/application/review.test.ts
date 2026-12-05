@@ -35,12 +35,11 @@ const S1 = "11111111-1111-4111-8111-111111111111";
 const S2 = "22222222-2222-4222-8222-222222222222";
 
 const KEY_RECORDS: KeyRecord[] = [
-  { role: "owner", key: ME, tier: "sonnet" },
-  { role: "owner", key: OTHER, tier: "sonnet" },
+  { role: "owner", key: ME },
+  { role: "owner", key: OTHER },
   {
     role: "reviewer",
     key: REVIEWER,
-    tier: "sonnet",
     company: "acme",
     totalLimit: 15,
     expiresAt: "2999-01-01T00:00:00.000Z",

@@ -15,13 +15,12 @@ let ownerCookie: string;
 let reviewerCookie: string;
 
 beforeAll(async () => {
-  await env.KEYS.put(OWNER, JSON.stringify({ role: "owner", key: OWNER, tier: "sonnet" }));
+  await env.KEYS.put(OWNER, JSON.stringify({ role: "owner", key: OWNER }));
   await env.KEYS.put(
     REVIEWER,
     JSON.stringify({
       role: "reviewer",
       key: REVIEWER,
-      tier: "sonnet",
       company: "테스트회사",
       totalLimit: 15,
       expiresAt: new Date(Date.now() + 86_400_000).toISOString(),

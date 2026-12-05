@@ -30,7 +30,6 @@ const CONSENTED = { transferAt: "2026-12-01T00:00:00Z", recordsAt: "2026-12-01T0
 const reviewer = (over: Partial<ReviewerKeyRecord> = {}): ReviewerKeyRecord => ({
   role: "reviewer",
   key: KEY,
-  tier: "sonnet",
   company: "테스트회사",
   totalLimit: 15,
   expiresAt: "2026-12-24T00:00:00Z",
@@ -411,7 +410,7 @@ describe("answerChat: 답하지 못한 질문", () => {
   });
 
   it("owner 의 질문은 기록하지 않는다", async () => {
-    const w = world({ record: { role: "owner", key: KEY, tier: "sonnet" }, rounds: [[{ type: "text", text: "<unanswered/>" }]] });
+    const w = world({ record: { role: "owner", key: KEY }, rounds: [[{ type: "text", text: "<unanswered/>" }]] });
     const { turnsRemaining, events } = await ask(w);
     await drain(events);
     expect(turnsRemaining).toBeNull();
@@ -546,7 +545,7 @@ describe("answerChat: 초대 링크의 줄 (PR #44 리뷰 H1)", () => {
   });
 
   it("owner 도 같은 줄을 선다(동시에 보내면 하나만 닿는다)", async () => {
-    const w = world({ record: { role: "owner", key: KEY, tier: "sonnet" } });
+    const w = world({ record: { role: "owner", key: KEY } });
     const results = await Promise.allSettled([ask(w), ask(w)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(w.calls).toHaveLength(1);
@@ -621,7 +620,7 @@ describe("동의와 상태", () => {
   });
 
   it("owner 는 동의 대상이 아니고 남은 수가 없다", async () => {
-    const w = world({ record: { role: "owner", key: KEY, tier: "sonnet" } });
+    const w = world({ record: { role: "owner", key: KEY } });
     expect(await readChatStatus(w.deps, KEY, NOW)).toMatchObject({ role: "owner", canAsk: true, turnsRemaining: null });
   });
 

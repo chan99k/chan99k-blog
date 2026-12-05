@@ -19,7 +19,6 @@ const B = "invite:b";
 const invite = (key: string, extra: Partial<ReviewerKeyRecord> = {}): ReviewerKeyRecord => ({
   role: "reviewer",
   key,
-  tier: "sonnet",
   company: `회사 ${key}`,
   totalLimit: 15,
   expiresAt: "2026-12-20T00:00:00.000Z",
@@ -70,7 +69,7 @@ describe("readOpsSummary", () => {
     const t = world([
       invite(A, { firstSeenAt: "2026-12-01T00:00:00.000Z" }),
       invite(B, { issuedAt: "2026-12-01T00:00:00.000Z" }),
-      { role: "owner", key: "owner:me", tier: "sonnet" },
+      { role: "owner", key: "owner:me" },
     ]);
     t.w.setUsed(A, 4);
     t.w.setUsed(B, 5);
@@ -179,7 +178,7 @@ describe("기록 지우기와 초대 레코드까지 지우기", () => {
   });
 
   it("없는 초대와 owner 레코드의 기록 지우기는 INVITE_NOT_FOUND 이고 아무것도 지우지 않는다", async () => {
-    const t = world([{ role: "owner", key: A, tier: "sonnet" }]);
+    const t = world([{ role: "owner", key: A }]);
     await expect(t.links.erase(A, NOW)).rejects.toMatchObject({ code: "INVITE_NOT_FOUND", status: 404 });
     await expect(t.links.erase("invite:none", NOW)).rejects.toMatchObject({ code: "INVITE_NOT_FOUND" });
     expect(t.turns).toHaveLength(3);

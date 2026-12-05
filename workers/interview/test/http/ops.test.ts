@@ -24,7 +24,6 @@ const QUESTION_MARKER = "QBODY마커-결제재시도에서-맡은-역할";
 const reviewer = (key: string, extra: object = {}) => ({
   role: "reviewer",
   key,
-  tier: "sonnet",
   company: `회사-${key}`,
   totalLimit: 15,
   expiresAt: FUTURE,
@@ -101,7 +100,7 @@ beforeEach(async () => {
   for (const p of ["chat-turn:", "unanswered:"]) await clear(p, env.DRILLS);
   for (const p of ["turn:", "budget:"]) await clear(p, env.COUNTERS);
   await clear("invite:", env.KEYS);
-  await env.KEYS.put(OWNER, JSON.stringify({ role: "owner", key: OWNER, tier: "sonnet" }));
+  await env.KEYS.put(OWNER, JSON.stringify({ role: "owner", key: OWNER }));
   await env.KEYS.put(A, JSON.stringify(reviewer(A)));
   await env.KEYS.put(B, JSON.stringify(reviewer(B, { company: "다른회사" })));
 

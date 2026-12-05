@@ -11,7 +11,6 @@ function fixedRecord(totalLimit: number): ReviewerKeyRecord {
   return {
     role: "reviewer",
     key: "invite:key-1",
-    tier: "sonnet",
     company: "acme",
     totalLimit,
     expiresAt: "2999-01-01T00:00:00.000Z",

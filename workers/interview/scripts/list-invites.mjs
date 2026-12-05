@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 회사별 초대 현황 조회 (읽기 전용). KV 초대 레코드의 발급값(회사, 발급, 만료)과 손 회수만 보인다.
+ * 회사별 초대 현황 조회 (읽기 전용). KV 초대 레코드의 발급값(회사, 열람 등급, 발급, 만료)과 손 회수만 보인다.
  *
  * 회수(운영 화면), 쓴 턴 수, 방문 시각, 동의는 C9K-501(ADR-049) 뒤로 초대 링크 상태(InviteState Durable Object)에 있어
  * wrangler kv 로 읽을 수 없다. 그 값은 운영 화면(/write/ops)에서 본다. 예전에 이 표가 세던 COUNTERS 의 turn: 영수증은
@@ -52,6 +52,9 @@ function statusOf(record, now) {
   return "만료 전";
 }
 
+// 등급이 없는 기존 레코드나 모르는 값은 포트폴리오로 읽는다(src/domain/access/AccessLevel.ts 의 accessLevelOf 와 같은 규칙)
+const levelOf = (record) => (record.accessLevel === "sensitive" ? "민감 자료" : "포트폴리오");
+
 const stamp = (iso) => (iso ? iso.slice(0, 16).replace("T", " ") : "-");
 
 // 한글은 터미널에서 두 칸을 차지한다. padEnd는 코드 유닛을 세므로 표가 어긋난다.
@@ -74,6 +77,7 @@ const rows = listKeys("KEYS", "invite:")
       // 회수처럼 전체 키가 필요한 작업은 아래 안내대로 prefix 조회로 되찾는다.
       key: key.replace(/^invite:/, "").slice(0, 8),
       status,
+      level: levelOf(record),
       issued: stamp(record.issuedAt).slice(0, 10),
       expires: stamp(record.expiresAt).slice(0, 10),
     };
@@ -90,6 +94,7 @@ const COLS = [
   ["회사", "company", 18],
   ["키", "key", 10],
   ["레코드 상태", "status", 12],
+  ["열람 등급", "level", 12],
   ["발급", "issued", 12],
   ["만료", "expires", 12],
 ];

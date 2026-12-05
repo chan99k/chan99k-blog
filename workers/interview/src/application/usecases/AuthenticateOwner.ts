@@ -32,7 +32,6 @@ export async function authenticateOwner(
   const created: OwnerKeyRecord = {
     role: "owner",
     key: `owner:${identity.email.toLowerCase()}`,
-    tier: "sonnet",
   };
   await deps.keys.save(created);
   return created;

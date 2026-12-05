@@ -24,7 +24,6 @@ const CONSENTED = { transferAt: "2026-12-01T00:00:00Z", recordsAt: "2026-12-01T0
 const reviewer = (over: Partial<ReviewerKeyRecord> = {}): ReviewerKeyRecord => ({
   role: "reviewer",
   key: KEY,
-  tier: "sonnet",
   company: "테스트회사",
   totalLimit: 15,
   expiresAt: "2026-12-24T00:00:00Z",
@@ -32,7 +31,7 @@ const reviewer = (over: Partial<ReviewerKeyRecord> = {}): ReviewerKeyRecord => (
   consent: CONSENTED,
   ...over,
 });
-const OWNER: OwnerKeyRecord = { role: "owner", key: "owner:me", tier: "sonnet" };
+const OWNER: OwnerKeyRecord = { role: "owner", key: "owner:me" };
 
 function world(opts: {
   record?: KeyRecord | null;

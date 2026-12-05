@@ -31,7 +31,6 @@ invite.post("/api/invite/verify", async (c) => {
   c.header("Set-Cookie", clearOwnerHintCookie(), { append: true });
 
   return c.json({
-    tier: record.tier,
     company: record.company,
     turnsRemaining,
     expiresAt: record.expiresAt,

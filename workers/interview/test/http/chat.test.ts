@@ -36,7 +36,6 @@ async function seed(key: string, consent?: object) {
     JSON.stringify({
       role: "reviewer",
       key,
-      tier: "sonnet",
       company: "테스트회사",
       totalLimit: 15,
       expiresAt: FUTURE,
@@ -127,7 +126,6 @@ describe("인증 게이팅: 토큰 없는 자유 질문은 모델을 부르지 �
       JSON.stringify({
         role: "reviewer",
         key: expired,
-        tier: "sonnet",
         company: "테스트회사",
         totalLimit: 15,
         expiresAt: new Date(Date.now() - 1000).toISOString(),

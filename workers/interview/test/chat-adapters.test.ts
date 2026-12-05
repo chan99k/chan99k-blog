@@ -292,11 +292,11 @@ describe("운영 화면의 키 판별(C9K-434): 접두사가 겹치는 다른 �
 
   it("초대 목록은 invite: 접두사의 reviewer 레코드만 주고 owner 레코드는 지우지 않는다", async () => {
     const { kvInviteDirectory } = await import("../src/infrastructure/kv/KvKeyStore");
-    await env.KEYS.put("owner:dir@example.com", JSON.stringify({ role: "owner", key: "owner:dir@example.com", tier: "sonnet" }));
+    await env.KEYS.put("owner:dir@example.com", JSON.stringify({ role: "owner", key: "owner:dir@example.com" }));
     await env.KEYS.put("invite:dir-broken", "{not json");
     await env.KEYS.put(
       "invite:dir-ok",
-      JSON.stringify({ role: "reviewer", key: "invite:dir-ok", tier: "sonnet", company: "c", totalLimit: 15, expiresAt: "2999-01-01T00:00:00Z", issuedAt: "2026-12-01T00:00:00Z" }),
+      JSON.stringify({ role: "reviewer", key: "invite:dir-ok", company: "c", totalLimit: 15, expiresAt: "2999-01-01T00:00:00Z", issuedAt: "2026-12-01T00:00:00Z" }),
     );
     const dir = kvInviteDirectory(env.KEYS);
     expect((await dir.list()).map((r) => r.key)).toContain("invite:dir-ok");
