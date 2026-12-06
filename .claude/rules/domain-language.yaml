@@ -315,7 +315,7 @@ terms:
   AccessLevel:
     ko: 열람 등급
     kind: enum
-    definition: 초대 링크마다 발급 때 정하는 표시. 민감 자료(sensitive)는 "이 내용을 공개해도 되는지" 확인을 요청하는 초대를 구분한다. 채팅 근거 자료는 등급과 관계없이 공개 자료만 쓴다
+    definition: 초대 링크마다 발급 때 정하는 표시. 포트폴리오(portfolio)는 기본값이고 공개 확인 요청이 아닌 일반 초대다. 민감 자료(sensitive)는 "이 내용을 공개해도 되는지" 확인을 요청하는 초대를 구분한다. 채팅 근거 자료는 등급과 관계없이 공개 자료만 쓴다
     values:
       - portfolio  # 포트폴리오
       - sensitive  # 민감 자료
