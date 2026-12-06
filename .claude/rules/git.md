@@ -124,11 +124,11 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
 
 ## push
 
-- pre-push 훅이 비인터랙티브 push를 차단한다 —
-  **사용자 승인을 받은 뒤** `GIT_PUSH_OK=1 git push -u origin <branch>`로 실행한다. main으로는 push하지 않는다
+- **사용자 승인을 받은 뒤** `git push -u origin <branch>`로 실행한다. main으로는 push하지 않는다
 - 라이브(blog.chan99k.dev) 반영은 배포(워크플로의 deploy 잡 또는 로컬 `wrangler deploy`) 직후에 확인한다
 
 ## 훅
 
 - graphify 훅은 이 레포에서 걷어냈다 (`.git/hooks-nograph/`로 이동). 현재 활성 훅은
-  `pre-commit` 하나뿐이다 — 커밋 시 그래프 갱신이 돌지 않는 것이 정상이다
+  `pre-commit` 하나뿐이다 — 커밋 시 그래프 갱신이 돌지 않는 것이 정상이다.
+  pre-push 훅은 없다. push 승인은 훅이 아니라 위 규칙으로 지킨다
