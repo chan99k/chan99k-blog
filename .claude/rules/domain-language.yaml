@@ -315,7 +315,7 @@ terms:
   AccessLevel:
     ko: 열람 등급
     kind: enum
-    definition: 초대 링크마다 발급 때 정하는 열람 범위. 채팅의 근거 자료도 같은 등급을 따른다
+    definition: 초대 링크마다 발급 때 정하는 표시. 민감 자료(sensitive)는 "이 내용을 공개해도 되는지" 확인을 요청하는 초대를 구분한다. 채팅 근거 자료는 등급과 관계없이 공개 자료만 쓴다
     values:
       - portfolio  # 포트폴리오
       - sensitive  # 민감 자료
@@ -323,7 +323,9 @@ terms:
       등급이 없는 기존 초대는 포트폴리오로 본다. 바꾸려면 새 링크를 발급한다(ADR-049 결정 5, 8).
       모르는 값(손으로 고친 오타 등)도 포트폴리오로 읽는다. 민감 자료로 올리지 않는다.
       C9K-503 에서 초대 레코드의 accessLevel 필드와 발급 스크립트의 --access 인자(기본 portfolio)를 더했고, 초대 링크 module 이 값을 돌려준다(InviteLink.accessLevel).
-      글과 채팅 근거 자료를 등급으로 거르는 일, 글 표시와 보여 주는 방식은 C9K-498 에서 정한다.
+      C9K-498 결정(2026-12-06, ADR-049 결정 8 개정): 초대가 주는 것은 면접 챗봇 사용이고 비공개 글 열람을 주지 않는다. "회사별 비공개 글" 기능은 만들지 않는다.
+      채팅 근거 자료는 등급과 관계없이 공개 자료(public:)만 쓰므로 등급으로 글과 근거 자료를 거르지 않는다.
+      민감 자료의 확인 방식(그 초대로 온 사람만 공개 전 글을 읽기 전용으로 보기, 또는 시스템 밖에서 보내기)은 아직 정하지 않았다.
       운영 화면(/write/ops)의 초대 링크마다 열람 등급을 보인다(ReadOpsSummary 의 accessLevel). 초대 확인 응답에는 싣지 않는다.
     code: workers/interview/src/domain/access/AccessLevel.ts (AccessLevel, accessLevelOf), workers/interview/src/domain/access/KeyRecord.ts (ReviewerKeyRecord.accessLevel),
       workers/interview/src/domain/access/InviteLink.ts (InviteLink.accessLevel), workers/interview/scripts/mint-invite.mjs (--access),
