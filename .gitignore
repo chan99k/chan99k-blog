@@ -74,3 +74,6 @@ workers/interview/wrangler.deploy.toml
 
 # affx gate 결과 파일
 /.gate/
+
+# 배포 워크플로 build 잡이 빌드한 커밋 sha (artifact 로 deploy 잡에 넘긴다, C9K-493)
+/.build-sha

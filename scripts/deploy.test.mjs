@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { dirname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG, CI_FLAG, CORPUS_ONLY_FLAG, CORPUS_ONLY_STEPS, parseMode, stepEnv, execStep, CLOUDFLARE_ENV_PATTERN } from './deploy.mjs'
+import { findDirtyPaths, BUILD_INPUT_PREFIXES, DEPLOY_STEPS, runSteps, failureMessage, checkRemoteSync, syncMessage, ALLOW_UNSYNCED_FLAG, LEGACY_CI_FLAG, CI_BUILD_FLAG, CI_DEPLOY_FLAG, CORPUS_ONLY_FLAG, CORPUS_ONLY_STEPS, CI_BUILD_STEPS, CI_DEPLOY_STEPS, CI_CORPUS_ONLY_STEPS, BUILD_STAMP_FILE, BUILD_OUTPUT_DIRS, checkBuildArtifact, parseMode, stepEnv, execStep, CLOUDFLARE_ENV_PATTERN } from './deploy.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -628,26 +628,70 @@ describe('원격 동기 검사 (C9K-462)', () => {
   })
 })
 
-describe('CI 모드 (ADR-048)', () => {
-  it('--ci 는 GitHub Actions 밖에서 거부한다', () => {
-    expect(parseMode(['node', 'deploy.mjs', CI_FLAG], {}).error).toMatch(/GitHub Actions/)
-    expect(parseMode(['node', 'deploy.mjs', CI_FLAG], { GITHUB_ACTIONS: 'false' }).error).toBeDefined()
+describe('CI 모드 (ADR-048, C9K-493 에서 build 와 deploy 로 나눔)', () => {
+  const GHA = { GITHUB_ACTIONS: 'true' }
+
+  it('CI 모드는 GitHub Actions 밖에서 거부한다', () => {
+    for (const flag of [CI_BUILD_FLAG, CI_DEPLOY_FLAG]) {
+      expect(parseMode(['node', 'deploy.mjs', flag], {}).error, flag).toMatch(/GitHub Actions/)
+      expect(parseMode(['node', 'deploy.mjs', flag], { GITHUB_ACTIONS: 'false' }).error, flag).toBeDefined()
+    }
   })
 
-  it('--ci 는 원격 동기 검사만 건너뛰고 전체 단계를 실행한다', () => {
-    const mode = parseMode(['node', 'deploy.mjs', CI_FLAG], { GITHUB_ACTIONS: 'true' })
+  it('예전 --ci 는 Actions 안에서도 거부한다 (빌드와 토큰이 한 잡에 모이던 경로)', () => {
+    expect(parseMode(['node', 'deploy.mjs', LEGACY_CI_FLAG], GHA).error).toMatch(/C9K-493/)
+    expect(parseMode(['node', 'deploy.mjs', LEGACY_CI_FLAG, CORPUS_ONLY_FLAG], GHA).error).toBeDefined()
+  })
+
+  it('--ci-build 는 원격 동기 검사를 건너뛰고 빌드만 한다: Cloudflare 단계가 없다', () => {
+    const mode = parseMode(['node', 'deploy.mjs', CI_BUILD_FLAG], GHA)
     expect(mode.error).toBeUndefined()
     expect(mode.skipSync).toBe(true)
-    expect(mode.steps).toBe(DEPLOY_STEPS)
+    expect(mode.steps).toBe(CI_BUILD_STEPS)
+    expect(CI_BUILD_STEPS.map((s) => s.name)).toEqual(['build'])
+    expect(CI_BUILD_STEPS.filter((s) => s.cloudflare)).toEqual([])
+  })
+
+  it('--ci-deploy 는 빌드하지 않고 wrangler deploy 와 CORPUS 업로드만 한다', () => {
+    const mode = parseMode(['node', 'deploy.mjs', CI_DEPLOY_FLAG], GHA)
+    expect(mode.error).toBeUndefined()
+    expect(mode.skipSync).toBe(true)
+    expect(mode.steps).toBe(CI_DEPLOY_STEPS)
+    expect(CI_DEPLOY_STEPS.map((s) => s.name)).toEqual(['deploy', 'corpus'])
+    for (const step of CI_DEPLOY_STEPS) {
+      expect(step.args).not.toContain('build')
+      expect(step.args).not.toContain('velite')
+    }
+  })
+
+  it('두 CI 단계를 합치면 로컬 배포의 단계와 같다 (단계 정의를 따로 두지 않는다)', () => {
+    expect([...CI_BUILD_STEPS, ...CI_DEPLOY_STEPS]).toEqual(DEPLOY_STEPS)
+  })
+
+  it('--ci-build 와 --ci-deploy 는 함께 쓰지 않는다', () => {
+    expect(parseMode(['node', 'deploy.mjs', CI_BUILD_FLAG, CI_DEPLOY_FLAG], GHA).error).toBeDefined()
+  })
+
+  it('CI 모드와 --check 는 함께 쓰지 않는다', () => {
+    for (const flag of [CI_BUILD_FLAG, CI_DEPLOY_FLAG]) expect(parseMode(['node', 'deploy.mjs', flag, '--check'], GHA).error, flag).toBeDefined()
   })
 
   it('로컬 기본은 동기 검사를 하고, --allow-unsynced 만 건너뛴다', () => {
     expect(parseMode(['node', 'deploy.mjs'], {}).skipSync).toBe(false)
+    expect(parseMode(['node', 'deploy.mjs'], {}).steps).toBe(DEPLOY_STEPS)
     expect(parseMode(['node', 'deploy.mjs', ALLOW_UNSYNCED_FLAG], {}).skipSync).toBe(true)
   })
 
-  it('--corpus-only 는 velite 빌드 뒤 업로드만 한다', () => {
-    const mode = parseMode(['node', 'deploy.mjs', CI_FLAG, CORPUS_ONLY_FLAG], { GITHUB_ACTIONS: 'true' })
+  it('CI 의 --corpus-only 는 build 잡의 .velite 로 업로드만 한다 (velite 를 다시 돌리지 않는다)', () => {
+    const mode = parseMode(['node', 'deploy.mjs', CI_DEPLOY_FLAG, CORPUS_ONLY_FLAG], GHA)
+    expect(mode.error).toBeUndefined()
+    expect(mode.steps).toBe(CI_CORPUS_ONLY_STEPS)
+    expect(mode.steps.map((s) => s.name)).toEqual(['corpus'])
+    expect(parseMode(['node', 'deploy.mjs', CI_BUILD_FLAG, CORPUS_ONLY_FLAG], GHA).error).toBeDefined()
+  })
+
+  it('로컬 --corpus-only 는 velite 빌드 뒤 업로드만 한다', () => {
+    const mode = parseMode(['node', 'deploy.mjs', CORPUS_ONLY_FLAG], {})
     expect(mode.steps.map((s) => s.name)).toEqual(['velite', 'corpus'])
     expect(CORPUS_ONLY_STEPS.find((s) => s.name === 'corpus')).toBe(DEPLOY_STEPS.find((s) => s.name === 'corpus'))
     for (const step of CORPUS_ONLY_STEPS) expect(step.args).not.toContain('--remote')
@@ -675,5 +719,46 @@ describe('CI 모드 (ADR-048)', () => {
     for (const file of reached) {
       expect(findDirtyPaths(` M ${file}\n`), `${file} 이 BUILD_INPUT_PREFIXES 에 없다`).toHaveLength(1)
     }
+  })
+})
+
+describe('deploy 잡의 빌드 산출물 확인 (C9K-493)', () => {
+  const SHA = 'a'.repeat(40)
+  const ok = { isDir: () => true, readStamp: () => `${SHA}\n`, head: SHA, expectedSha: SHA }
+
+  it('산출물이 모두 있고 sha 가 맞으면 통과한다', () => {
+    expect(checkBuildArtifact(ok)).toBeNull()
+  })
+
+  it('out/ 이나 .velite 가 없으면 멈춘다', () => {
+    expect(BUILD_OUTPUT_DIRS).toEqual(['out', '.velite'])
+    for (const dir of BUILD_OUTPUT_DIRS) {
+      expect(checkBuildArtifact({ ...ok, isDir: (p) => p !== dir }), dir).toContain(dir)
+    }
+  })
+
+  it('sha 파일이 없거나 비었으면 멈춘다', () => {
+    expect(checkBuildArtifact({ ...ok, readStamp: () => null })).toContain(BUILD_STAMP_FILE)
+    expect(checkBuildArtifact({ ...ok, readStamp: () => '  \n' })).toContain(BUILD_STAMP_FILE)
+  })
+
+  it('워크플로가 고른 sha 를 받지 못했으면 멈춘다', () => {
+    expect(checkBuildArtifact({ ...ok, expectedSha: undefined })).toContain('DEPLOY_SHA')
+    expect(checkBuildArtifact({ ...ok, expectedSha: '' })).toContain('DEPLOY_SHA')
+  })
+
+  it('다른 커밋의 빌드면 멈춘다', () => {
+    expect(checkBuildArtifact({ ...ok, readStamp: () => 'b'.repeat(40) })).toContain('다릅니다')
+  })
+
+  it('체크아웃이 배포할 커밋과 다르면 멈춘다', () => {
+    expect(checkBuildArtifact({ ...ok, head: 'c'.repeat(40) })).toContain('체크아웃')
+    expect(checkBuildArtifact({ ...ok, head: null })).toContain('체크아웃')
+  })
+
+  it('sha 파일은 gitignore 대상이다: deploy 잡의 미커밋 검사와 로컬 작업트리를 더럽히지 않는다', () => {
+    const r = spawnSync('git', ['check-ignore', '--no-index', '-q', BUILD_STAMP_FILE], { cwd: ROOT })
+    expect(r.status).toBe(0)
+    expect(findDirtyPaths(`?? ${BUILD_STAMP_FILE}\n`)).toEqual([])
   })
 })
