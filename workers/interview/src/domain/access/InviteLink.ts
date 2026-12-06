@@ -24,7 +24,7 @@ export interface InviteLink {
   /** 발급 때 정한 값. 판정은 company, totalLimit, expiresAt 만 쓴다. 이 안의 방문 시각, 동의, revoked 는 읽지 않는다(아래 필드를 쓴다) */
   record: ReviewerKeyRecord;
   key: string;
-  /** 열람 등급. 레코드에 없거나 모르는 값이면 포트폴리오다(accessLevelOf). 아직 글과 근거 자료를 거르는 데 쓰지 않는다(C9K-498) */
+  /** 열람 등급. 레코드에 없거나 모르는 값이면 포트폴리오다(accessLevelOf). 글과 근거 자료를 거르는 데 쓰지 않는다(C9K-498 결정, 근거 자료는 공개 자료만) */
   accessLevel: AccessLevel;
   /** 쓴 턴 수. 상태의 카운트 그대로다 */
   used: number;
