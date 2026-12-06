@@ -37,16 +37,23 @@ gh workflow run deploy.yml --ref main -f corpus_only=true     # CORPUS KV 업로
 ```
 
 - 트리거는 `workflow_dispatch` 하나다. push 와 PR 로는 배포하지 않는다(`scripts/deploy-workflow.test.mjs`)
-- 순서: 대상 커밋 확인(`scripts/deploy-target.mjs`, main 의 조상만) -> 테스트(루트, 워커) -> environment `production`
-  승인 -> `scripts/render-wrangler-config.mjs` 가 terraform 템플릿으로 `wrangler.deploy.toml` 생성 ->
-  `node scripts/deploy.mjs --ci`(미커밋 검사 -> `npm run build` -> `wrangler deploy` -> CORPUS KV 업로드)
-- `--ci` 는 원격 동기 검사만 건너뛴다(대상 커밋 검사가 대신한다). GitHub Actions 밖에서는 거부한다
+- 순서: 대상 커밋 확인(`scripts/deploy-target.mjs`, main 의 조상만) -> 빌드(`build` 잡)와 테스트(루트, 워커) ->
+  environment `production` 승인 -> artifact digest 확인 -> `scripts/render-wrangler-config.mjs` 가 terraform 템플릿으로
+  `wrangler.deploy.toml` 생성 -> `node scripts/deploy.mjs --ci-deploy`(미커밋 검사 -> 빌드 산출물과 sha 확인 ->
+  `wrangler deploy` -> CORPUS KV 업로드)
+- 빌드와 배포는 다른 잡이다(2026-12-06, C9K-493). `build` 잡은 environment 와 시크릿 없이
+  `node scripts/deploy.mjs --ci-build`(미커밋 검사 -> `npm run build` -> `.build-sha`)로 빌드하고 `out/`, `.velite`,
+  `.build-sha` 를 artifact 로 넘긴다. `deploy` 잡은 artifact 를 받아 sha256 을 `build` 잡이 낸 digest 와 맞추고,
+  `.build-sha` 가 resolve 잡의 sha 와 같은지 본 뒤 배포만 한다. `npm run build` 를 다시 하지 않는다.
+  `corpus_only` 도 같은 artifact 의 `.velite` 를 쓴다(`--ci-deploy --corpus-only`)
+- CI 모드(`--ci-build`, `--ci-deploy`)는 원격 동기 검사만 건너뛴다(대상 커밋 검사가 대신한다). GitHub Actions 밖에서는
+  거부한다. 예전 `--ci` 는 없어졌고 거부한다
 - 배포는 concurrency 그룹 하나로 겹치지 않고 진행 중인 실행을 취소하지 않는다
 - 업로드만 실패하면 같은 sha 로 `corpus_only=true` 를 켜서 다시 실행한다
 - 시크릿(`CLOUDFLARE_API_TOKEN`, `OWNER_EMAIL`, `ACCESS_AUD`)과 변수(`CLOUDFLARE_ACCOUNT_ID`, `WORKER_NAME`,
-  `KV_*_ID` 5개, `ACCESS_TEAM_DOMAIN`, `ANTHROPIC_BASE_URL`, 선택 `NEXT_PUBLIC_GISCUS_*`)는 environment `production`
-  에 소유자가 등록한다. 템플릿에 변수를 더하면 `render-wrangler-config.mjs` 의 `TEMPLATE_INPUTS`, 워크플로의
-  render 단계, GitHub 변수를 함께 고친다(테스트가 어긋남을 잡는다)
+  `KV_*_ID` 5개, `ACCESS_TEAM_DOMAIN`, `ANTHROPIC_BASE_URL`)는 environment `production` 에 소유자가 등록한다.
+  선택 변수 `NEXT_PUBLIC_GISCUS_*` 는 `build` 잡이 읽으므로 레포 수준 Variables 에 둔다.
+  템플릿에 변수를 더하면 `render-wrangler-config.mjs` 의 `TEMPLATE_INPUTS`, 워크플로의 render 단계, GitHub 변수를 함께 고친다(테스트가 어긋남을 잡는다)
 - 에이전트는 워크플로를 실행하지 않는다. 배포는 소유자가 한다
 
 ### 비상: 로컬 `npm run deploy`
@@ -105,8 +112,9 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
   `test.yml` 은 배포를 막지 않는다. 워크플로 배포는 같은 테스트를 배포 직전에 다시 돌리고 실패하면 멈춘다.
   로컬 비상 배포 전에는 배포할 커밋(HEAD)이 push 되어 체크가 초록인지 본다. HEAD 에 실행이 없으면
   (문서만 바뀐 push) 그 앞의 마지막 실행을 본다. `next build` 와 `check-draft-leak` 은 `test.yml` 범위 밖이다. 배포 워크플로는 `npm run build` 로 둘 다 돌리고, 로컬 비상 배포와 커밋 전 검사에서는 로컬 `npm run build` 책임이다
-- 롤백은 워크플로에 main 의 이전 커밋 sha 를 넣어 배포한다. 다만 배포 워크플로가 main 에 들어오기 전 커밋은
-  렌더링 스크립트가 없어 실패한다. 그보다 오래된 상태는 로컬 `npm run deploy -- --allow-unsynced` 로 되돌린다
+- 롤백은 워크플로에 main 의 이전 커밋 sha 를 넣어 배포한다. 다만 빌드와 배포를 나눈 C9K-504 가 main 에 들어오기 전
+  커밋은 `deploy.mjs` 가 `--ci-build` 를 몰라 실패한다(배포 워크플로 이전 커밋은 렌더링 스크립트도 없다). 그보다 오래된
+  상태는 로컬 `npm run deploy -- --allow-unsynced` 로 되돌린다
 - C9K-500(마이그레이션 v3, `ChatKeyGate` 를 `InviteState` 로 rename) 이전 커밋으로 되돌리려면 sha 롤백이 아니라 v4 로 반대 방향
   `renamed_classes` 를 더한 새 커밋을 배포한다. 이미 적용된 v3 를 모르는 옛 설정으로는 되돌릴 수 없다
 - C9K-501(초대 링크 module) 이전 커밋으로 롤백하면 운영 화면으로 한 회수와 동의가 이전 워커에 보이지 않는다(이전 워커는 KV 레코드만 읽는다).
