@@ -188,6 +188,8 @@ describe('빌드와 배포의 분리 (C9K-493)', () => {
     for (const p of ['out/', '.velite/', '.build-sha']) expect(upload, p).toContain(p)
     expect(upload).toContain('include-hidden-files: true')
     expect(upload).toContain('if-no-files-found: error')
+    // 승인 대기 동안 artifact 가 사라지지 않게 3일 둔다
+    expect(upload).toContain('retention-days: 3')
     const block = job('build').block.map((l) => l.trim())
     expect(block).toContain('artifact-id: ${{ steps.upload.outputs.artifact-id }}')
     expect(block).toContain('artifact-digest: ${{ steps.upload.outputs.artifact-digest }}')

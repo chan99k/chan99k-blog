@@ -50,6 +50,7 @@ gh workflow run deploy.yml --ref main -f corpus_only=true     # CORPUS KV 업로
   거부한다. 예전 `--ci` 는 없어졌고 거부한다
 - 배포는 concurrency 그룹 하나로 겹치지 않고 진행 중인 실행을 취소하지 않는다
 - 업로드만 실패하면 같은 sha 로 `corpus_only=true` 를 켜서 다시 실행한다
+- 빌드 artifact 는 3일 보관한다. 승인이 보관 기간을 넘기면 deploy 잡이 artifact 를 받지 못하므로 워크플로 전체를 다시 실행한다
 - 시크릿(`CLOUDFLARE_API_TOKEN`, `OWNER_EMAIL`, `ACCESS_AUD`)과 변수(`CLOUDFLARE_ACCOUNT_ID`, `WORKER_NAME`,
   `KV_*_ID` 5개, `ACCESS_TEAM_DOMAIN`, `ANTHROPIC_BASE_URL`)는 environment `production` 에 소유자가 등록한다.
   선택 변수 `NEXT_PUBLIC_GISCUS_*` 는 `build` 잡이 읽으므로 레포 수준 Variables 에 둔다.

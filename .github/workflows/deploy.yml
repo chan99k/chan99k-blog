@@ -106,7 +106,8 @@ jobs:
             .build-sha
           include-hidden-files: true
           if-no-files-found: error
-          retention-days: 1
+          # 승인 대기가 길어져도 deploy 잡이 받을 수 있게 3일 둔다. 넘기면 워크플로 전체를 다시 실행한다
+          retention-days: 3
 
   root:
     name: root (velite, vitest, eslint)
