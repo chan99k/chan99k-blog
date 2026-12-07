@@ -153,16 +153,16 @@ phase_2_dynamic:  # 2026-07-10 축소 — MVP만. RAG/DB/다이내믹 모델은 
         대처 방식 두 질문은 출처가 생길 때까지 chip: false. 패널 자동 접기(640px 아래)와 원문이
         고쳐진 인용의 보정은 하지 않았다.
     - name: GitHub Actions 수동 배포 (C9K-474)
-      status: in_progress  # 2026-12-04 워크플로 구현(.github/workflows/deploy.yml), 첫 실행 미검증. 시크릿, 변수, environment 설정과 실행은 소유자
+      status: in_progress  # 2026-12-04 워크플로 구현. 2026-12-07 첫 실행은 environment 가 비어 render 단계에서 멈춤(배포 없음). 시크릿, 변수 설정과 실행은 소유자
       adr: [ADR-034, ADR-044, ADR-048]
       note: >
-        workflow_dispatch 만으로 main 헤드(롤백은 main 의 조상 sha)를 테스트, 승인(environment production), 빌드한 뒤
+        workflow_dispatch 만으로 main 헤드(롤백은 main 의 조상 sha)를 테스트, 빌드한 뒤(승인자 없음, ADR-048 2026-12-07 개정)
         wrangler deploy 와 CORPUS KV 업로드까지 한다. wrangler.deploy.toml 은 terraform 템플릿을 GitHub 변수와 시크릿으로 채운다.
         로컬 npm run deploy 는 비상용으로 남는다. 이 워크플로가 들어오기 전 커밋으로는 롤백할 수 없다(스크립트가 없다).
         빌드 단계(velite, next build, check-draft-leak)는 Cloudflare 자격 env 를 지운 env 로 돈다(C9K-486, deploy.mjs stepEnv).
       remaining:
         - 소유자의 첫 실행과 라이브 확인(PR #70 점검표)
-        - 빌드와 배포 잡 분리로 토큰 완전 격리(C9K-486 후속)
+        # 빌드와 배포 잡 분리는 PR #84(C9K-504)로 끝났다
     - name: 운영 화면 (조각 8, C9K-434)
       status: in_progress  # 2026-12-04 워커 API(/api/admin/ops/*)와 화면(/write/ops). 리뷰와 배포는 소유자
       adr: [ADR-036, ADR-045, ADR-046, ADR-049]
