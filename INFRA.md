@@ -128,90 +128,98 @@ next.config.ts:  turbopack: false
 
 ## 2. Phase 2 Blueprint — Dynamic Features
 
-> This section is a sketch, not a finalized design.
-> Decisions will be made via ADR-017 ~ ADR-020 when Phase 2 begins.
+> Revised 2026-12-04 to match ADR-044 (write API on K3s), ADR-045 (no vector store), ADR-046 and ADR-049 (chat and invite Durable Objects).
+> The earlier sketch (GCP e2-micro + PostgreSQL 16 + pgvector, pg_dump backups to R2) is superseded:
+> the blog runs no database, no pgvector and no Redis. Static pages and the AI interview Worker stay on Cloudflare.
 
 ### 2.1 Target Topology
 
 ```
-                        +------------------+
-                        |   GitHub Repo    |
-                        +--------+---------+
-                                 |
-                    +------------+------------+
-                    |                         |
-                    v                         v
-           +----------------+      +-------------------+
-           | Cloudflare     |      | Cloudflare        |
-           | Pages (SSG)    |      | Workers (Edge)    |
-           |                |      |                   |
-           | blog.chan99k   |      | /api/* routes     |
-           +-------+--------+      | interview.chan99k |
-                   |               +--------+----------+
-                   |                        |
-                   |               +--------+----------+
-                   |               |                   |
-                   |               v                   v
-                   |      +---------------+   +---------------+
-                   |      | Cloudflare KV |   | Cloudflare R2 |
-                   |      | - view counts |   | - pg_dump     |
-                   |      | - ISR cache   |   |   backups     |
-                   |      +---------------+   +---------------+
-                   |
-                   |               +------ Cloudflare Tunnel ------+
-                   |               |                               |
-                   |               v                               |
-                   |      +-------------------+                    |
-                   |      | GCP e2-micro      |                    |
-                   |      | (US free region)  |                    |
-                   |      |                   |                    |
-                   |      | PostgreSQL 16     |                    |
-                   |      | + pgvector        |                    |
-                   |      +-------------------+                    |
-                   |                                               |
-                   +-----------------------------------------------+
+  browser  (blog.chan99k.dev, one origin)
+        |
+        |  Cloudflare Access: /write*, /admin*, /interview*, /api/admin/*  (owner only)
+        v
+  +------------------------------------------------+
+  | Cloudflare Worker  (interview-worker)          |   stays on Cloudflare
+  |  - static assets, Next SSG output (ADR-034)    |
+  |  - AI interview + invite chat API              |
+  |  - KV: KEYS SESSIONS COUNTERS CORPUS DRILLS    |
+  |  - DO: EgressRelay InviteState ChatBudget      |
+  |  - proxies /api/admin/* to K3s (ADR-044)       |
+  +------------------------+-----------------------+
+                           |  blog-only Access service token
+                           v
+               Cloudflare Tunnel  (api.chan99k.dev)
+                           |
+                           v
+  +------------------------------------------------+
+  | OCI Chuncheon chan99k-apps, K3s apps           |
+  | (single node)                                  |
+  |   blog write API: 1 stateless container        |
+  |   - no database                                |
+  |   - only secret: GitHub fine-grained PAT       |
+  |     (SealedSecret, this repo, Contents+Actions)|
+  |   - verifies Access JWT aud                    |
+  +------------------------+-----------------------+
+                           |  GitHub API
+                           v
+  GitHub: commit to main / workflow_dispatch
+                           |
+                           v
+  GitHub Actions `deploy`: build -> wrangler deploy -> CORPUS KV upload (ADR-048)
 ```
 
-### 2.2 New Services (Phase 2)
+If the K3s node goes down, only writing and publishing stop. Reads keep being served by Cloudflare,
+and post sources live in git, so nothing is lost with the node (ADR-044, Consequences).
 
-| Service | Purpose | Free Tier Limit | Estimated Cost |
-|---------|---------|----------------|---------------|
-| Cloudflare Workers | API routes, SSE streaming | 100K req/day | $0 (within free) |
-| Cloudflare KV | View counts, ISR cache | 100K reads/day | $0 (within free) |
-| Cloudflare R2 | pg_dump backups | 10GB storage | $0 (within free) |
-| Cloudflare Tunnel | GCP VM access without public IP | Free | $0 |
-| GCP e2-micro | PostgreSQL + pgvector | Always Free (US region) | $0 |
-| Claude API | AI mock interview | Pay-per-token | ~$50+/month (see ADR-019) |
+### 2.2 Services (Phase 2)
 
-### 2.3 Open Decisions (Phase 2 ADRs)
+| Service | Role | Basis |
+|---------|------|-------|
+| Cloudflare Worker + Static Assets | Pages, interview and invite chat API, `/api/admin/*` proxy | Serving today (ADR-034) |
+| Cloudflare KV | Invite keys, sessions, counters, CORPUS (published-only sources), drills | Bound in the wrangler template |
+| Cloudflare Durable Objects | `EgressRelay` (ADR-042), `InviteState` (ADR-049), `ChatBudget` (ADR-046) | Bound in the wrangler template (chat itself is behind `CHAT_ENABLED`, default off) |
+| Cloudflare Access | Owner login; blog-only service token for Worker -> K3s | Planned (ADR-044 decision 6) |
+| Cloudflare Tunnel + `api.chan99k.dev` | Worker -> K3s write API | Planned (ADR-044; none existed on 2026-11-30) |
+| K3s `apps` on OCI `chan99k-apps` | Blog write API container (OCI Always Free A1) | Planned (ADR-044, C9K-479) |
+| GitHub Actions `deploy` | Build and deploy the main head, owner-run | ADR-048 (merged in #70) |
+| Claude API (via AI Gateway) | AI interview and invite chat | Budget per ADR-045 decision 6 |
 
-| ADR | Question | Options | Impact |
-|-----|----------|---------|--------|
-| ADR-016 | Cloudflare exit strategy | Vercel / Netlify / self-host | Vendor lock-in mitigation |
-| ADR-017 | Database hosting | GCP e2-micro / Neon Serverless / Supabase | Cost vs edge latency |
-| ADR-018 | Authentication | Cloudflare Access / Supabase Auth / API key | AI interview access control |
-| ADR-019 | AI interview cost ceiling | Monthly budget cap, rate limit per session | Claude API spend control |
-| ADR-020 | Image optimization | Cloudflare Images / local Sharp / next/image | Build vs runtime optimization |
+### 2.3 Decisions (Phase 2 ADRs)
 
-### 2.4 GCP e2-micro Constraints
+| Topic | Decision | ADR |
+|-------|----------|-----|
+| Database | None. Post source of truth is the git file (frontmatter); the write API is stateless | ADR-044 (rejects a DB source of truth; ADR-027, the GCP e2-micro PostgreSQL plan, is still marked 확정 in `ADR.md`) |
+| Vector store / RAG | None for now. Chat and interview read a CORPUS KV list and fetch bodies with a tool | ADR-045; ADR-047 (proposed) compares Vectorize and Redis Vector Set for when it is turned on |
+| Redis | Rejected. Access verifies the JWT and revocation uses KV `revoked` | ADR-044 |
+| Authentication | Owner: Cloudflare Access, rechecked in the Worker and on K3s (JWT aud). Reviewer: invite link | ADR-036, ADR-044 |
+| AI cost ceiling | Counted in real tokens; chat 10,000 KRW + interview 5,000 KRW per month, 15,000 KRW total | ADR-045, ADR-046 |
+| Deployment | GitHub Actions `workflow_dispatch`, run by the owner; push does not deploy | ADR-044, ADR-048 |
+| Cloudflare exit | Exit plan and mitigation | ADR-028 |
+| Image upload and optimization | Open. ADR-044 hands image upload to implementation | ADR-044 |
 
-| Constraint | Value | Implication |
-|-----------|-------|-------------|
-| vCPU | 0.25 (shared) | No CPU-intensive tasks (embedding generation → Cloud Run) |
-| Memory | 1 GB | PostgreSQL max_connections ~20, shared_buffers ~256MB |
-| Disk | 30 GB standard persistent | Sufficient for blog data, tight for large vector indexes |
-| Region | us-west1 / us-central1 / us-east1 | Always Free eligible regions only |
-| Egress | 1 GB/month (free) | Cloudflare Tunnel minimizes egress |
+The ADR-016 ~ ADR-020 numbers in the earlier sketch never matched `ADR.md` (those numbers are UI wave records).
 
-### 2.5 Environment Variables (Phase 2 Preview)
+### 2.4 K3s Write API Constraints
 
-| Variable | Scope | Notes |
-|----------|-------|-------|
-| `DATABASE_URL` | Workers (secret) | PostgreSQL connection via Tunnel |
-| `ANTHROPIC_API_KEY` | Workers (secret) | Claude API for AI interview |
-| `CLOUDFLARE_TUNNEL_TOKEN` | GCP VM | Tunnel daemon auth |
-| `KV_NAMESPACE_ID` | Workers binding | View count, ISR cache |
-| `R2_BUCKET_NAME` | Workers binding | Backup storage |
+| Constraint | Value | Source |
+|-----------|-------|--------|
+| Writable paths | `content/posts/**/*.md` only; path escape and `.mdx` rejected | ADR-044 decision 7 |
+| Server-side guards | Size cap, CSRF protection, a single fixed workflow, rate limit | ADR-044 decision 7 |
+| State | None in the container; GitHub is the store | ADR-044 decision 5 |
+| Ingress | Tunnel only, behind the blog-only Access service token | ADR-044 decision 6 |
+
+### 2.5 Secrets and Variables (Phase 2 Preview)
+
+Names and placement are not fixed yet; this lists what has to exist. The "Where" column is a working assumption.
+
+| What | Where | Notes |
+|------|-------|-------|
+| GitHub fine-grained PAT | K3s SealedSecret | This repo only, Contents and Actions write |
+| Access service token (client id + secret) | Worker secret | Worker -> K3s, blog-only |
+| Access AUD for `api.chan99k.dev` | K3s env | JWT aud check on the write API |
+| Tunnel credentials | K3s (cloudflared) | Cluster setup belongs to the `infra` repo |
+| Existing Worker variables | GitHub environment `production` | `CLOUDFLARE_API_TOKEN`, `ACCESS_AUD`, `KV_*_ID` etc., see `.claude/rules/git.md` |
 
 ---
 
@@ -226,10 +234,11 @@ next.config.ts:  turbopack: false
 ### Phase 2
 
 - API key protection for Claude API (Cloudflare Workers secrets)
-- Rate limiting on AI interview endpoints
-- Cloudflare Access or API key auth for interview system
-- PostgreSQL accessible only via Tunnel (no public IP)
-- R2 bucket: private, no public access
+- Rate limiting on AI interview and chat endpoints (per-invite Durable Object, ADR-046, ADR-049)
+- Owner: Cloudflare Access; reviewer: invite link (ADR-036)
+- K3s write API reachable only via Tunnel with the blog-only Access service token; K3s verifies the JWT aud (ADR-044)
+- GitHub PAT scoped to this repo (Contents, Actions), stored as a SealedSecret
+- Online writes limited to `.md`; `.mdx` (JSX execution) is edited on the Mac only (ADR-044)
 
 ---
 
@@ -248,9 +257,9 @@ next.config.ts:  turbopack: false
 | What | How |
 |------|-----|
 | API errors | Cloudflare Workers analytics |
-| DB health | pg_stat_activity via Tunnel |
-| Claude API spend | Anthropic usage dashboard |
-| Backup verification | R2 object listing + cron check |
+| Write API health | K3s pod status (inside the tailnet) |
+| Claude API spend | Anthropic usage dashboard, `/write/ops` chat ledger |
+| Deploy result | GitHub Actions `deploy` run status |
 
 ---
 
@@ -264,12 +273,12 @@ next.config.ts:  turbopack: false
 
 ### Phase 2 (Preview)
 
-- **Database**: pg_dump → R2 daily (Cloudflare Workers Cron)
-- **Recovery**: Provision new e2-micro, restore from R2
-- **RTO**: ~30 min (VM provisioning + restore)
-- **RPO**: 24 hours (daily backup)
+- **Database**: None (ADR-044). The pg_dump → R2 plan for GCP e2-micro is superseded
+- **Content**: git is the source of truth; a lost K3s node loses no posts
+- **Recovery**: Redeploy the write API container on K3s and re-seal the PAT. Until then only writing and publishing stop; reads stay on Cloudflare
+- **Cloudflare state**: KV and Durable Objects are Cloudflare-managed; CORPUS KV is rebuilt by the next deploy
 
 ---
 
-*Last updated: 2026-06-08*
-*Phase 1: Detailed / Phase 2: Blueprint only — finalize via ADR-016~020*
+*Last updated: 2026-12-04*
+*Phase 1: Detailed / Phase 2: Revised to ADR-044~048 (no DB, write API on K3s)*
