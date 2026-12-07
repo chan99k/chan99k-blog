@@ -61,9 +61,7 @@ public <S> S save(S entity) {
 }
 ```
 
-기본 `isNew()`는 **id가 null인지**로 판별한다. DB IDENTITY 시절엔 신규 엔티티의 id가 null이라 `persist()`(INSERT)로 갔다. 그런데 **assigned UUID는 신규여도 null이 아니다.** `isNew()`가 false가 되고 Hibernate가 `merge()`로 처리한다. `merge`는 매번 **SELECT 후 INSERT/UPDATE**라, 새 행을 넣을 때조차 불필요한 SELECT가 한 방씩 나간다.
-
-{/* 퇴고 메모(발행 전 삭제): 공식 문서상 기본 전략은 non-primitive @Version 속성을 먼저 보고, 없을 때 id null 을 본다. "버전 속성이 없으면" 같은 단서가 필요한지 판단. 아래 A절과 맞춰야 한다. https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html */}
+버전 속성이 없으면 기본 `isNew()`는 **id가 null인지**로 판별한다. DB IDENTITY 시절엔 신규 엔티티의 id가 null이라 `persist()`(INSERT)로 갔다. 그런데 **assigned UUID는 신규여도 null이 아니다.** `isNew()`가 false가 되고 Hibernate가 `merge()`로 처리한다. `merge`는 매번 **SELECT 후 INSERT/UPDATE**라, 새 행을 넣을 때조차 불필요한 SELECT가 한 방씩 나간다.
 
 흔한 처방은 `Persistable`을 직접 구현해 transient 플래그로 신규 여부를 명시하는 것이다.
 
@@ -78,9 +76,7 @@ abstract class BaseJpaEntity(@Id private val id: UUID) : Persistable<UUID> {
 }
 ```
 
-생성 직후엔 `new=true`(persist, SELECT 없음), DB에서 로드하면 `@PostLoad`로 `false`(merge). Vlad Mihalcea와 Spring Data가 권하는 정석이다.
-
-{/* 퇴고 메모(발행 전 삭제): Spring Data 는 맞다(공식 예제). Vlad 는 반대로 save() 를 쓰지 말고 persist/merge 를 직접 부르라고 한다("If the save method is there, people will misuse it."). Vlad 를 빼거나 B안(포트 분리)의 근거로 옮길지. https://vladmihalcea.com/best-spring-data-jparepository */}
+생성 직후엔 `new=true`(persist, SELECT 없음), DB에서 로드하면 `@PostLoad`로 `false`(merge). Spring Data 공식 문서가 권하는 정석이다.
 
 ## 함정 위의 함정 - transient-flag가 stateless mapper와 충돌
 
@@ -102,7 +98,22 @@ override fun save(user: User): User {
 
 즉 mapper 분리 아키텍처에서 transient-flag `isNew()`는 **수정 경로를 깨뜨린다**. 아이러니하게도 `merge`의 SELECT를 아끼려 넣은 최적화가 update 버그를 심는다.
 
-{/* 퇴고 메모(발행 전 삭제): 흐름도 이미지 자리. 소유자가 그린다. 내용: 흐름도. 도메인 User(id=기존 UUID) -> toEntity -> fresh JpaEntity(new=true) -> repository.save() -> isNew? -> new=true라서 em.persist() -> PK 이미 존재, flush 시 INSERT 실패(ConstraintViolationException). 점선으로 "기대했던 경로" em.merge() -> UPDATE */}
+```text
+도메인 User (id = 기존 UUID)
+        |
+        | toEntity()
+        v
+fresh UserJpaEntity (new = true, 기본값)
+        |
+        | repository.save()
+        v
+    isNew() ? ---- new = true ----> em.persist()
+        .                               |
+        . (기대했던 경로)               v
+        .                         flush 시 INSERT
+        v                         PK 이미 존재
+  em.merge() -> UPDATE            ConstraintViolationException
+```
 
 UUID로 전환한 시점에는 이 버그가 **잠복**해 있었다. insert-only 경로(OIDC 최초 로그인, Catalog/Item 등록)만 있어서 터질 일이 없었다. 수정 기능이 들어오는 순간 드러날 구조였고, 실제로 다음 날 수정 기능 작업이 시작되면서 바로 이 지점이 문제가 되었다. 그 뒤의 과정은 아래 "발견과 수정"에 적었다.
 
@@ -123,7 +134,7 @@ merge(기존 PK)                           1       0       1    SELECT 후 UPDAT
 - **merge는 새 행에도 SELECT를 한 방 더 쏜다.** 신규 삽입에 SELECT+INSERT = 2문. isNew를 명시해 `persist`로 보내면 이 SELECT가 사라진다. 이게 transient-flag 처방이 아끼려던 비용이다.
 - **버그 경로의 실제 예외는 `EntityExistsException`이 아니라 `ConstraintViolationException`이다.** `persist()`는 fresh(detached) 인스턴스의 PK 중복을 그 자리에서 잡지 못하고, flush 시점에 DB의 PK 제약이 거부한다(H2 기준 root cause는 `JdbcSQLIntegrityConstraintViolationException`). `EntityExistsException`은 대상이 이미 영속성 컨텍스트에 있을 때의 예외라 이 시나리오와 다르다. 나도 처음엔 전자로 적었다가 측정에서 바로잡았다.
 
-{/* 퇴고 메모(발행 전 삭제): 하네스는 Spring Data 없이 순수 Hibernate em.persist 로 잰 것이다. Spring 리포지토리를 거치면 같은 예외가 DataIntegrityViolationException 으로 번역되어 보인다는 한 줄을 넣을지. 하네스 공개 링크를 측정표 옆에 둔다(재료 문서 참고) */}
+이 측정은 Spring Data 없이 순수 Hibernate로 했다. Spring 리포지토리를 거치면 같은 예외가 `DataIntegrityViolationException`으로 번역되어 올라온다. 재현 코드는 글 끝에 붙였다.
 
 ## 실사례 - User의 세 가지 "정체성"
 
@@ -183,9 +194,7 @@ public abstract class AbstractEntity<ID> implements Persistable<ID> {
 Hibernate 자동 생성기를 안 쓰니 컬럼/타입도 명시적으로 진다.
 
 - **UUID 저장 타입**: Postgres `uuid` vs `BINARY(16)` vs `CHAR(36)`. 자동 생성기가 없으니 매핑을 직접 선택.
-- **정렬과 인덱스 단편화**: 랜덤 UUIDv4를 PK로 쓰면 B-tree 삽입이 흩어져 단편화가 생긴다. 도메인에서 시간 정렬되는 **UUIDv7 / ULID** 계열을 생성하는 선택지도 고려.
-
-{/* 퇴고 메모(발행 전 삭제): PostgreSQL 은 힙이 클러스터드가 아니라 영향이 인덱스 페이지 분할과 캐시 효율에 국한된다. 어떤 DB 기준인지 밝힐지 */}
+- **정렬과 인덱스 단편화**: 랜덤 UUIDv4를 PK로 쓰면 B-tree 삽입이 흩어져 단편화가 생긴다. MySQL InnoDB처럼 PK 순서로 테이블을 저장하는 엔진에서는 테이블 자체가 흩어지고, PostgreSQL에서는 테이블이 PK 순서로 저장되지 않아 영향이 인덱스 페이지 분할과 캐시 효율에 그친다. 도메인에서 시간 정렬되는 **UUIDv7 / ULID** 계열을 생성하는 선택지도 고려.
 
 ## 해결 - mapper를 통과하는 정석
 
@@ -229,7 +238,7 @@ interface ItemRepository {
 }
 ```
 
-`Persistable`, transient 플래그, base의 UUID identity 계약을 전부 걷어낼 수 있다. 대가: 포트 2메서드, 호출자가 의도를 알아야 함(원래 알고 있다).
+`Persistable`, transient 플래그, base의 UUID identity 계약을 전부 걷어낼 수 있다. 대가: 포트 2메서드, 호출자가 의도를 알아야 함(원래 알고 있다). Vlad Mihalcea도 같은 이유로 리포지토리에 `save()`를 두지 말고 `persist`와 `merge`를 직접 부르라고 권한다.
 
 ### 그래서 무엇을 골랐나
 
@@ -261,9 +270,7 @@ override fun update(item: Item): Item {
 
 둘 다 "이 필드는 update로 바뀌지 않는다"는 규칙을 계약 테스트로 고정했다. 다른 값이 들어와도 기존 엔티티의 값이 유지되는지 확인한다. 정체성 축이 여럿이라는 앞의 이야기가 여기서 실제 버그 후보로 돌아온 셈이다.
 
-이 `update()`는 처음엔 엔티티마다 어댑터에 따로 있었다. 공통 함수로 한 번 묶었다가 되돌렸고, 몇 주 뒤 공통 어댑터 기반 클래스로 다시 모았다. 지금은 `create()`, `update()`, 조회가 한 곳에 있고 엔티티별 차이는 매퍼의 `applyToEntity`에만 남아 있다.
-
-{/* 퇴고 메모(발행 전 삭제): 공통화를 되돌린 이유가 커밋 메시지에 없다. 이유를 알면 한 문장으로 채우고, 모르면 이 문단에서 "묶었다가 되돌렸고"를 빼도 흐름은 이어진다 */}
+이 `update()`는 처음엔 엔티티마다 어댑터에 따로 있었다. 공통 함수로 한 번 묶었는데, 리뷰에서 매퍼마다 반복되는 구조를 먼저 논의하자는 의견이 나와 되돌렸다. 그 뒤 매퍼 반복을 줄이는 방법을 일곱 가지 비교했고, Kotlin 매핑 라이브러리(Konvert, Mappie)는 이미 있는 엔티티에 값을 얹는 in-place update를 지원하지 않아 뺐다. 결국 매퍼 계약을 인터페이스 하나로 맞추고, 몇 주 뒤 공통 어댑터 기반 클래스로 다시 모았다. 지금은 `create()`, `update()`, 조회가 한 곳에 있고 엔티티별 차이는 매퍼의 `applyToEntity`에만 남아 있다.
 
 ### 교훈
 
@@ -271,8 +278,141 @@ override fun update(item: Item): Item {
 
 ### 참고
 
-{/* 퇴고 메모(발행 전 삭제): 참고 3개에 URL 을 붙인다. "Hibernate and UUID identifiers" 는 실제 URL 확인 필요 */}
+- [Spring Data JPA - Persisting Entities / Entity State-detection Strategies](https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html)
+- [Baeldung - Implementing Persistable-Only Entities in Spring Data JPA](https://www.baeldung.com/spring-data-persistable-only-entities)
+- [Vlad Mihalcea - Hibernate and UUID identifiers](https://vladmihalcea.com/hibernate-and-uuid-identifiers)
+- [Vlad Mihalcea - The best Spring Data JpaRepository](https://vladmihalcea.com/best-spring-data-jparepository)
 
-- Spring Data JPA - Persisting Entities / Entity State-detection Strategies
-- Baeldung - Implementing Persistable-Only Entities in Spring Data JPA
-- Vlad Mihalcea - Hibernate and UUID identifiers
+### 부록: 측정 재현 코드
+
+Hibernate ORM 6.4.4.Final, H2 2.2.224, JDK 21. `gradle run`으로 실행하면 위 측정표의 네 줄이 그대로 나온다.
+
+<details>
+<summary>코드 펼치기 (4개 파일)</summary>
+
+```groovy title="build.gradle"
+plugins { id 'application' }
+repositories { mavenCentral() }
+dependencies {
+    implementation 'org.hibernate.orm:hibernate-core:6.4.4.Final'
+    runtimeOnly 'com.h2database:h2:2.2.224'
+    runtimeOnly 'org.slf4j:slf4j-nop:2.0.13'
+}
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+application { mainClass = 'repro.Main' }
+run { standardOutput = System.out; errorOutput = System.err }
+```
+
+```java title="src/main/java/repro/UuidEntity.java"
+package repro;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.util.UUID;
+
+@Entity
+@Table(name = "uuid_entity")
+public class UuidEntity {
+    @Id private UUID id;
+    private String name;
+    protected UuidEntity() {}
+    public UuidEntity(UUID id, String name) { this.id = id; this.name = name; }
+    public UUID getId() { return id; }
+    public String getName() { return name; }
+    public void setName(String name) { this.name = name; }
+}
+```
+
+```java title="src/main/java/repro/SqlCounter.java"
+package repro;
+
+import org.hibernate.resource.jdbc.spi.StatementInspector;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class SqlCounter implements StatementInspector {
+    public final AtomicInteger select = new AtomicInteger();
+    public final AtomicInteger insert = new AtomicInteger();
+    public final AtomicInteger update = new AtomicInteger();
+
+    @Override public String inspect(String sql) {
+        String s = sql.trim().toLowerCase();
+        if (s.startsWith("select")) select.incrementAndGet();
+        else if (s.startsWith("insert")) insert.incrementAndGet();
+        else if (s.startsWith("update")) update.incrementAndGet();
+        return sql;
+    }
+    public void reset() { select.set(0); insert.set(0); update.set(0); }
+    public String snap() { return "SELECT=" + select.get() + "  INSERT=" + insert.get() + "  UPDATE=" + update.get(); }
+}
+```
+
+```java title="src/main/java/repro/Main.java"
+package repro;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.boot.MetadataSources;
+import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
+import org.hibernate.cfg.AvailableSettings;
+import java.util.UUID;
+
+public class Main {
+    public static void main(String[] args) {
+        SqlCounter counter = new SqlCounter();
+        var registry = new StandardServiceRegistryBuilder()
+                .applySetting(AvailableSettings.JAKARTA_JDBC_URL, "jdbc:h2:mem:repro;DB_CLOSE_DELAY=-1")
+                .applySetting(AvailableSettings.JAKARTA_JDBC_DRIVER, "org.h2.Driver")
+                .applySetting(AvailableSettings.JAKARTA_JDBC_USER, "sa")
+                .applySetting(AvailableSettings.JAKARTA_JDBC_PASSWORD, "")
+                .applySetting(AvailableSettings.HBM2DDL_AUTO, "create")
+                .applySetting(AvailableSettings.SHOW_SQL, "false")
+                .applySetting(AvailableSettings.STATEMENT_INSPECTOR, counter)
+                .build();
+        EntityManagerFactory emf = new MetadataSources(registry)
+                .addAnnotatedClass(UuidEntity.class).buildMetadata().buildSessionFactory();
+
+        counter.reset();
+        inTx(emf, em -> em.persist(new UuidEntity(UUID.randomUUID(), "A")));
+        System.out.println("[1] persist(신규) → " + counter.snap());
+
+        counter.reset();
+        inTx(emf, em -> em.merge(new UuidEntity(UUID.randomUUID(), "B")));
+        System.out.println("[2] merge(신규) → " + counter.snap());
+
+        UUID dup = UUID.randomUUID();
+        inTx(emf, em -> em.persist(new UuidEntity(dup, "orig")));
+        counter.reset();
+        String result;
+        try {
+            inTx(emf, em -> em.persist(new UuidEntity(dup, "updated")));
+            result = "예외 없음";
+        } catch (Exception e) {
+            Throwable root = e;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            result = "throws " + e.getClass().getName() + " (root: " + root.getClass().getName() + ")";
+        }
+        System.out.println("[3] persist(기존 PK, new=true) → " + result);
+
+        counter.reset();
+        inTx(emf, em -> em.merge(new UuidEntity(dup, "merged")));
+        System.out.println("[4] merge(기존 PK) → " + counter.snap());
+        emf.close();
+    }
+
+    interface Work { void run(EntityManager em); }
+    static void inTx(EntityManagerFactory emf, Work w) {
+        EntityManager em = emf.createEntityManager();
+        try {
+            em.getTransaction().begin();
+            w.run(em);
+            em.getTransaction().commit();
+        } catch (RuntimeException ex) {
+            if (em.getTransaction().isActive()) em.getTransaction().rollback();
+            throw ex;
+        } finally { em.close(); }
+    }
+}
+```
+
+</details>
