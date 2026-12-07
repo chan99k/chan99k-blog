@@ -3,6 +3,7 @@ import rehypeSlug from 'rehype-slug'
 import rehypeAutolinkHeadings from 'rehype-autolink-headings'
 import rehypePrettyCode from 'rehype-pretty-code'
 import { rehypeParagraphIds, takeParagraphIndex } from './src/lib/paragraphs'
+import { rehypeMermaid } from './src/lib/mermaid'
 import { resolveFaqs, type FaqInput, type SourceDoc } from './src/lib/faqBuild'
 
 // ─────────────────────────────────────────────────────────────
@@ -304,6 +305,8 @@ export default defineConfig({
       // 제목 id 가 정해진 뒤에, 제목을 링크로 감싸기 전에 문단에 번호를 붙인다
       rehypeParagraphIds,
       [rehypeAutolinkHeadings, { behavior: 'wrap' }],
+      // 구문 강조 전에 mermaid 블록을 떼어 둔다. 브라우저가 그린다(src/components/mdx/Mermaid.tsx)
+      rehypeMermaid,
       [
         rehypePrettyCode,
         {

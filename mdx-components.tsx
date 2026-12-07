@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef, ElementType } from "react";
-import { Callout, MdxImage } from "./src/components/mdx";
+import { Callout, MdxImage, Mermaid } from "./src/components/mdx";
 
 type MdxComponentMap = Record<string, ElementType>;
 
@@ -23,10 +23,18 @@ function InlineCode(props: ComponentPropsWithoutRef<"code">) {
   return <code {...props} />;
 }
 
+// Pre: rehypeMermaid(src/lib/mermaid.ts)가 data-mermaid 로 표시한 블록만 브라우저 렌더로 넘긴다
+function Pre(props: ComponentPropsWithoutRef<"pre"> & { "data-mermaid"?: string }) {
+  const { "data-mermaid": mermaid, children, ...rest } = props;
+  if (mermaid !== undefined) return <Mermaid chart={String(children ?? "")} />;
+  return <pre {...rest}>{children}</pre>;
+}
+
 const components: MdxComponentMap = {
   a: Anchor,
   code: InlineCode,
   img: MdxImage,
+  pre: Pre,
   Callout,
 };
 
