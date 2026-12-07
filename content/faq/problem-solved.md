@@ -4,9 +4,9 @@ scope: all
 chip: true
 order: 1
 status: draft
-updatedAt: 2026-12-02
+updatedAt: 2026-12-07
 ---
 
 예시 초안이다. 소유자가 직접 다시 쓰기 전에는 발행하지 않는다.
 
-Giftify에서는 결제와 지갑 차감이 중복 실행되지 않게 하는 문제를 [Redis와 DB Unique 제약을 함께 쓰는 방식](/projects/giftify#결제지갑의-멱등성-보장)으로 풀었다.
+지금 공개된 근거는 Giftify 하나입니다. 그 안에서 가장 깊게 다룬 문제는 [같은 요청이 여러 번 들어와도 결과가 한 번만 남게 하는 것](/projects/giftify#p-결제지갑의-멱등성-보장-1)이었습니다. 한 가지 장치로 막지 않고 층마다 다르게 막았습니다. 결제 이력은 [재시도해도 같은 값이 나오는 키에 DB unique 제약을 걸었습니다](/projects/giftify#p-결제지갑의-멱등성-보장-3). 모듈 사이 이벤트를 [내부와 외부로 나누는 기준](/projects/giftify#p-내부-이벤트-vs-외부-이벤트-구분-1)도 함께 정했습니다.
