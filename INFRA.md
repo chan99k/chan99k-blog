@@ -128,7 +128,7 @@ next.config.ts:  turbopack: false
 
 ## 2. Phase 2 Blueprint — Dynamic Features
 
-> Revised 2026-12-04 to match ADR-044 (write API on K3s), ADR-045 (no vector store) and ADR-046 (chat Durable Objects).
+> Revised 2026-12-04 to match ADR-044 (write API on K3s), ADR-045 (no vector store), ADR-046 and ADR-049 (chat and invite Durable Objects).
 > The earlier sketch (GCP e2-micro + PostgreSQL 16 + pgvector, pg_dump backups to R2) is superseded:
 > the blog runs no database, no pgvector and no Redis. Static pages and the AI interview Worker stay on Cloudflare.
 
@@ -144,7 +144,7 @@ next.config.ts:  turbopack: false
   |  - static assets, Next SSG output (ADR-034)    |
   |  - AI interview + invite chat API              |
   |  - KV: KEYS SESSIONS COUNTERS CORPUS DRILLS    |
-  |  - DO: EgressRelay ChatKeyGate ChatBudget      |
+  |  - DO: EgressRelay InviteState ChatBudget      |
   |  - proxies /api/admin/* to K3s (ADR-044)       |
   +------------------------+-----------------------+
                            |  blog-only Access service token
@@ -178,7 +178,7 @@ and post sources live in git, so nothing is lost with the node (ADR-044, Consequ
 |---------|------|-------|
 | Cloudflare Worker + Static Assets | Pages, interview and invite chat API, `/api/admin/*` proxy | Serving today (ADR-034) |
 | Cloudflare KV | Invite keys, sessions, counters, CORPUS (published-only sources), drills | Bound in the wrangler template |
-| Cloudflare Durable Objects | `EgressRelay` (ADR-042), `ChatKeyGate` + `ChatBudget` (ADR-046) | Bound in the wrangler template (chat itself is behind `CHAT_ENABLED`, default off) |
+| Cloudflare Durable Objects | `EgressRelay` (ADR-042), `InviteState` (ADR-049), `ChatBudget` (ADR-046) | Bound in the wrangler template (chat itself is behind `CHAT_ENABLED`, default off) |
 | Cloudflare Access | Owner login; blog-only service token for Worker -> K3s | Planned (ADR-044 decision 6) |
 | Cloudflare Tunnel + `api.chan99k.dev` | Worker -> K3s write API | Planned (ADR-044; none existed on 2026-11-30) |
 | K3s `apps` on OCI `chan99k-apps` | Blog write API container (OCI Always Free A1) | Planned (ADR-044, C9K-479) |
@@ -234,7 +234,7 @@ Names and placement are not fixed yet; this lists what has to exist. The "Where"
 ### Phase 2
 
 - API key protection for Claude API (Cloudflare Workers secrets)
-- Rate limiting on AI interview and chat endpoints (per-invite gate in a Durable Object, ADR-046)
+- Rate limiting on AI interview and chat endpoints (per-invite Durable Object, ADR-046, ADR-049)
 - Owner: Cloudflare Access; reviewer: invite link (ADR-036)
 - K3s write API reachable only via Tunnel with the blog-only Access service token; K3s verifies the JWT aud (ADR-044)
 - GitHub PAT scoped to this repo (Contents, Actions), stored as a SealedSecret
