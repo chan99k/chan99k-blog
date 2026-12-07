@@ -10,17 +10,26 @@
  *   npm run deploy            가드 -> npm run build -> wrangler deploy -> CORPUS KV 업로드
  *   node scripts/deploy.mjs --check   가드만 돌린다 (빌드, 배포 없음). 원격 동기 검사도 같이 한다
  *   npm run deploy -- --allow-unsynced   원격 동기 검사를 건너뛴다 (의도적으로 다른 커밋을 내보낼 때만)
- *   node scripts/deploy.mjs --ci        GitHub Actions 배포 워크플로 전용(ADR-048). 아래 "CI 모드" 참고
- *   node scripts/deploy.mjs --ci --corpus-only   CORPUS KV 업로드만 다시 한다 (velite 빌드 뒤 업로드)
+ *   node scripts/deploy.mjs --ci-build    GitHub Actions 배포 워크플로의 build 잡 전용(ADR-048, C9K-493). 아래 "CI 모드" 참고
+ *   node scripts/deploy.mjs --ci-deploy   같은 워크플로의 deploy 잡 전용. build 잡이 넘긴 out/, .velite 로 배포만 한다
+ *   node scripts/deploy.mjs --ci-deploy --corpus-only   CORPUS KV 업로드만 다시 한다 (build 잡의 .velite 를 쓴다)
+ *   node scripts/deploy.mjs --corpus-only   로컬에서 CORPUS KV 업로드만 다시 한다 (velite 빌드 뒤 업로드)
  *
- * CI 모드(--ci): 배포의 기본 경로는 소유자가 Actions 에서 실행하는 `.github/workflows/deploy.yml` 이고,
+ * CI 모드: 배포의 기본 경로는 소유자가 Actions 에서 실행하는 `.github/workflows/deploy.yml` 이고,
  * 로컬 `npm run deploy` 는 비상용이다. 워크플로는 커밋된 체크아웃을 받으므로 원격 동기 검사 대신
  * scripts/deploy-target.mjs 가 대상 커밋이 origin/main 의 조상인지 먼저 본다(롤백은 일부러 헤드가 아니다).
- * 그래서 --ci 는 원격 동기 검사만 건너뛰고, 미커밋 검사는 그대로 둔다(워크플로 단계가 빌드 입력을
- * 고쳤다면 잡힌다). 단계 정의와 실패 안내는 로컬과 같은 DEPLOY_STEPS, failureMessage 를 쓴다.
- * GITHUB_ACTIONS=true 가 아니면 --ci 를 거부한다: 로컬에서 동기 검사를 우회하는 길이 되면 안 된다.
- * 워크플로는 이 프로세스에 CLOUDFLARE_API_TOKEN 을 주지만, 빌드처럼 토큰이 필요 없는 단계는
- * 자격 env 를 지운 env 로 실행한다(C9K-486, stepEnv). 로컬과 CI 가 같은 규칙을 쓴다.
+ * 그래서 CI 모드는 원격 동기 검사만 건너뛰고, 미커밋 검사는 그대로 둔다(워크플로 단계가 빌드 입력을
+ * 고쳤다면 잡힌다). GITHUB_ACTIONS=true 가 아니면 CI 모드를 거부한다: 로컬에서 동기 검사를 우회하는 길이 되면 안 된다.
+ *
+ * 2026-12-06(C9K-493) 부터 CI 모드는 두 잡으로 나뉜다. 예전 --ci 는 environment production 안에서 빌드까지 해서,
+ * 빌드 단계의 프로세스가 부모 환경(/proc/$PPID/environ)으로 토큰을 읽을 틈이 남았다(stepEnv 는 자식 env 만 지운다).
+ * - --ci-build: 시크릿이 없는 build 잡에서 미커밋 검사 -> npm run build -> 빌드한 커밋 sha 를 BUILD_STAMP_FILE 에 쓴다.
+ *   워크플로가 out/, .velite, BUILD_STAMP_FILE 을 artifact 로 올린다
+ * - --ci-deploy: environment production 의 deploy 잡에서 미커밋 검사 -> artifact 확인(checkBuildArtifact) ->
+ *   wrangler deploy -> CORPUS KV. npm run build 를 다시 하지 않는다. 워크플로가 artifact digest 를 먼저 맞춰 본다
+ * 단계 정의와 실패 안내는 로컬과 같은 DEPLOY_STEPS, failureMessage 를 쓴다.
+ * 로컬 npm run deploy 는 한 프로세스가 빌드부터 업로드까지 이어서 돌므로, 빌드처럼 토큰이 필요 없는 단계는
+ * 자격 env 를 지운 env 로 실행한다(C9K-486, stepEnv).
  *
  * 가드는 빌드 입력(BUILD_INPUT_PREFIXES) 아래의 변경만 본다. 규칙 문서나 지도 같은
  * 배포물이 아닌 파일, 배포와 무관한 스크립트와 *.test.mjs 의 변경은 막지 않는다. 미추적 파일도 빌드 입력 아래면 막는다.
@@ -29,6 +38,7 @@
  * 근거 자료가 따로 갱신되면 draft 로 내린 글이 자료에 남는다(2026-12-01 에 실제로 2편).
  */
 import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 /** 이 경로 아래(또는 같은 이름)의 변경이 라이브 산출물에 영향을 준다 */
@@ -162,8 +172,9 @@ export const DEPLOY_STEPS = [
 /**
  * Cloudflare 자격으로 보는 env 이름(C9K-486). wrangler 가 읽는 CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID,
  * CLOUDFLARE_API_KEY, CLOUDFLARE_EMAIL 과 예전 이름 CF_* 를 접두사로 한꺼번에 잡는다.
- * Actions 배포(ADR-048)는 한 프로세스가 빌드부터 업로드까지 이어서 돌아서, 지우지 않으면
+ * 로컬 npm run deploy 는 한 프로세스가 빌드부터 업로드까지 이어서 돌아서, 지우지 않으면
  * velite, next build, check-draft-leak 과 그 전이 npm 의존성이 토큰을 읽을 수 있다.
+ * Actions 배포는 C9K-493 부터 빌드를 시크릿 없는 build 잡에서 하므로 토큰이 빌드와 같은 잡에 없다.
  */
 export const CLOUDFLARE_ENV_PATTERN = /^(CLOUDFLARE|CF)_/
 
@@ -177,31 +188,75 @@ export function stepEnv(step, env) {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !CLOUDFLARE_ENV_PATTERN.test(key)))
 }
 
-/** CI 모드 플래그. 원격 동기 검사 대신 워크플로의 대상 커밋 검사(deploy-target.mjs)를 믿는다. */
-export const CI_FLAG = '--ci'
-/** CORPUS KV 업로드만 다시 한다. 업로드는 .velite 를 읽으므로 velite 빌드를 먼저 한다. */
+/** 예전 CI 플래그. 빌드와 배포를 한 잡에서 하던 때의 것이라 이제 거부한다(C9K-493). */
+export const LEGACY_CI_FLAG = '--ci'
+/** build 잡(시크릿 없음): 미커밋 검사 -> npm run build -> BUILD_STAMP_FILE. 원격 동기 검사 대신 deploy-target.mjs 를 믿는다. */
+export const CI_BUILD_FLAG = '--ci-build'
+/** deploy 잡(environment production): 미커밋 검사 -> artifact 확인 -> wrangler deploy -> CORPUS KV. 빌드하지 않는다. */
+export const CI_DEPLOY_FLAG = '--ci-deploy'
+/** CORPUS KV 업로드만 다시 한다. 업로드는 .velite 를 읽으므로 로컬은 velite 빌드를 먼저 하고, CI 는 artifact 의 것을 쓴다. */
 export const CORPUS_ONLY_FLAG = '--corpus-only'
 
-/** --corpus-only 의 단계. next build 와 wrangler deploy 는 하지 않는다. */
+/** build 잡이 빌드한 커밋 sha 를 적는 파일. artifact 에 함께 실어 deploy 잡이 맞춰 본다. gitignore 대상이다 */
+export const BUILD_STAMP_FILE = '.build-sha'
+/** build 잡이 넘기고 deploy 잡이 쓰는 빌드 산출물. out/ 은 wrangler 의 assets, .velite 는 CORPUS 업로드가 읽는다 */
+export const BUILD_OUTPUT_DIRS = ['out', '.velite']
+
+/** 로컬 --corpus-only 의 단계. next build 와 wrangler deploy 는 하지 않는다. */
 export const CORPUS_ONLY_STEPS = [
   { name: 'velite', cmd: 'npx', args: ['velite', 'build', '--strict'] },
   DEPLOY_STEPS.find((s) => s.name === 'corpus'),
 ]
+/** --ci-build 의 단계. Cloudflare 단계는 없다 */
+export const CI_BUILD_STEPS = DEPLOY_STEPS.filter((s) => !s.cloudflare)
+/** --ci-deploy 의 단계. 빌드는 build 잡이 이미 했다 */
+export const CI_DEPLOY_STEPS = DEPLOY_STEPS.filter((s) => s.cloudflare)
+/** --ci-deploy --corpus-only 의 단계 */
+export const CI_CORPUS_ONLY_STEPS = DEPLOY_STEPS.filter((s) => s.name === 'corpus')
 
 /**
  * 플래그와 환경으로 실행 모드를 정한다. 잘못된 조합은 error 를 담아 돌려준다.
- * @returns {{ci: boolean, corpusOnly: boolean, check: boolean, skipSync: boolean, steps: object[], error?: string}}
+ * @returns {{ci: boolean, ciBuild: boolean, ciDeploy: boolean, corpusOnly: boolean, check: boolean, skipSync: boolean, steps: object[], error?: string}}
  */
 export function parseMode(argv, env) {
-  const ci = argv.includes(CI_FLAG)
+  const ciBuild = argv.includes(CI_BUILD_FLAG)
+  const ciDeploy = argv.includes(CI_DEPLOY_FLAG)
+  const ci = ciBuild || ciDeploy
   const corpusOnly = argv.includes(CORPUS_ONLY_FLAG)
   const check = argv.includes('--check')
-  const mode = { ci, corpusOnly, check, skipSync: ci || argv.includes(ALLOW_UNSYNCED_FLAG), steps: corpusOnly ? CORPUS_ONLY_STEPS : DEPLOY_STEPS }
-  if (ci && env.GITHUB_ACTIONS !== 'true') {
-    return { ...mode, error: `${CI_FLAG} 는 GitHub Actions 배포 워크플로 전용입니다. 로컬에서는 npm run deploy 를 쓰세요` }
+  const steps = ciBuild ? CI_BUILD_STEPS
+    : ciDeploy ? (corpusOnly ? CI_CORPUS_ONLY_STEPS : CI_DEPLOY_STEPS)
+      : corpusOnly ? CORPUS_ONLY_STEPS : DEPLOY_STEPS
+  const mode = { ci, ciBuild, ciDeploy, corpusOnly, check, skipSync: ci || argv.includes(ALLOW_UNSYNCED_FLAG), steps }
+  if (argv.includes(LEGACY_CI_FLAG)) {
+    return { ...mode, error: `${LEGACY_CI_FLAG} 는 없어졌습니다(C9K-493). 워크플로는 ${CI_BUILD_FLAG} 와 ${CI_DEPLOY_FLAG} 를 나눠 부릅니다. 로컬에서는 npm run deploy 를 쓰세요` }
   }
+  if (ciBuild && ciDeploy) return { ...mode, error: `${CI_BUILD_FLAG} 와 ${CI_DEPLOY_FLAG} 는 함께 쓰지 않습니다` }
+  if (ci && env.GITHUB_ACTIONS !== 'true') {
+    return { ...mode, error: `${ciBuild ? CI_BUILD_FLAG : CI_DEPLOY_FLAG} 는 GitHub Actions 배포 워크플로 전용입니다. 로컬에서는 npm run deploy 를 쓰세요` }
+  }
+  if (ciBuild && corpusOnly) return { ...mode, error: `${CI_BUILD_FLAG} 와 ${CORPUS_ONLY_FLAG} 는 함께 쓰지 않습니다 (build 잡은 언제나 전체 빌드를 한다)` }
+  if (ci && check) return { ...mode, error: 'CI 모드와 --check 는 함께 쓰지 않습니다. 가드만 볼 때는 npm run deploy:check 를 쓰세요' }
   if (corpusOnly && check) return { ...mode, error: `${CORPUS_ONLY_FLAG} 와 --check 는 함께 쓰지 않습니다` }
   return mode
+}
+
+/**
+ * deploy 잡이 받은 빌드 산출물을 확인한다(C9K-493). 다른 커밋의 빌드나 반쯤 풀린 artifact 로 배포하지 않게,
+ * 산출물 디렉터리가 모두 있고 BUILD_STAMP_FILE 의 sha 가 체크아웃(HEAD)과 워크플로가 고른 sha(expectedSha)와 같은지 본다.
+ * 파일 접근은 주입받아 테스트가 실제 산출물 없이 각 경우를 검사한다.
+ * @param {{isDir: (p: string) => boolean, readStamp: () => string | null, head: string | null, expectedSha: string | undefined}} io
+ * @returns {string | null} 문제가 있으면 안내문, 없으면 null
+ */
+export function checkBuildArtifact({ isDir, readStamp, head, expectedSha }) {
+  const missing = BUILD_OUTPUT_DIRS.filter((d) => !isDir(d))
+  if (missing.length > 0) return `build 잡의 산출물이 없습니다: ${missing.join(', ')}. artifact 를 받아 풀었는지 확인하세요`
+  const stamp = readStamp()?.trim()
+  if (!stamp) return `${BUILD_STAMP_FILE} 가 없거나 비었습니다. build 잡이 ${CI_BUILD_FLAG} 로 빌드했는지 확인하세요`
+  if (!expectedSha) return '배포할 sha(DEPLOY_SHA)를 받지 못했습니다. 워크플로가 resolve 잡의 sha 를 넘겨야 합니다'
+  if (stamp !== expectedSha) return `빌드한 커밋(${stamp})이 배포할 커밋(${expectedSha})과 다릅니다. 배포하지 않습니다`
+  if (head !== expectedSha) return `체크아웃(${head ?? '알 수 없음'})이 배포할 커밋(${expectedSha})과 다릅니다. 배포하지 않습니다`
+  return null
 }
 
 /**
@@ -240,6 +295,11 @@ export function execStep(step, env = process.env) {
   return spawnSync(step.cmd, step.args, { stdio: 'inherit', cwd: step.cwd, env: stepEnv(step, env) }).status
 }
 
+function gitHead() {
+  const r = execGit(['rev-parse', 'HEAD'])
+  return r.status === 0 ? r.stdout.trim() : null
+}
+
 function execGit(args) {
   const r = spawnSync('git', args, { encoding: 'utf-8' })
   return { status: r.status, stdout: r.stdout, stderr: r.stderr }
@@ -266,6 +326,19 @@ function main() {
   const skipSync = mode.skipSync
   if (mode.ci) {
     console.log('CI 모드: 원격 동기 검사 대신 워크플로가 대상 커밋이 origin/main 의 조상인지 확인했습니다.')
+    if (mode.ciDeploy) {
+      const problem = checkBuildArtifact({
+        isDir: (p) => existsSync(p) && statSync(p).isDirectory(),
+        readStamp: () => (existsSync(BUILD_STAMP_FILE) ? readFileSync(BUILD_STAMP_FILE, 'utf-8') : null),
+        head: gitHead(),
+        expectedSha: process.env.DEPLOY_SHA,
+      })
+      if (problem) {
+        console.error(problem)
+        process.exit(1)
+      }
+      console.log('build 잡의 산출물을 확인했습니다. 빌드는 다시 하지 않습니다.')
+    }
   } else if (skipSync) {
     console.warn(`경고: ${ALLOW_UNSYNCED_FLAG} 로 원격 동기 검사를 건너뜁니다. 로컬 HEAD 가 origin/main 과 다를 수 있습니다.`)
   } else {
@@ -285,6 +358,16 @@ function main() {
   if (!result.ok) {
     console.error(`\n${failureMessage(result.step, result.status, { ci: mode.ci })}`)
     process.exit(result.status ?? 1)
+  }
+  if (mode.ciBuild) {
+    const head = gitHead()
+    if (!head) {
+      console.error('git rev-parse HEAD 를 읽지 못해 빌드한 커밋을 적지 못했습니다.')
+      process.exit(1)
+    }
+    writeFileSync(BUILD_STAMP_FILE, `${head}\n`)
+    console.log(`\n빌드 완료(${head}). 배포는 deploy 잡이 이 산출물로 합니다.`)
+    return
   }
   console.log(mode.corpusOnly ? '\nCORPUS KV 업로드를 마쳤습니다. 페이지는 건드리지 않았습니다.' : '\n배포 완료. 페이지와 CORPUS KV 를 함께 갱신했습니다.')
 }

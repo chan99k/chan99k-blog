@@ -77,8 +77,10 @@
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
   yargs가 뒤 인자를 삼켜 실패한다. wrangler를 v4로 올릴 때 이 항목을 다시 본다
-- **Actions 배포(ADR-048)도 같은 규칙을 지킨다.** 워크플로는 wrangler 를 직접 부르지 않고 `scripts/deploy.mjs --ci` 를
-  거친다. 그 안의 `wrangler deploy` 와 `upload-corpus.mjs` 의 kv 명령이 `-c wrangler.deploy.toml` 을 붙이고 `--remote` 를
+- **Actions 배포(ADR-048)도 같은 규칙을 지킨다.** 워크플로는 wrangler 를 직접 부르지 않고 `deploy` 잡에서
+  `scripts/deploy.mjs --ci-deploy` 를 거친다. 빌드는 시크릿 없는 `build` 잡이 `--ci-build` 로 하고 `deploy` 잡은 그 artifact 로
+  배포만 하므로, Cloudflare 토큰은 배포 스텝의 env 에만 있다(2026-12-06, C9K-493).
+  그 안의 `wrangler deploy` 와 `upload-corpus.mjs` 의 kv 명령이 `-c wrangler.deploy.toml` 을 붙이고 `--remote` 를
   붙이지 않는다. CI 의 `wrangler.deploy.toml` 은 `scripts/render-wrangler-config.mjs` 가 terraform 템플릿을 GitHub 변수와
   시크릿으로 채워 만든다. 값이 하나라도 비면 만들지 않으므로 placeholder ID 로 쓰는 일은 없다.
   `deploy.test.mjs`, `deploy-workflow.test.mjs` 가 두 플래그를 검사한다

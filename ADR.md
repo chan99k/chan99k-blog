@@ -3350,7 +3350,7 @@ Worker에서 Redis까지 [W1-W3]
 
 ## ADR-048. 배포는 소유자가 GitHub Actions 에서 수동 실행한다: 발행 토글보다 실행 버튼을 먼저 둔다
 
-**상태**: 확정 (2026-12-04, C9K-474). ADR-044 결정 4 를 부분 개정한다. ADR-034 "push 는 배포가 아니다"는 그대로다
+**상태**: 확정 (2026-12-04, C9K-474). ADR-044 결정 4 를 부분 개정한다. ADR-034 "push 는 배포가 아니다"는 그대로다. 2026-12-06 개정(C9K-493): 빌드를 시크릿 없는 잡으로 나눈다(맨 아래 메모)
 
 **맥락**
 
@@ -3382,10 +3382,20 @@ ADR-044 결정 4 는 빌드와 배포를 `workflow_dispatch` 로 돌리고 폰�
 - main 에 들어간 코드 커밋은 다음 배포 때 함께 나간다(ADR-044 결과와 같다).
 - 배포 한 번에 테스트와 빌드가 돌아 Actions 분을 쓴다. 비공개 레포라 무료 한도에서 빠진다.
 - `wrangler deploy` 는 바인딩 목록에 `[vars]` 값을 출력한다. 시크릿으로 둔 두 값은 GitHub 가 가리고, KV id 와 worker 이름은 실행 로그에 보인다. 레포가 비공개라 접근 권한자만 로그를 보므로 수용한다(2026-12-04).
-- `deploy.mjs --ci` 한 프로세스가 빌드부터 업로드까지 이어서 돌기 때문에, 빌드 중에도 Cloudflare 토큰이 환경에 있다. 빌드 도구와 npm 의존성 코드가 토큰을 읽을 수 있다. C9K-486(2026-12-04)에서 `DEPLOY_STEPS` 의 단계마다 `cloudflare: true` 허용 표시를 두고, 표시가 없는 단계(`build` 안의 velite, `next build`, `check-draft-leak`, `--corpus-only` 의 velite)는 `CLOUDFLARE_*`, `CF_*` env 를 지운 env 로 실행한다(`stepEnv`). 허용 표시는 `wrangler deploy` 와 CORPUS 업로드 두 단계뿐이고, 새 단계는 기본으로 토큰을 받지 못한다. 로컬 `npm run deploy` 도 같은 단계 정의를 쓰며(결정 4), wrangler 로그인 기반이라 동작이 바뀌지 않는다. 이번 변경은 우발적 노출을 줄이는 심층 방어이고 완전 격리는 아니다. 남는 노출: 빌드 단계의 자손 프로세스는 같은 uid 라서 부모 `deploy.mjs` 의 env 를 `/proc/$PPID/environ` 으로 읽을 수 있다(리뷰에서 재현). 허용한 두 단계(wrangler, `upload-corpus.mjs` 와 그 의존성)도 토큰을 본다. 이번에는 단계별 env 제거로 노출을 줄이고, 빌드 잡과 배포 잡 분리(완전 격리)는 후속으로 남긴다.
+- `deploy.mjs --ci` 한 프로세스가 빌드부터 업로드까지 이어서 돌기 때문에, 빌드 중에도 Cloudflare 토큰이 환경에 있다. 빌드 도구와 npm 의존성 코드가 토큰을 읽을 수 있다. C9K-486(2026-12-04)에서 `DEPLOY_STEPS` 의 단계마다 `cloudflare: true` 허용 표시를 두고, 표시가 없는 단계(`build` 안의 velite, `next build`, `check-draft-leak`, `--corpus-only` 의 velite)는 `CLOUDFLARE_*`, `CF_*` env 를 지운 env 로 실행한다(`stepEnv`). 허용 표시는 `wrangler deploy` 와 CORPUS 업로드 두 단계뿐이고, 새 단계는 기본으로 토큰을 받지 못한다. 로컬 `npm run deploy` 도 같은 단계 정의를 쓰며(결정 4), wrangler 로그인 기반이라 동작이 바뀌지 않는다. 이번 변경은 우발적 노출을 줄이는 심층 방어이고 완전 격리는 아니다. 남는 노출: 빌드 단계의 자손 프로세스는 같은 uid 라서 부모 `deploy.mjs` 의 env 를 `/proc/$PPID/environ` 으로 읽을 수 있다(리뷰에서 재현). 허용한 두 단계(wrangler, `upload-corpus.mjs` 와 그 의존성)도 토큰을 본다. 이번에는 단계별 env 제거로 노출을 줄이고, 빌드 잡과 배포 잡 분리(완전 격리)는 후속으로 남긴다. **이 틈은 2026-12-06 개정(C9K-493, 아래)으로 좁혔다**: 빌드가 시크릿 없는 잡으로 옮겨 가, 토큰과 같은 잡에서 도는 코드가 루트 의존성 전체에서 워커 의존성으로 줄었다.
 - Next 빌드가 읽는 `NEXT_PUBLIC_GISCUS_*` 는 `Giscus.tsx` 의 `process.env` 에서만 오고 레포에 기본값이 없다. 로컬 빌드는 gitignore 된 `.env*` 에서 받는 것으로 보이고, 워크플로는 같은 이름의 GitHub 변수로 받는다(등록을 권한다). 비어 있으면 댓글 위젯이 빈 id 로 빌드된다. 레포가 지금 비공개라 Giscus 댓글이 라이브에서 동작하는지부터 확인이 필요하다.
 
 **확인하지 못한 것**: 실제 실행(시크릿과 environment 가 아직 없다), 계정 한정 토큰으로 `wrangler deploy` 가 계정 조회 없이 끝나는지(`CLOUDFLARE_ACCOUNT_ID` 를 넘기므로 될 것으로 본다), GitHub 모바일 앱에서의 수동 실행.
+
+**2026-12-06 개정(C9K-493, 구현 C9K-504)**: 빌드와 배포를 다른 잡으로 나눈다. 위 결정 2, 4 와 결과의 토큰 노출 항목은 원문으로 두고 이 메모가 우선한다.
+
+1. **빌드는 시크릿 없는 `build` 잡에서 한다.** environment 를 걸지 않으므로 시크릿과 environment 변수가 열리지 않는다. `node scripts/deploy.mjs --ci-build` 가 미커밋 검사, `npm run build`(velite --strict, next build, check-draft-leak)를 하고 빌드한 커밋 sha 를 `.build-sha` 에 쓴다. `out/`, `.velite`, `.build-sha` 를 artifact 하나로 올리고(숨김 파일 포함, 보관 3일) artifact id 와 digest 를 잡 출력으로 낸다. 테스트 잡(루트, 워커)과 나란히 돈다.
+2. **`deploy` 잡은 빌드하지 않는다.** environment `production` 은 그대로다. artifact 를 id 로 받아 풀기 전에 sha256 을 `build` 잡이 낸 digest 와 맞추고(download-artifact 의 `digest-mismatch: error` 도 켠다), `node scripts/deploy.mjs --ci-deploy` 가 미커밋 검사 뒤 `out/`, `.velite` 가 있는지, `.build-sha` 가 resolve 잡의 sha(`DEPLOY_SHA`)와 체크아웃(HEAD)과 같은지 본 다음 `wrangler deploy`, CORPUS KV 업로드만 한다. 루트 `npm ci` 도 하지 않는다(워커 의존성만 설치한다). 워커 번들은 지금처럼 wrangler 가 묶는다. 토큰은 두 배포 스텝의 env 에만 있다.
+3. **`corpus_only` 도 같은 artifact 를 쓴다.** `build` 잡은 언제나 전체 빌드를 하고, `--ci-deploy --corpus-only` 는 artifact 의 `.velite` 로 업로드만 한다. velite 만 하는 갈래를 따로 두면 잡과 플래그 조합이 늘고, 전체 빌드는 check-draft-leak 까지 돌아 업로드할 `.velite` 가 배포 때와 같은 검사를 거친다. 대신 업로드만 다시 할 때도 빌드 시간이 든다.
+4. **예전 `--ci` 는 거부한다.** 로컬 `npm run deploy`, `--check`, `--allow-unsynced`, 로컬 `--corpus-only` 는 그대로다. CI 모드는 여전히 GitHub Actions 밖에서 거부한다.
+5. **`NEXT_PUBLIC_GISCUS_REPO_ID`, `NEXT_PUBLIC_GISCUS_CATEGORY_ID` 는 레포 수준 Variables 로 옮긴다.** `build` 잡에 environment 가 없어 environment 변수를 읽지 못한다. 공개 식별자라 레포 수준에 두어도 된다.
+
+결과: 빌드 도구와 루트 npm 의존성 코드가 토큰과 같은 잡, 같은 머신에서 돌지 않는다. 결과에 후속으로 남긴 `/proc/$PPID/environ` 틈은 루트 의존성 전체에서 워커 의존성으로 좁혀진다. 토큰을 보는 것은 wrangler, `upload-corpus.mjs` 와 워커 의존성뿐이다. 남는 틈: 같은 `deploy` 잡에서 먼저 도는 `workers/interview` 의 `npm ci` install 스크립트는 토큰을 env 로 받지 않지만, 뒤에 토큰을 받는 스텝이 실행할 파일(예: `node_modules` 안의 wrangler)을 고칠 수 있다. `build` 잡의 의존성은 토큰을 못 보지만 산출물(`out/`, `.velite`)의 내용은 여전히 바꿀 수 있다. digest 확인은 전달 중 변조만 막는다(분리 전에도 같았으니 회귀는 아니다). 이 개정이 main 에 들어오기 전 커밋은 `--ci-build` 를 모르므로 워크플로로 롤백할 수 없다(옛 `deploy.mjs` 는 로컬 모드로 읽어 원격 동기 검사에서 멈춘다). 그런 커밋으로는 로컬 `npm run deploy -- --allow-unsynced` 로 되돌린다. 확인하지 못한 것: 실제 Actions 실행에서 `skip-decompress` 로 받은 파일 하나의 sha256 이 upload 의 `artifact-digest` 와 같은지(같은 zip 을 받으므로 같을 것으로 본다. 다르면 digest 확인 스텝이 멈추고 배포하지 않는다).
 
 ---
 
