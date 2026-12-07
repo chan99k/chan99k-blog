@@ -127,7 +127,7 @@ export function syncMessage(result) {
     case 'diverged':
       return [`로컬과 origin/main 이 갈라졌습니다 (로컬 +${result.ahead}, 원격 +${result.behind}). 배포하지 않습니다.`, '', '  git pull --ff-only origin main   (실패하면 먼저 로컬 커밋을 정리하세요)', '', bypass].join('\n')
     case 'ahead':
-      return [`로컬에 push 하지 않은 커밋이 ${result.ahead}개 있어 배포하지 않습니다 (원격에 없는 코드가 라이브에 나갑니다).`, '', '  push 승인을 받은 뒤 git push origin main (git.md)', '', bypass].join('\n')
+      return [`로컬에 push 하지 않은 커밋이 ${result.ahead}개 있어 배포하지 않습니다 (원격에 없는 코드가 라이브에 나갑니다).`, '', '  브랜치를 push 해 PR 로 머지한 뒤 git pull --ff-only origin main (git.md)', '', bypass].join('\n')
     default:
       return [`원격 동기 상태를 확인하지 못해 배포하지 않습니다: ${result.reason}`, '', bypass].join('\n')
   }

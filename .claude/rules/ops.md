@@ -60,11 +60,19 @@
   오진하지 않는다
 - **초대 채팅은 기능 플래그 `CHAT_ENABLED` 로 켠다(기본 꺼짐, 2026-12-04 소유자 결정).** `"true"` 가 아니면
   `/api/chat/ask`, `/api/chat/consent` 는 404 이고 모델을 부르지 않는다(`/api/chat/status` 는 `enabled:false`).
-  켜는 순서: 화면(동의 판)과 처리방침이 배포된 뒤, `infra/terraform/templates/wrangler.deploy.toml.tftpl` 의
-  `[vars] CHAT_ENABLED` 를 `"true"` 로 바꿔 main 에 넣고 배포한다. 배포는 소유자가 Actions 의 `deploy` 워크플로로
-  하거나(템플릿을 그대로 렌더링하므로 terraform 이 필요 없다), 비상시 `terraform apply` 로 `wrangler.deploy.toml` 을
-  다시 만든 뒤 로컬 `npm run deploy`. 급히 끌 때는 같은 값을 `"false"` 로 되돌려 배포한다. 플래그와 함께 Durable Object 바인딩
-  (`INVITE_STATE`, `CHAT_BUDGET`, 마이그레이션 tag v2 와 v3)이 있어야 열린다(ADR-046). `INVITE_STATE` 는 예전 `CHAT_GATE` 다(C9K-500)
+  플래그와 함께 Durable Object 바인딩(`INVITE_STATE`, `CHAT_BUDGET`, 마이그레이션 tag v2 와 v3)이 있어야 열린다(ADR-046).
+  `INVITE_STATE` 는 예전 `CHAT_GATE` 다(C9K-500). 급히 끌 때는 `"false"` 로 되돌려 배포한다.
+  **켜기 체크리스트(C9K-496, 2026-12-06 소유자 결정).** 배포는 모두 소유자가 한다(Actions 의 `deploy` 워크플로, 비상시
+  `terraform apply` 로 `wrangler.deploy.toml` 을 다시 만든 뒤 로컬 `npm run deploy`). 에이전트는 배포하지 않는다
+  1. 꺼진 채로 배포한다. DO 마이그레이션 v3, 처리방침과 동의 문구 변경을 `CHAT_ENABLED="false"` 그대로 내보낸다
+  2. 켜기 전에 ADR-049 의 확인하지 못한 것 셋을 본다. DO 이름 바꾸기 마이그레이션 v3 이 기존 상태를 넘겼는지, 지금 살아 있는
+     초대 링크 수, 기한 없이 남은 옛 KV 레코드다. 살아 있는 링크가 없으면 첫째와 셋째는 위험이 거의 없다고 기록하고 넘어간다
+  3. `infra/terraform/templates/wrangler.deploy.toml.tftpl` 의 `[vars] CHAT_ENABLED` 를 `"true"` 로 바꿔 main 에 넣고 배포한다
+  4. 새 테스트 초대 하나로 전 과정을 셀프 테스트한다. 동의, 질문, 선택 첨부, 턴 한도까지 쓰기, 회수만 하기, 회수 뒤 401 확인,
+     기록 지우기, 운영 화면에 남은 것 확인
+  5. 장부를 대조한다. 운영 화면의 이번 달 사용액이 Anthropic 사용량과 크게 어긋나지 않는지 본다. 월 상한 15,000원은 그대로다
+  6. 끄기를 연습한다. `"false"` 로 배포해 `/api/chat/ask`, `/api/chat/consent` 가 404 인지 확인한다. 그 사이 비용은 월 상한이 막는다
+  7. `"true"` 로 다시 배포하고 그대로 둔다. 빠른 스위치(배포 없이 끄는 장치)는 만들지 않는다
 - KV를 다루는 스크립트는 `-c wrangler.deploy.toml`을 붙인다. 기본 설정은 placeholder ID라
   엉뚱한 곳에 쓰고 성공한 것처럼 보인다. **`--remote`를 붙이지 않는다** — wrangler 3의
   kv 명령은 원격이 기본이고 `--local`이 옵트인이며, `--remote`(v4 플래그)를 주면
