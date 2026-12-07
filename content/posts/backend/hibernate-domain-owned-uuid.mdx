@@ -1,19 +1,15 @@
 ---
 title: "도메인이 UUID를 소유할 때 Hibernate에서 포기하는 것들"
-summary: "app-assigned UUID를 선택하는 순간 따라오는 연쇄 — ID 생성 전략 포기, save()의 신규/기존 판별 함정, transient-flag isNew와 stateless mapper의 충돌, 그리고 @Version·포트 분리라는 두 가지 정석"
+summary: "app-assigned UUID를 선택하는 순간 따라오는 연쇄. ID 생성 전략 포기, save()의 신규/기존 판별 함정, transient-flag isNew와 stateless mapper의 충돌, 그리고 @Version과 포트 분리라는 두 가지 정석"
 publishedAt: "2026-07-10"
 category: backend
 tags: ["jpa", "hibernate", "uuid", "kotlin", "spring-data-jpa", "spring"]
 status: "draft"
 ---
 
-## 한 줄 요약
-
-도메인 모델이 `UUID`를 **직접 생성·소유**하기로 하면, Hibernate가 주는 ID 생성 전략을 전부 포기해야 하고, 그에 딸려 `save()`의 신규/기존 판별이라는 함정이 따라온다. 그리고 이 함정을 `Persistable.isNew()`(transient 플래그)로 막으려는 흔한 처방이 **stateless mapper 아키텍처와 충돌**한다. 핵심은 `@Id`를 공유 base로 추출하느냐가 아니다 — Spring 공식 예제도 추출한다 — **`assigned id + stateless mapper + transient-flag isNew` 세 조건이 겹칠 때** update가 조용히 깨진다는 것이다. 해법은 isNew 판별을 인스턴스 생명주기가 아니라 **영속 상태(`@Version`)나 명시적 의도(포트 분리)** 에 근거하게 만드는 것이다.
-
 ## 배경: 왜 도메인이 UUID를 소유하는가
 
-등록 유스케이스는 도메인 객체를 먼저 만들어 id를 확보한 뒤, 그 id로 **결정적 스토리지 경로**를 조립해 파일을 업로드한다. 즉 UUID가 영속화(persist) 이전에 필요하다.
+컨트롤러에서 id를 통해 조회해야 하는데, 그 유스케이스가 완결되려면 id가 필요하다는 것을 눈치채게 되었다. 이유는 하나 더 있었다. 등록 유스케이스는 도메인 객체를 먼저 만들어 id를 확보한 뒤, 그 id로 **결정적 스토리지 경로**를 조립해 파일을 업로드한다. 즉 UUID가 영속화(persist) 이전에 필요하다.
 
 ```kotlin
 // domain
@@ -25,21 +21,21 @@ class Item(val id: UUID = UUID.randomUUID(), val catalogId: UUID, /* ... */) {
 ```
 
 ```kotlin
-// application — 저장 전에 id가 이미 있어야 경로를 만들고 업로드할 수 있다
+// application - 저장 전에 id가 이미 있어야 경로를 만들고 업로드할 수 있다
 val item = Item(catalogId = catalog.id, metadata = input.toItemMetadata())
-val sourceKey = item.buildSourceKey()          // ← persist 이전
+val sourceKey = item.buildSourceKey()          // persist 이전
 objectStorage.upload(sourceKey.toStorageKey(), converted, "text/plain")
 // ... 그 다음에야 DB save
 ```
 
-DB IDENTITY로 id를 받는 방식은 "save 후에야 id가 생김"이라 이 순서(경로 빌드 → 업로드 → 저장)가 물리적으로 불가능하다. 그래서 **app-side UUID 채번**이 전제가 된다.
+DB IDENTITY로 id를 받는 방식은 "save 후에야 id가 생김"이라 이 순서(경로 빌드, 업로드, 저장)가 물리적으로 불가능하다. 그래서 **app-side UUID 채번**이 전제가 된다.
 
-## 포기 1 — Hibernate의 ID 생성 전략 전부
+## 포기 1 - Hibernate의 ID 생성 전략 전부
 
 id를 도메인이 소유하므로 Hibernate/JPA의 자동 생성기는 전부 쓸 수 없다.
 
 ```kotlin
-// 전부 배제 — 이들은 persist 시점에 id를 만든다
+// 전부 배제 - 이들은 persist 시점에 id를 만든다
 @GeneratedValue(strategy = GenerationType.UUID)   // JPA 3.1
 @UuidGenerator                                    // Hibernate 6
 @GeneratedValue(generator = "...") @GenericGenerator(...)
@@ -50,11 +46,11 @@ Hibernate가 다른 UUID를 생성하면, 이미 그 id로 만들어 업로드�
 ```kotlin
 @MappedSuperclass
 abstract class BaseJpaEntity(
-    @Id private val id: UUID,     // @GeneratedValue 없음 — 코드가 넣어준다
+    @Id private val id: UUID,     // @GeneratedValue 없음 - 코드가 넣어준다
 ) : Persistable<UUID> { /* ... */ }
 ```
 
-## 포기 2 — 그리고 여기서 진짜 함정: save()의 신규/기존 판별
+## 포기 2 - 그리고 여기서 진짜 함정: save()의 신규/기존 판별
 
 Spring Data의 `SimpleJpaRepository.save()`는 이렇게 갈린다.
 
@@ -65,7 +61,9 @@ public <S> S save(S entity) {
 }
 ```
 
-기본 `isNew()`는 **id가 null인지**로 판별한다. DB IDENTITY 시절엔 신규 엔티티 id=null → `persist()`(INSERT). 그런데 **assigned UUID는 신규여도 null이 아니다** → `isNew()=false` → Hibernate가 `merge()`로 처리한다. `merge`는 매번 **SELECT 후 INSERT/UPDATE**라, 새 행을 넣을 때조차 불필요한 SELECT가 한 방씩 나간다.
+기본 `isNew()`는 **id가 null인지**로 판별한다. DB IDENTITY 시절엔 신규 엔티티의 id가 null이라 `persist()`(INSERT)로 갔다. 그런데 **assigned UUID는 신규여도 null이 아니다.** `isNew()`가 false가 되고 Hibernate가 `merge()`로 처리한다. `merge`는 매번 **SELECT 후 INSERT/UPDATE**라, 새 행을 넣을 때조차 불필요한 SELECT가 한 방씩 나간다.
+
+{/* 퇴고 메모(발행 전 삭제): 공식 문서상 기본 전략은 non-primitive @Version 속성을 먼저 보고, 없을 때 id null 을 본다. "버전 속성이 없으면" 같은 단서가 필요한지 판단. 아래 A절과 맞춰야 한다. https://docs.spring.io/spring-data/jpa/reference/jpa/entity-persistence.html */}
 
 흔한 처방은 `Persistable`을 직접 구현해 transient 플래그로 신규 여부를 명시하는 것이다.
 
@@ -80,69 +78,66 @@ abstract class BaseJpaEntity(@Id private val id: UUID) : Persistable<UUID> {
 }
 ```
 
-생성 직후엔 `new=true`(→ persist, SELECT 없음), DB에서 로드하면 `@PostLoad`로 `false`(→ merge). Vlad Mihalcea / Spring Data가 권하는 정석이다.
+생성 직후엔 `new=true`(persist, SELECT 없음), DB에서 로드하면 `@PostLoad`로 `false`(merge). Vlad Mihalcea와 Spring Data가 권하는 정석이다.
 
-## 함정 위의 함정 — transient-flag가 stateless mapper와 충돌
+{/* 퇴고 메모(발행 전 삭제): Spring Data 는 맞다(공식 예제). Vlad 는 반대로 save() 를 쓰지 말고 persist/merge 를 직접 부르라고 한다("If the save method is there, people will misuse it."). Vlad 를 빼거나 B안(포트 분리)의 근거로 옮길지. https://vladmihalcea.com/best-spring-data-jparepository */}
 
-문제는 이 처방이 **"같은 managed 인스턴스를 load → mutate → save로 재사용"하는 라이프사이클을 전제**한다는 점이다. 도메인/JPA를 분리하고 매핑하는 아키텍처는 그 전제를 매번 깨뜨린다.
+## 함정 위의 함정 - transient-flag가 stateless mapper와 충돌
+
+문제는 이 처방이 **"같은 managed 인스턴스를 load, mutate, save로 재사용"하는 라이프사이클을 전제**한다는 점이다. 도메인/JPA를 분리하고 매핑하는 아키텍처는 그 전제를 매번 깨뜨린다.
 
 ```kotlin
-// infrastructure — 저장할 때마다 fresh 엔티티를 만든다
+// infrastructure - 저장할 때마다 fresh 엔티티를 만든다
 override fun save(user: User): User {
-    val entity = UserMapper.toEntity(user)      // 매번 새 UserJpaEntity → new=true (기본값)
-    val saved = userJpaRepository.save(entity)  // isNew()=true → em.persist()
+    val entity = UserMapper.toEntity(user)      // 매번 새 UserJpaEntity -> new=true (기본값)
+    val saved = userJpaRepository.save(entity)  // isNew()=true -> em.persist()
     return UserMapper.toDomain(saved)
 }
 ```
 
 `toEntity()`가 만든 fresh 인스턴스는 `@PostLoad`를 거치지 않았으므로 `new`가 **항상 true**다. 결과:
 
-- 신규 저장(INSERT): `persist()` — 정상
-- 기존 수정(UPDATE): 같은 UUID로 mutate → `toEntity()`가 또 fresh(`new=true`) → `save()`가 `persist()`로 감 → PK 이미 존재 → flush 시 **PK 중복 → `ConstraintViolationException`** (persist 시점이 아니라 flush 시점에 터진다 — 실측은 아래 "측정" 참조)
+- 신규 저장(INSERT): `persist()`. 정상
+- 기존 수정(UPDATE): 같은 UUID로 mutate해도 `toEntity()`가 또 fresh(`new=true`)를 만든다. `save()`가 `persist()`로 가고, PK가 이미 존재하므로 flush 시 **PK 중복으로 `ConstraintViolationException`**이 난다. persist 시점이 아니라 flush 시점에 터진다 (실측은 아래 "측정" 참조)
 
 즉 mapper 분리 아키텍처에서 transient-flag `isNew()`는 **수정 경로를 깨뜨린다**. 아이러니하게도 `merge`의 SELECT를 아끼려 넣은 최적화가 update 버그를 심는다.
 
-```mermaid
-flowchart TD
-    A["도메인 User<br/>(id=기존 UUID)"] -->|toEntity| B["fresh UserJpaEntity<br/>new=true (기본값)"]
-    B --> C["repository.save()"]
-    C --> D{"isNew()?"}
-    D -->|new=true| E["em.persist()"]
-    E --> F["PK 이미 존재<br/>→ flush 시 INSERT 실패<br/>(ConstraintViolationException)"]
-    D -.기대했던 경로.-> G["em.merge() → UPDATE"]
+{/* 퇴고 메모(발행 전 삭제): 흐름도 이미지 자리. 소유자가 그린다. 내용: 흐름도. 도메인 User(id=기존 UUID) -> toEntity -> fresh JpaEntity(new=true) -> repository.save() -> isNew? -> new=true라서 em.persist() -> PK 이미 존재, flush 시 INSERT 실패(ConstraintViolationException). 점선으로 "기대했던 경로" em.merge() -> UPDATE */}
+
+UUID로 전환한 시점에는 이 버그가 **잠복**해 있었다. insert-only 경로(OIDC 최초 로그인, Catalog/Item 등록)만 있어서 터질 일이 없었다. 수정 기능이 들어오는 순간 드러날 구조였고, 실제로 다음 날 수정 기능 작업이 시작되면서 바로 이 지점이 문제가 되었다. 그 뒤의 과정은 아래 "발견과 수정"에 적었다.
+
+### 측정 - persist vs merge, 그리고 실제로 터지는 예외
+
+그냥 직관적으로 문제가 있을 것 같은데 라고 생각했는데, 확인해보니 진짜였다. 말로 하면 공허하니 코드로 확인했다 (Hibernate 6.4.4 / H2, assigned UUID `@Id`, `StatementInspector`로 실행 SQL을 종류별 집계).
+
 ```
-
-지금은 **잠복**이다. insert-only 경로(OIDC 최초 로그인, Catalog/Item 등록)만 있어서 안 터진다. 하지만 in-place 수정 기능이 들어오는 순간 드러난다.
-
-### 측정 — persist vs merge, 그리고 실제로 터지는 예외
-
-말로 하면 공허하니 코드로 확인했다 (Hibernate 6.4.4 / H2, assigned UUID `@Id`, `StatementInspector`로 실행 SQL을 종류별 집계).
-
-| 시나리오 | SELECT | INSERT | UPDATE | 결과 |
-| --- | --- | --- | --- | --- |
-| `persist(신규)` | 0 | 1 | 0 | INSERT 한 방 |
-| `merge(신규)` | **1** | 1 | 0 | 새 행인데도 SELECT 선행 |
-| `persist(기존 PK, fresh new=true)` | 0 | 1 시도 | 0 | **`ConstraintViolationException`** (flush 시 PK 중복) |
-| `merge(기존 PK)` | 1 | 0 | 1 | SELECT 후 UPDATE (정상 수정) |
+시나리오                              SELECT  INSERT  UPDATE  결과
+persist(신규)                            0       1       0    INSERT 한 방
+merge(신규)                              1       1       0    새 행인데도 SELECT 선행
+persist(기존 PK, fresh new=true)         0     1 시도     0    ConstraintViolationException (flush 시 PK 중복)
+merge(기존 PK)                           1       0       1    SELECT 후 UPDATE (정상 수정)
+```
 
 두 가지가 실측으로 확정된다.
 
-- **merge는 새 행에도 SELECT를 한 방 더 쏜다** — 신규 삽입에 SELECT+INSERT = 2문. isNew를 명시해 `persist`로 보내면 이 SELECT가 사라진다. 이게 transient-flag 처방이 아끼려던 비용이다.
-- **버그 경로의 실제 예외는 `EntityExistsException`이 아니라 `ConstraintViolationException`이다.** `persist()`는 fresh(detached) 인스턴스의 PK 중복을 그 자리에서 잡지 못하고, flush 시점에 DB의 PK 제약이 거부한다(H2 기준 root cause는 `JdbcSQLIntegrityConstraintViolationException`). `EntityExistsException`은 대상이 이미 영속성 컨텍스트에 있을 때의 예외라 이 시나리오와 다르다 — 나도 처음엔 전자로 적었다가 측정에서 바로잡았다.
+- **merge는 새 행에도 SELECT를 한 방 더 쏜다.** 신규 삽입에 SELECT+INSERT = 2문. isNew를 명시해 `persist`로 보내면 이 SELECT가 사라진다. 이게 transient-flag 처방이 아끼려던 비용이다.
+- **버그 경로의 실제 예외는 `EntityExistsException`이 아니라 `ConstraintViolationException`이다.** `persist()`는 fresh(detached) 인스턴스의 PK 중복을 그 자리에서 잡지 못하고, flush 시점에 DB의 PK 제약이 거부한다(H2 기준 root cause는 `JdbcSQLIntegrityConstraintViolationException`). `EntityExistsException`은 대상이 이미 영속성 컨텍스트에 있을 때의 예외라 이 시나리오와 다르다. 나도 처음엔 전자로 적었다가 측정에서 바로잡았다.
 
-## 실사례 — User의 세 가지 "정체성"
+{/* 퇴고 메모(발행 전 삭제): 하네스는 Spring Data 없이 순수 Hibernate em.persist 로 잰 것이다. Spring 리포지토리를 거치면 같은 예외가 DataIntegrityViolationException 으로 번역되어 보인다는 한 줄을 넣을지. 하네스 공개 링크를 측정표 옆에 둔다(재료 문서 참고) */}
+
+## 실사례 - User의 세 가지 "정체성"
 
 한 엔티티가 서로 다른 키로 세 가지 정체성을 동시에 들고 있는 게 이 문제를 압축한다.
 
 ```kotlin
 // domain
 class User(
-    val id: UUID = UUID.randomUUID(),   // ① 영속성 식별자 = UUID (surrogate)
+    val id: UUID = UUID.randomUUID(),   // 1 영속성 식별자 = UUID (surrogate)
     val email: Email,
     var name: String,
     var role: Role = Role.ADMIN,
 ) {
-    override fun equals(other: Any?) =  // ② 객체 동일성 = email (natural key)
+    override fun equals(other: Any?) =  // 2 객체 동일성 = email (natural key)
         other is User && email == other.email
     override fun hashCode() = email.hashCode()
 }
@@ -156,7 +151,7 @@ class User(
 
 `isNew`는 email도 uuid도 아니다. 세 축이 전부 다른 키를 쓴다. Hibernate 1차 캐시는 `@Id`(UUID)로 키잉하고, 애플리케이션의 `Set`/`Map` 멤버십은 email로 갈린다. 같은 행(같은 UUID)이 email 변경 시 equals로는 "다른 객체"가 될 수 있다(User는 email이 사실상 불변이라 위험이 낮을 뿐, 모델은 두 정체성을 동시에 지고 있다).
 
-## 그래서 — 문제는 "추출"이 아니라 "전략 × 아키텍처 mismatch"다
+## 그래서 - 문제는 "추출"이 아니라 "전략 x 아키텍처 mismatch"다
 
 직관적으로는 "`@Id`/`isNew`를 공유 base로 올린 게 잘못"이라 결론 내리기 쉽다. 하지만 그건 과한 진단이다. **Spring Data JPA 공식 문서가 assigned identifier의 정답으로 제시하는 `AbstractEntity<ID>` 예제가 위 `BaseJpaEntity`와 글자 그대로 동일**하다.
 
@@ -170,54 +165,56 @@ public abstract class AbstractEntity<ID> implements Persistable<ID> {
 }
 ```
 
-즉 **추출 자체는 잘못이 아니다. Spring도 추출한다.** 진짜 결함은 **transient-flag `isNew` 전략이 stateless mapper 왕복과 양립 불가**라는 점이다. Spring 예제는 암묵적으로 "load된 managed 인스턴스를 그대로 mutate·save"하는 흐름을 전제한다. 도메인/JPA를 매퍼로 분리하면 매 save가 fresh 인스턴스(`new=true`)라 그 전제가 깨진다. 문제가 터지는 조건은 세 개가 겹칠 때다.
+즉 **추출 자체는 잘못이 아니다. Spring도 추출한다.** 진짜 결함은 **transient-flag `isNew` 전략이 stateless mapper 왕복과 양립 불가**라는 점이다. Spring 예제는 암묵적으로 "load된 managed 인스턴스를 그대로 mutate하고 save"하는 흐름을 전제한다. 도메인/JPA를 매퍼로 분리하면 매 save가 fresh 인스턴스(`new=true`)라 그 전제가 깨진다. 문제가 터지는 조건은 세 개가 겹칠 때다.
 
-1. **assigned id** — 신규여도 id가 non-null이라 기본 isNew(id-null 검사)를 못 쓴다.
-2. **stateless mapper** — 매 save가 `@PostLoad`를 안 거친 fresh 인스턴스라 transient 플래그가 항상 `new=true`.
-3. **transient-flag isNew** — 그래서 update가 `persist()`로 오라우팅된다.
+1. **assigned id**. 신규여도 id가 non-null이라 기본 isNew(id-null 검사)를 못 쓴다.
+2. **stateless mapper**. 매 save가 `@PostLoad`를 안 거친 fresh 인스턴스라 transient 플래그가 항상 `new=true`.
+3. **transient-flag isNew**. 그래서 update가 `persist()`로 오라우팅된다.
 
 이 세 조합에서만 update가 깨진다. 그리고 base로 올리든 내리든 남는 위험 요소가 둘 더 있는데, 이 역시 "추출"이 아니라 "무엇을 어떤 전략으로 고정하느냐"의 문제다.
 
 - **정체성 축 통일의 위험.** base가 `Persistable<UUID>`/`getId(): UUID`로 "네 정체성은 UUID"라 선언하는데, User의 실제 객체 동일성은 email(natural key)이다. surrogate 중심 `getId()`와 natural-key 중심 `equals`가 어긋난다. Catalog/Item은 id-based equals, User는 email-based equals라 애초에 균일 base가 하나의 equals를 줄 수 없다.
 - **비국소성.** "왜 이 save가 insert로 가는가"는 전 계층의 저장 방식(mapper 분리)에 걸린 문제인데, 공유 base에 숨기면 엔티티 파일만 봐선 안 읽힌다.
 
-반대로 `createdAt`/`updatedAt` 같은 감사 필드는 진짜 cross-cutting이라 base 추출이 옳다 — 위험한 건 추출 자체가 아니라 `assigned id + stateless mapper + transient-flag isNew`를 함께 고정하는 것이다. 그래서 핵심은 base 여부가 아니라 **isNew 판별을 인스턴스 생명주기가 아니라 영속 상태나 명시적 의도에 근거하게** 만드는 것이다.
+반대로 `createdAt`/`updatedAt` 같은 감사 필드는 진짜 cross-cutting이라 base 추출이 옳다. 위험한 건 추출 자체가 아니라 `assigned id + stateless mapper + transient-flag isNew`를 함께 고정하는 것이다. 그래서 핵심은 base 여부가 아니라 **isNew 판별을 인스턴스 생명주기가 아니라 영속 상태나 명시적 의도에 근거하게** 만드는 것이다.
 
-## 곁가지 — 매핑에서 함께 관리해야 하는 것
+## 곁가지 - 매핑에서 함께 관리해야 하는 것
 
 Hibernate 자동 생성기를 안 쓰니 컬럼/타입도 명시적으로 진다.
 
 - **UUID 저장 타입**: Postgres `uuid` vs `BINARY(16)` vs `CHAR(36)`. 자동 생성기가 없으니 매핑을 직접 선택.
-- **정렬·인덱스 단편화**: 랜덤 UUIDv4를 PK로 쓰면 B-tree 삽입이 흩어져 단편화가 생긴다. 도메인에서 시간 정렬되는 **UUIDv7 / ULID** 계열을 생성하는 선택지도 고려.
+- **정렬과 인덱스 단편화**: 랜덤 UUIDv4를 PK로 쓰면 B-tree 삽입이 흩어져 단편화가 생긴다. 도메인에서 시간 정렬되는 **UUIDv7 / ULID** 계열을 생성하는 선택지도 고려.
 
-## 해결 — mapper를 통과하는 정석
+{/* 퇴고 메모(발행 전 삭제): PostgreSQL 은 힙이 클러스터드가 아니라 영향이 인덱스 페이지 분할과 캐시 효율에 국한된다. 어떤 DB 기준인지 밝힐지 */}
+
+## 해결 - mapper를 통과하는 정석
 
 update를 살리는 관건은 **isNew 판별을 인스턴스 생명주기가 아니라 다른 근거에 두는 것**이다. mapper 분리 + assigned UUID 조합에서 선택지는 넷이고, 신규 판별의 근거로 삼는 축이 다르다.
 
 | 선택지 | 신규 판별 근거 | 한 줄 평 |
 | --- | --- | --- |
-| 존재 확인(`existsById`) | 매 save 전 DB 조회 | merge와 비슷해지지만 의도는 명시적 — SELECT 한 방 감수 |
+| 존재 확인(`existsById`) | 매 save 전 DB 조회 | merge와 비슷해지지만 의도는 명시적. SELECT 한 방 감수 |
 | **`@Version`** | 영속 상태(실제 컬럼) | 매퍼 왕복에 값이 살아남음 + 낙관적 락 덤 |
 | **포트 분리(create/update)** | 호출자의 명시적 의도 | isNew 추측 자체를 제거 |
 | 엔티티별 isNew | 어댑터가 자기 저장 규칙 소유 | base 가정은 없애나 중복이 는다 |
 
-존재 확인은 사실상 `merge`로 회귀하는 셈이고, 엔티티별 isNew는 엔티티가 늘수록 중복이 부담이다. 그래서 아래 둘 — **`@Version`**과 **포트 분리** — 을 정석으로 본다. 둘 다 "공유 base에 라이프사이클 가정을 숨기지 않는다"는 같은 원칙의 다른 구현이다.
+존재 확인은 사실상 `merge`로 회귀하는 셈이고, 엔티티별 isNew는 엔티티가 늘수록 중복이 부담이다. 그래서 아래 둘, **`@Version`**과 **포트 분리**를 정석으로 본다. 둘 다 "공유 base에 라이프사이클 가정을 숨기지 않는다"는 같은 원칙의 다른 구현이다.
 
 ### A. @Version (Spring이 권하는 대안, 영속 상태라 매퍼 생존)
 
-Spring 기본 isNew는 **@Version을 id보다 먼저 검사**한다: version이 null이면 신규(persist), non-null이면 기존(merge). version은 transient가 아니라 **실제 컬럼**이라 load→도메인→mutate→toEntity 왕복에서 값이 살아남는다.
+Spring 기본 isNew는 **@Version을 id보다 먼저 검사**한다. version이 null이면 신규(persist), non-null이면 기존(merge). version은 transient가 아니라 **실제 컬럼**이라 load, 도메인, mutate, toEntity 왕복에서 값이 살아남는다.
 
 ```kotlin
 @MappedSuperclass
 abstract class BaseJpaEntity(@Id private val id: UUID) {
-    @Version var version: Long? = null      // null=신규 → persist, 값 있으면 → merge
+    @Version var version: Long? = null      // null=신규 -> persist, 값 있으면 -> merge
     // Persistable / transient 플래그 불필요
 }
 // 도메인도 version: Long? 을 들고 매퍼가 왕복시켜야 함
 ```
 
-- 신규 등록: version=null → persist
-- 로드 후 수정: `version=<로드값>` 보유 → merge → UPDATE
+- 신규 등록: version=null이라 persist
+- 로드 후 수정: `version=<로드값>` 보유라 merge, UPDATE
 - 덤: 낙관적 락 무료. 백오피스 동시 수정에 실이득.
 - 대가: 도메인에 nullable version 노출(애그리게잇 버전이라는 정당한 개념으로 방어 가능).
 
@@ -227,12 +224,46 @@ register=create, edit=update로 의도가 이미 명확하다. isNew 추측을 �
 
 ```kotlin
 interface ItemRepository {
-    fun create(item: Item): Item   // → em.persist
-    fun update(item: Item): Item   // → em.merge
+    fun create(item: Item): Item   // em.persist
+    fun update(item: Item): Item   // 조회한 managed 엔티티에 값을 얹는다 (아래 "발견과 수정")
 }
 ```
 
-`Persistable`·transient 플래그·base의 UUID identity 계약을 전부 걷어낼 수 있다. 대가: 포트 2메서드, 호출자가 의도를 알아야 함(원래 알고 있다).
+`Persistable`, transient 플래그, base의 UUID identity 계약을 전부 걷어낼 수 있다. 대가: 포트 2메서드, 호출자가 의도를 알아야 함(원래 알고 있다).
+
+### 그래서 무엇을 골랐나
+
+동시 수정 충돌을 막을 요구가 아직 없어서, 버전 컬럼과 그 필드를 도메인에 들이고 싶지 않았다. 그래서 포트를 create와 update로 나누고, update 안에서는 먼저 조회한 관리 엔티티에 도메인 값을 얹어 저장하는 쪽으로 갔다.
+
+### 발견과 수정
+
+전환 다음 날, Item의 기본 정보를 고치는 기능이 처음으로 update 경로를 만들었다. 위에서 본 대로 매퍼가 매번 fresh 엔티티를 만드는 구조에서는 이 경로가 `persist()`로 잘못 간다. 수정 기능을 붙이기 전에 저장 경로부터 바로잡는 작업이 먼저 들어갔다.
+
+첫 단계는 포트를 나누는 것이었다. `save()` 하나로 신규와 기존을 추측하던 리포지토리 포트를 `create()`와 `update()`로 쪼갰다. 등록 유스케이스는 `create()`를 부르고, 수정 유스케이스는 `update()`를 부른다. 호출하는 쪽은 자기가 무엇을 하는지 이미 알고 있으니 추측할 이유가 없다.
+
+둘째 단계는 `update()`의 내부다. 도메인 객체를 엔티티로 새로 만들지 않고, DB에서 엔티티를 먼저 읽은 뒤 도메인 값을 그 위에 얹는다.
+
+```kotlin
+override fun update(item: Item): Item {
+    val entity = itemJpaRepository.findByIdOrNull(item.id)   // SELECT, @PostLoad로 new=false
+        ?: throw NotFoundException("Item: ${item.id}")
+    ItemMapper.applyToEntity(item, entity)                   // 바꿀 필드만 덮어쓴다
+    return ItemMapper.toDomain(itemJpaRepository.save(entity)) // managed 엔티티라 flush 때 dirty checking으로 UPDATE
+}
+```
+
+읽어 온 엔티티는 `@PostLoad`를 거쳤으니 transient 플래그가 이미 false다. 그리고 영속성 컨텍스트가 관리하는 인스턴스라 `save()`가 `merge()`로 가도 새 SELECT 없이 같은 인스턴스를 돌려주고, 바뀐 필드는 flush 때 UPDATE 한 번으로 나간다. 문장 수는 SELECT 1, UPDATE 1로 `merge(기존 PK)`와 같다. 달라진 것은 비용이 아니라 근거다. 신규인지 기존인지를 플래그 추측이 아니라 호출한 포트가 정한다. 그래서 `Persistable`과 transient 플래그는 남아 있어도 update 경로의 판단에는 더 이상 끼지 않는다.
+
+`applyToEntity`를 두자 예상하지 못한 숙제가 하나 따라왔다. 엔티티에 무엇을 덮어쓸지를 매퍼가 정해야 한다. 처음에는 도메인의 모든 필드를 옮겼는데, 바로 다음 날 두 필드를 목록에서 뺐다.
+
+- User의 `email`. 위 "세 가지 정체성"에서 본 객체 동일성 키이고, OIDC 로그인에서 사용자를 찾는 키다. update가 이 값을 바꾸면 같은 행이 equals로는 다른 사용자가 된다.
+- Item의 `catalogId`. 생성된 뒤 소속을 바꾸는 유스케이스가 없다. 스토리지 경로도 이 값으로 조립했으니 바뀌면 파일과 행이 어긋난다.
+
+둘 다 "이 필드는 update로 바뀌지 않는다"는 규칙을 계약 테스트로 고정했다. 다른 값이 들어와도 기존 엔티티의 값이 유지되는지 확인한다. 정체성 축이 여럿이라는 앞의 이야기가 여기서 실제 버그 후보로 돌아온 셈이다.
+
+이 `update()`는 처음엔 엔티티마다 어댑터에 따로 있었다. 공통 함수로 한 번 묶었다가 되돌렸고, 몇 주 뒤 공통 어댑터 기반 클래스로 다시 모았다. 지금은 `create()`, `update()`, 조회가 한 곳에 있고 엔티티별 차이는 매퍼의 `applyToEntity`에만 남아 있다.
+
+{/* 퇴고 메모(발행 전 삭제): 공통화를 되돌린 이유가 커밋 메시지에 없다. 이유를 알면 한 문장으로 채우고, 모르면 이 문단에서 "묶었다가 되돌렸고"를 빼도 흐름은 이어진다 */}
 
 ### 교훈
 
@@ -240,6 +271,8 @@ interface ItemRepository {
 
 ### 참고
 
-- Spring Data JPA — Persisting Entities / Entity State-detection Strategies
-- Baeldung — Implementing Persistable-Only Entities in Spring Data JPA
-- Vlad Mihalcea — Hibernate and UUID identifiers
+{/* 퇴고 메모(발행 전 삭제): 참고 3개에 URL 을 붙인다. "Hibernate and UUID identifiers" 는 실제 URL 확인 필요 */}
+
+- Spring Data JPA - Persisting Entities / Entity State-detection Strategies
+- Baeldung - Implementing Persistable-Only Entities in Spring Data JPA
+- Vlad Mihalcea - Hibernate and UUID identifiers
