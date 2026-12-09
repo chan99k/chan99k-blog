@@ -34,6 +34,8 @@ phase_1_static_blog:
     - preview 상태 지원 (posts status enum에 published/preview/draft 3종,
       2026-10-27 설계, career 리포 블로그-준비중-상태-설계.md B안. 포트폴리오/이력서에
       본문 미완성 글의 slug를 미리 공개하되 본문은 noindex로 가려 둔다)
+    - 글 시리즈 (frontmatter series/seriesOrder, 글 머리 시리즈 상자 + 시리즈 순서 앞글/뒷글, 2026-12-09.
+      시리즈 목록 페이지는 아직 없다)
 
 phase_1_5_content:
   completed: false  # 발행 콘텐츠 0건 — 현재 병목

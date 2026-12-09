@@ -7,6 +7,7 @@ import {
   getPostBySlug,
   getPostsByProject,
   getProjectBySlug,
+  getSeriesNav,
   isVisible,
   withEmptyPlaceholder,
   type Post,
@@ -17,6 +18,7 @@ import Giscus from '@/components/Giscus'
 import { categoryLabel } from '@/components/editor/categories'
 import CardRow from '@/components/board/CardRow'
 import PostCard from '@/components/board/PostCard'
+import SeriesBox from '@/components/series/SeriesBox'
 
 type PageProps = {
   params: Promise<{ slug: string }>
@@ -125,7 +127,11 @@ export default async function BlogPostPage({ params }: PageProps) {
     return <PreviewNotice post={post} />
   }
 
-  const { prev, next } = getAdjacentPosts(slug, post.category)
+  // 시리즈 글이면 앞글/뒷글은 시리즈 순서를 따른다. 아니면 같은 카테고리의 이전/다음 글이다
+  // 시리즈에 보이는 글이 이 글 하나뿐이면 카테고리 기준으로 돌아간다
+  const series = getSeriesNav(post)
+  const seriesNav = series && series.posts.length > 1 ? series : null
+  const { prev, next } = seriesNav ?? getAdjacentPosts(slug, post.category)
   // 이 글이 속한 프로젝트. 숨긴(draft) 프로젝트로는 잇지 않는다
   const linked = post.project ? getProjectBySlug(post.project) : undefined
   const project = linked && !linked.draft ? linked : undefined
@@ -202,6 +208,8 @@ export default async function BlogPostPage({ params }: PageProps) {
         </div>
       </header>
 
+      {series && <SeriesBox series={series} />}
+
       {post.coverImage && (
         <div className="mb-12">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -242,7 +250,7 @@ export default async function BlogPostPage({ params }: PageProps) {
       )}
 
       {(prev || next) && (
-        <nav aria-label="이전 글과 다음 글" className="mt-16 border-t border-[var(--border)] pt-8">
+        <nav aria-label={seriesNav ? `${seriesNav.name} 시리즈의 앞글과 뒷글` : '이전 글과 다음 글'} className="mt-16 border-t border-[var(--border)] pt-8">
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             {prev && (
               <Link
@@ -253,7 +261,7 @@ export default async function BlogPostPage({ params }: PageProps) {
                   className="mb-2 text-meta uppercase tracking-label text-[var(--text-muted)]"
                   style={{ fontFamily: 'var(--font-code)' }}
                 >
-                  ← 이전 글
+                  {seriesNav ? `← 시리즈 앞글 (${seriesNav.index}/${seriesNav.posts.length})` : '← 이전 글'}
                 </div>
                 <div className="text-body font-medium text-[var(--text-primary)] group-hover:text-[var(--accent)]">
                   {prev.title}
@@ -270,7 +278,7 @@ export default async function BlogPostPage({ params }: PageProps) {
                   className="mb-2 text-meta uppercase tracking-label text-[var(--text-muted)]"
                   style={{ fontFamily: 'var(--font-code)' }}
                 >
-                  다음 글 →
+                  {seriesNav ? `시리즈 뒷글 (${seriesNav.index + 2}/${seriesNav.posts.length}) →` : '다음 글 →'}
                 </div>
                 <div className="text-body font-medium text-[var(--text-primary)] group-hover:text-[var(--accent)]">
                   {next.title}
