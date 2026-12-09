@@ -65,6 +65,13 @@ const posts = defineCollection({
       coverImage: s.string().optional(),
       /** 이 글이 속한 프로젝트 slug (content/projects). 프로젝트 화면이 하위 글로 묶는다 */
       project: s.string().optional(),
+      /**
+       * 이 글이 속한 시리즈 이름. 같은 문자열을 가진 글끼리 한 시리즈다. 화면에 그대로 보인다.
+       * 프로젝트, 카테고리, 태그와 별개로, 차례대로 읽는 글을 묶는다
+       */
+      series: s.string().min(1).max(60).optional(),
+      /** 시리즈 안의 순서(1부터). 비우면 같은 시리즈의 번호 붙은 글 뒤에 publishedAt 순으로 놓인다 */
+      seriesOrder: s.number().int().min(1).optional(),
       /** 이관 출처. 원문 추적용이며 화면에 쓰지 않는다 */
       source: s.string().optional(),
 

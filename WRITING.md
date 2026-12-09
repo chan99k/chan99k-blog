@@ -44,8 +44,20 @@ status: published               # 필수, published | preview | draft (draft는 
 updatedAt: "2026-02-01"         # 내용 수정 시 갱신
 featured: true                  # 메인 페이지 노출 여부 (기본 false)
 coverImage: /images/posts/xxx.png  # OG 이미지 등에 사용
+project: giftify                # 이 글이 속한 프로젝트 slug (content/projects)
+series: "JPA 식별자 다시 보기"    # 시리즈 이름, max 60자. 같은 문자열끼리 한 시리즈
+seriesOrder: 2                  # 시리즈 안의 순서(1부터). 비우면 번호 붙은 글 뒤에 날짜 순
 ---
 ```
+
+### series 규칙
+
+- 프로젝트, 카테고리, 태그와 별개로 "차례대로 읽는 글"을 묶는다. 한 글은 시리즈 하나에만 든다
+- 이름은 화면(글 머리의 시리즈 상자)에 그대로 보인다. 같은 시리즈의 글은 글자 하나까지 같게 쓴다
+- 시리즈 글에서는 글 아래 앞글/뒷글이 카테고리 순서 대신 시리즈 순서를 따른다.
+  보이는 글이 그 글 하나뿐이면 카테고리 순서로 돌아간다
+- 목록에는 보이는 글만 든다. 빌드에서는 published 만, `npm run dev` 에서는 draft 도 보인다.
+  draft 글은 번호를 차지하지 않으므로 화면의 "2 / 3" 은 발행된 글 기준이다
 
 ### category 허용값
 

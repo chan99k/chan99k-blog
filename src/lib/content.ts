@@ -166,6 +166,44 @@ export function getPostsByProject(projectSlug: string, excludeSlug?: string) {
     })
 }
 
+/**
+ * 같은 시리즈의 글 (보이는 것만, 읽는 순서대로)
+ *
+ * 순서: seriesOrder 오름차순(없는 글은 번호 붙은 글 뒤) -> publishedAt 오름차순 -> slug.
+ * production 에서는 published 만 들어가므로 draft 글의 제목이 시리즈 목록으로 새지 않는다.
+ */
+export function getSeriesPosts(series: string) {
+  return posts
+    .filter((post) => isVisible(post) && post.series === series)
+    .sort((a, b) => {
+      const orderA = a.seriesOrder ?? Number.POSITIVE_INFINITY
+      const orderB = b.seriesOrder ?? Number.POSITIVE_INFINITY
+      if (orderA !== orderB) return orderA - orderB
+      const dateDiff = new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime()
+      if (dateDiff !== 0) return dateDiff
+      return a.slug.localeCompare(b.slug)
+    })
+}
+
+/**
+ * 글이 속한 시리즈의 목록과 앞글, 뒷글. 시리즈가 없거나 이 글이 목록에 없으면(안 보이는 글) null
+ *
+ * index 는 0부터다. prev 는 읽는 순서상 앞 글, next 는 뒤 글이다.
+ */
+export function getSeriesNav(post: Pick<Post, 'slug' | 'series'>) {
+  if (!post.series) return null
+  const items = getSeriesPosts(post.series)
+  const index = items.findIndex((item) => item.slug === post.slug)
+  if (index === -1) return null
+  return {
+    name: post.series,
+    posts: items,
+    index,
+    prev: items[index - 1] ?? null,
+    next: items[index + 1] ?? null,
+  }
+}
+
 // ─────────────────────────────────────────────────────────────
 // Project 헬퍼
 // ─────────────────────────────────────────────────────────────

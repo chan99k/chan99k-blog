@@ -66,6 +66,16 @@ terms:
       - 1~10개
       - "기술명은 공식 표기의 소문자화: postgresql, spring-boot"
 
+  Series:
+    ko: 시리즈
+    definition: >
+      차례대로 읽도록 묶은 글 모음. 프로젝트(Project), 카테고리, 태그와 별개다.
+      frontmatter `series`(이름 문자열)가 같으면 한 시리즈이고 `seriesOrder`(1부터)가 순서다.
+    note: >
+      별도 컬렉션 없이 글의 frontmatter 로만 정한다(2026-12-09). 글 머리의 시리즈 상자와
+      글 아래 앞글/뒷글이 이 순서를 쓴다. 목록은 published-only(빌드) 기준이라 draft 글은 들지 않는다.
+    code_ref: src/lib/content.ts getSeriesPosts, getSeriesNav; src/components/series/SeriesBox.tsx
+
   Status:
     ko: 발행 상태
     kind: enum
