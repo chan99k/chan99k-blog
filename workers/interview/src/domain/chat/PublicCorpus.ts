@@ -12,7 +12,11 @@ export const PUBLIC_CORPUS_VERSION = 1;
 export const PUBLIC_PREFIX = "public:";
 export const BUNDLE_KEY = "public:bundle";
 
-export type DocKind = "post" | "project";
+/** 자료 문서의 종류. 이 배열이 정본이다. 이름 풀이, 파서, 출처 종류(Citation.ts 의 SOURCE_KINDS)가 여기서 나온다 */
+export const DOC_KINDS = ["post", "project"] as const;
+export type DocKind = (typeof DOC_KINDS)[number];
+
+export const isDocKind = (x: unknown): x is DocKind => (DOC_KINDS as readonly unknown[]).includes(x);
 
 export interface DocRef {
   kind: DocKind;
@@ -23,9 +27,11 @@ export const docKey = (ref: DocRef) => `${PUBLIC_PREFIX}doc:${ref.kind}:${ref.sl
 /** 모델에게 보여 주는 문서 이름. 도구 입력으로 그대로 돌아온다 */
 export const docName = (ref: DocRef) => `${ref.kind}:${ref.slug}`;
 
+const DOC_NAME = new RegExp(`^(${DOC_KINDS.join("|")}):([^\\s:]+)$`);
+
 export function parseDocName(name: unknown): DocRef | null {
   if (typeof name !== "string") return null;
-  const match = name.match(/^(post|project):([^\s:]+)$/);
+  const match = name.match(DOC_NAME);
   return match ? { kind: match[1] as DocKind, slug: match[2] } : null;
 }
 
@@ -95,7 +101,7 @@ export function parseBundle(x: unknown): PublicBundle | null {
   const docsOk = (x.docs as unknown[]).every(
     (d) =>
       isRecord(d) &&
-      (d.kind === "post" || d.kind === "project") &&
+      isDocKind(d.kind) &&
       isStr(d.slug) &&
       isStr(d.title) &&
       isStr(d.permalink),
@@ -108,7 +114,7 @@ export function parseBundle(x: unknown): PublicBundle | null {
 
 export function parseDoc(x: unknown): PublicDoc | null {
   if (!isRecord(x) || x.v !== PUBLIC_CORPUS_VERSION) return null;
-  if ((x.kind !== "post" && x.kind !== "project") || !isStr(x.slug) || !isStr(x.title) || !isStr(x.permalink)) return null;
+  if (!isDocKind(x.kind) || !isStr(x.slug) || !isStr(x.title) || !isStr(x.permalink)) return null;
   if (!Array.isArray(x.sections) || !Array.isArray(x.paragraphs)) return null;
   const ok = (x.paragraphs as unknown[]).every((p) => isRecord(p) && isStr(p.id) && isStr(p.section) && isStr(p.text));
   return ok ? (x as unknown as PublicDoc) : null;
