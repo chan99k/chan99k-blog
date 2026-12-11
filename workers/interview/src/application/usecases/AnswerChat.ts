@@ -26,10 +26,9 @@ import {
   issueSectionAliases,
   type CiteTarget,
 } from "../../domain/chat/Citation";
-import { parseDocName, type PublicBundle, type PublicDoc } from "../../domain/chat/PublicCorpus";
+import { parseDocName, type PublicDoc } from "../../domain/chat/PublicCorpus";
 import {
   checkSelectionShape,
-  isPublished,
   resolveSelection,
   selectionChars,
   selectionMessage,
@@ -54,6 +53,7 @@ import type {
   Notifier,
   PublicCorpus,
 } from "../ports";
+import { openPublicLibrary, type PublicLibrary } from "../PublicLibrary";
 import type { InviteLinks } from "./InviteLinks";
 import { enterInviteTurn } from "./InviteTurn";
 
@@ -154,14 +154,14 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     : undefined;
   const turn = await enterInviteTurn(deps, { key: input.key, now: input.now, onSideEffectFailure: side, validate });
 
-  let bundle: PublicBundle;
+  let library: PublicLibrary;
   let selected: { selection: ResolvedSelection; doc: PublicDoc } | null = null;
   let turnsRemaining: number | null;
   try {
-    const loaded = await deps.publicCorpus.bundle();
-    if (!loaded) throw new AppError("CHAT_UNAVAILABLE", 503, "답에 쓸 공개 자료가 아직 없습니다");
-    bundle = loaded;
-    if (input.selection) selected = await loadSelection(deps.publicCorpus, bundle, input.selection);
+    const opened = await openPublicLibrary(deps.publicCorpus);
+    if (!opened) throw new AppError("CHAT_UNAVAILABLE", 503, "답에 쓸 공개 자료가 아직 없습니다");
+    library = opened;
+    if (input.selection) selected = await loadSelection(library, input.selection);
     // 예약액은 첨부 길이를 반영한다(C9K-472). 첨부는 문단마다 상한에서 잘린 뒤의 길이다
     turnsRemaining = await turn.secure({ attachedChars: selected ? selectionChars(selected.selection) : 0 });
   } catch (error) {
@@ -170,6 +170,7 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
     throw error;
   }
 
+  const { bundle } = library;
   const table = bundleAliases(bundle);
   const selectionText = selected ? renderSelectionWithAliases(table, selected) : undefined;
   const base: Omit<ChatModelRequest, "messages" | "toolChoice"> = {
@@ -245,7 +246,7 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
               tool_use_id: use.type === "tool_use" ? use.id : "",
               content:
                 i < MAX_SECTIONS_PER_ROUND
-                  ? await runTool(deps.publicCorpus, bundle, table, use)
+                  ? await runTool(library, table, use)
                   : "한 번에 가져올 수 있는 섹션 수를 넘었다. 가져온 섹션으로 답한다.",
             })),
           ),
@@ -285,16 +286,15 @@ export async function answerChat(deps: AnswerChatDeps, input: AnswerChatInput): 
 }
 
 /**
- * 선택을 서버 자료로 바꾼다. 발행된 문서(묶음 목록)만 저장소에서 읽는다. 어긋나면 400 이다(줄은 부른 쪽이 비운다).
+ * 선택을 서버 자료로 바꾼다. 문서는 공개 자료(`PublicLibrary.open`)로만 연다. 어긋나면 400 이다(줄은 부른 쪽이 비운다).
  * 브라우저가 보낸 것 가운데 쓰는 것은 문서 이름, 문단 id, 위치뿐이다
  */
 async function loadSelection(
-  corpus: PublicCorpus,
-  bundle: PublicBundle,
+  library: PublicLibrary,
   request: SelectionRequest,
 ): Promise<{ selection: ResolvedSelection; doc: PublicDoc }> {
-  const doc = isPublished(bundle, request.doc) ? await corpus.doc(request.doc) : null;
-  const result = resolveSelection(bundle, request, doc);
+  const doc = await library.open(request.doc);
+  const result = resolveSelection(request, doc);
   if (!result.ok || !doc) {
     throw new AppError("VALIDATION_ERROR", 400, selectionMessage(result.ok ? "unpublished" : result.problem));
   }
@@ -315,8 +315,7 @@ function renderSelectionWithAliases(
 }
 
 async function runTool(
-  corpus: PublicCorpus,
-  bundle: PublicBundle,
+  library: PublicLibrary,
   table: Map<string, CiteTarget>,
   use: ChatContentBlock,
 ): Promise<string> {
@@ -325,9 +324,7 @@ async function runTool(
   }
   const input = use.input as { doc?: unknown; section?: unknown } | null;
   const ref = parseDocName(input?.doc);
-  // 목록에 있는 문서만 연다. 목록은 발행된 것만 담는다(업로드가 정한다)
-  const listed = ref && bundle.docs.some((d) => d.kind === ref.kind && d.slug === ref.slug);
-  const doc = ref && listed ? await corpus.doc(ref) : null;
+  const doc = ref ? await library.open(ref) : null;
   if (use.name === LIST_SECTIONS_TOOL) return renderSections(doc);
   if (!doc || typeof input?.section !== "string") return renderSection([]);
   return renderSection(issueSectionAliases(table, doc, input.section));

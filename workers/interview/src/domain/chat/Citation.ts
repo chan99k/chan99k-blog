@@ -6,9 +6,11 @@
  * 별칭이 짧은 이유: 문단 id(`p-<섹션 id>-<순번>`)는 길고 모델이 비슷한 id 를 지어내기 쉽다. 짧은 별칭은 표에 없으면
  * 바로 드러난다. 항상 붙는 묶음의 별칭은 묶음 순서로 정해져 턴마다 같다(프롬프트 캐시가 깨지지 않는다).
  */
-import type { BundleExpression, BundleFaq, PublicBundle, PublicDoc } from "./PublicCorpus";
+import { DOC_KINDS, type BundleExpression, type BundleFaq, type PublicBundle, type PublicDoc } from "./PublicCorpus";
 
-export type SourceKind = "post" | "project" | "faq" | "expression" | "about";
+/** 인용이 가리킬 수 있는 출처의 종류. 자료 문서 종류에 묶음 안의 자료(FAQ, 승인 표현, 소개)를 더한 것이다 */
+export const SOURCE_KINDS = [...DOC_KINDS, "faq", "expression", "about"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 /** 별칭이 가리키는 문단 하나 */
 export interface CiteTarget {

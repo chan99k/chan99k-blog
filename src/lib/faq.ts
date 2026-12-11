@@ -5,6 +5,9 @@
  * 빌드가 만든 `/faq.json` 을 받아 쓴다.
  */
 
+import type { DocKind } from "@interview-domain/chat/PublicCorpus";
+import type { SourceKind } from "@interview-domain/chat/Citation";
+
 /** 답 본문의 조각. 글자, 또는 문장 끝의 번호 칩 */
 export type AnswerInline = { t: "text"; v: string } | { t: "cite"; n: number };
 
@@ -12,7 +15,7 @@ export type AnswerInline = { t: "text"; v: string } | { t: "cite"; n: number };
 export interface FaqSource {
   /** 답 안에서 처음 나온 순서. 1부터 */
   n: number;
-  kind: "post" | "project";
+  kind: DocKind;
   title: string;
   /** 원문 페이지의 그 문단으로 가는 경로. `/blog/<slug>#<문단 id>` */
   url: string;
@@ -49,24 +52,26 @@ export interface FaqPayload {
   postProjects: Record<string, string>;
 }
 
-export const SOURCE_KIND_LABEL: Record<FaqSource["kind"], string> = { post: "글", project: "프로젝트" };
-
 export const HANDWRITTEN_LABEL = "직접 쓴 답변";
 
 /** 모델 답(초대 채팅)의 표시. 프리셋과 같은 부품으로 그리고 이 표시만 다르다(C9K-409 결정 6) */
 export const MODEL_ANSWER_LABEL = "공개된 글로 AI가 만든 답변";
 
 /**
- * 모델 답의 출처는 글과 프로젝트 말고도 미리 쓴 답, 승인한 표현, 소개를 가리킬 수 있다(워커 Citation.ts 의 SourceKind).
- * 모르는 종류는 "자료"로 보인다
+ * 출처 종류의 표시. 워커 Citation.ts 의 SourceKind 를 모두 덮어야 컴파일된다(종류를 더하면 여기서 막힌다).
+ * 브라우저가 받는 값은 응답 JSON 이라 타입이 보장하지 않으므로, 모르는 종류는 "자료"로 보인다
  */
-const EXTRA_KIND_LABEL: Record<string, string> = { faq: "미리 쓴 답", expression: "직접 쓴 답변", about: "소개" };
+const SOURCE_KIND_LABEL: Record<SourceKind, string> = {
+  post: "글",
+  project: "프로젝트",
+  faq: "미리 쓴 답",
+  expression: HANDWRITTEN_LABEL,
+  about: "소개",
+};
 
 export function sourceKindLabel(kind: string): string {
   // 자기 속성만 본다. "toString" 같은 상속 속성 이름이 와도 함수가 글자로 나가지 않게 한다
-  if (Object.hasOwn(SOURCE_KIND_LABEL, kind)) return (SOURCE_KIND_LABEL as Record<string, string>)[kind];
-  if (Object.hasOwn(EXTRA_KIND_LABEL, kind)) return EXTRA_KIND_LABEL[kind];
-  return "자료";
+  return Object.hasOwn(SOURCE_KIND_LABEL, kind) ? SOURCE_KIND_LABEL[kind as SourceKind] : "자료";
 }
 
 // ─────────────────────────────────────────────────────────────

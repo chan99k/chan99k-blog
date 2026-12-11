@@ -10,7 +10,7 @@
  * - 발행된 문서(묶음 목록에 있는 것)만 연다. 목록은 업로드가 발행된 것만 담는다
  * - 문단 하나에서 꺼내는 글자는 MAX_SELECTION_PARAGRAPH_CHARS 까지다. 넘으면 거절하지 않고 앞에서부터 자른다(C9K-472)
  */
-import type { DocRef, PublicBundle, PublicDoc } from "./PublicCorpus";
+import type { DocRef, PublicDoc } from "./PublicCorpus";
 
 /** 한 번에 첨부할 수 있는 문단 수 */
 export const MAX_SELECTION_PARAGRAPHS = 3;
@@ -73,23 +73,17 @@ export function checkSelectionShape(request: SelectionRequest): SelectionProblem
   return null;
 }
 
-/** 묶음 목록에 있는 문서인가. 목록에 없으면 발행되지 않은 것으로 본다(저장소에 남은 키가 있어도 열지 않는다) */
-export function isPublished(bundle: PublicBundle, ref: DocRef): boolean {
-  return bundle.docs.some((d) => d.kind === ref.kind && d.slug === ref.slug);
-}
-
 /**
- * 선택을 서버 자료로 바꾼다. `doc` 은 목록 검사를 지난 뒤 저장소에서 읽은 문서다(없으면 null).
+ * 선택을 서버 자료로 바꾼다. `doc` 은 공개 자료에서 연 문서다(목록에 없거나 저장소에 없으면 null).
  * 위치는 정수여야 하고 0 <= start < end <= 문단 길이 여야 한다. 하나라도 어긋나면 전체를 거부한다(일부만 받지 않는다).
  */
 export function resolveSelection(
-  bundle: PublicBundle,
   request: SelectionRequest,
   doc: PublicDoc | null,
 ): SelectionResult {
   const shape = checkSelectionShape(request);
   if (shape) return { ok: false, problem: shape };
-  if (!isPublished(bundle, request.doc) || !doc || doc.kind !== request.doc.kind || doc.slug !== request.doc.slug) {
+  if (!doc || doc.kind !== request.doc.kind || doc.slug !== request.doc.slug) {
     return { ok: false, problem: "unpublished" };
   }
   const titles = new Map(doc.sections.map((s) => [s.id, s.title]));

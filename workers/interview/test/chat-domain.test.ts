@@ -367,7 +367,7 @@ describe("프롬프트", () => {
 describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
   const retry = { kind: "post" as const, slug: "retry" };
   const resolve = (paragraphs: { id: string; start: number; end: number }[], doc: typeof RETRY_DOC | null = RETRY_DOC, ref = retry) =>
-    resolveSelection(BUNDLE, { doc: ref, paragraphs }, doc);
+    resolveSelection({ doc: ref, paragraphs }, doc);
 
   it("문단 id 와 위치로 서버 자료의 글자를 꺼낸다. 문서 순서로 둔다", () => {
     const result = resolve([
@@ -464,15 +464,8 @@ describe("선택 첨부의 범위 검증 (조각 6, C9K-433)", () => {
     ).toEqual({ ok: false, problem: "duplicate" });
   });
 
-  it("발행되지 않은 글(묶음 목록에 없는 문서)의 문단은 저장소에 문서가 있어도 거부한다", () => {
-    const draft = { ...RETRY_DOC, slug: "draft-post" };
-    expect(resolve([{ id: "p-why-1", start: 0, end: 1 }], draft, { kind: "post", slug: "draft-post" })).toEqual({
-      ok: false,
-      problem: "unpublished",
-    });
-  });
-
-  it("목록에는 있지만 저장소에 문서가 없거나 다른 문서면 거부한다", () => {
+  // 묶음 목록에 없는 문서를 열지 않는 검사는 PublicLibrary 가 갖는다(test/application/public-library.test.ts)
+  it("열린 문서가 없거나 다른 문서면 거부한다", () => {
     expect(resolve([{ id: "p-why-1", start: 0, end: 1 }], null)).toEqual({ ok: false, problem: "unpublished" });
     expect(resolve([{ id: "p-why-1", start: 0, end: 1 }], { ...RETRY_DOC, slug: "other" })).toEqual({
       ok: false,
