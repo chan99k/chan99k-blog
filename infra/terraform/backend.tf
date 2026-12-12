@@ -1,12 +1,11 @@
-# state는 GCS에 둔다.
+# state는 이 기기의 저장소 밖 비밀값 폴더에 둔다 (local backend).
 #
-# R2(S3 호환)를 쓰면 access key/secret을 별도 발급해 AWS_* 환경변수로 넘겨야 하고,
-# state 버킷을 만들기 위한 부트스트랩 구성이 하나 더 필요했다(chicken-egg).
-# GCS backend는 Application Default Credentials로 인증하므로 관리할 키가 없고,
-# 버킷은 gcloud 한 줄로 만든다 — 별도 TF 구성이 필요 없다.
+# 2026-11-29 이전에는 GCS 에 두었으나 그 GCP 프로젝트를 닫으면서 state 를 잃었고,
+# Cloudflare 자원을 terraform import 로 다시 등록했다.
+# 한 사람이 한 기기에서만 apply 하므로 원격 backend 의 잠금과 공유가 필요 없다.
+# 대가: 이 파일이 유일한 사본이다. 기기를 바꾸면 함께 옮긴다.
 #
-# 인증: gcloud auth application-default login
-# bucket, prefix는 backend.hcl로 주입 (-backend-config=backend.hcl)
+# path는 backend.hcl로 주입 (-backend-config=backend.hcl)
 terraform {
-  backend "gcs" {}
+  backend "local" {}
 }
