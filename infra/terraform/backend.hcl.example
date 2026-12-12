@@ -1,4 +1,3 @@
 # cp backend.hcl.example backend.hcl 후 실값으로 채운다 (backend.hcl은 gitignore).
-# 버킷 이름은 GCS 전역에서 유일해야 한다.
-bucket = "<your-gcs-bucket>"
-prefix = "chan99k-blog/interview"
+# 저장소 밖의 절대 경로를 쓴다. ~ 는 쓰지 않는다.
+path = "/Users/<사용자>/secrets/cloudflare/chan99k-blog/interview.tfstate"
