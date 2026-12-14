@@ -34,6 +34,9 @@
  *   9. draft 글/프로젝트의 주소 아래에 파일이 없다. draft 에만 달린 태그 페이지도 없다.
  *      자리표시(prune-placeholder.mjs 가 지운다)가 남아 있지도 않다. 로직은 route-leak.mjs
  *
+ * 숨긴 글의 이미지 추가 (C9K-416): 글 옆 이미지는 velite 가 status 와 상관없이 out/static/ 에 복사한다.
+ *   11. draft, preview 등 숨긴 콘텐츠만 가리키는 이미지 파일이 out/ 에 없다(prune-placeholder.mjs 가 지운다). 로직은 asset-leak.mjs
+ *
  * 첫 화면 장면의 문구 추가 (C9K-435): 문구가 프로젝트 파일의 scene 으로 옮겨 갔다.
  *   10. draft 이거나 showOnLanding 이 false 이거나 장면 구성(SCENES)이 없는 프로젝트의 scene 문구(12자 이상)가
  *       out/ 에 없다(C9K-447). 로직은 scene-leak.mjs
@@ -45,6 +48,7 @@ import { findExpressionLeaks } from './expression-leak.mjs'
 import { findRouteLeaks } from './route-leak.mjs'
 import { LANDING_HTML, composedSlugsFromLanding, findSceneLeaks, isHiddenScene, sceneStrings } from './scene-leak.mjs'
 import { PLACEHOLDER } from './prune-placeholder.mjs'
+import { findAssetLeaks, hiddenAssets, readCollections } from './asset-leak.mjs'
 
 const OUT = 'out'
 const TEXT_EXT = /\.(html|txt|xml|json|js|rss)$/
@@ -177,6 +181,9 @@ leaks.push(...findExpressionLeaks(expressions, files, [...publishedTexts(posts, 
 
 // 10. 숨긴 장면(draft, showOnLanding false, 장면 구성 없음)의 문구. 로직과 이유는 scene-leak.mjs
 leaks.push(...findSceneLeaks(projects, files, composedScenes, publishedTexts(posts, projects)))
+
+// 11. 숨긴 콘텐츠만 가리키는 이미지 파일. 로직과 이유는 asset-leak.mjs
+for (const ref of findAssetLeaks(OUT, hiddenAssets(readCollections()))) leaks.push(`숨긴 글의 이미지 노출: ${OUT}${ref}`)
 
 if (leaks.length > 0) {
   console.error(`[draft-leak] FAIL — ${leaks.length}건 누출:`)
