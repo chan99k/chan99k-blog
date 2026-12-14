@@ -15,8 +15,8 @@ const INVALID: Record<"slug" | "question" | "empty-expression", string> = {
  * 승인한 표현을 FAQ 로 올리기 (C9K-436 항목 3, 2026-12-04 소유자 결정). 표현 파일은 건드리지 않고
  * `content/faq/<slug>.md` 를 draft 로 새로 만든다. 같은 slug 의 FAQ 가 있으면 덮어쓰지 않고 409 다.
  *
- * 표현의 status 는 보지 않는다. 새 FAQ 가 draft 로 시작하고, 출처 링크를 붙여 published 로 바꾸는 것은
- * 소유자가 git 에서 하는 일이라 공개 경계는 FAQ 파일의 status 하나로 지켜진다.
+ * 화면은 published 표현에만 단추를 보이지만 여기서는 표현의 status 를 보지 않는다. 새 FAQ 가 draft 로 시작하고
+ * published 로 바꾸는 것은 소유자가 git 에서 하는 일이라, 공개 경계는 FAQ 파일의 status 하나로 지켜진다.
  */
 export async function promoteExpressionToFaq(
   deps: { keys: KeyStore; expressions: ExpressionStore; faqDrafts: FaqDraftStore },

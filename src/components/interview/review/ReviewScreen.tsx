@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import LoadNotice from "@/components/interview/history/LoadNotice";
 import { useLoad } from "@/components/interview/history/useLoad";
 import { seoulDay, topicLabel, type SessionSummary } from "@/lib/historyApi";
-import { messageFor, needsOwnerLogin } from "@/lib/interviewApi";
+import { ApiError, messageFor, needsOwnerLogin } from "@/lib/interviewApi";
 import { loginHref } from "@/lib/interviewTarget";
 import {
   approvalOf,
@@ -527,7 +527,8 @@ function ApprovedItem({
         </p>
       ) : null}
       <ProblemLine problem={problem} loginHref={loginHref} />
-      <PromoteToFaq expression={expression} loginHref={loginHref} />
+      {/* 승인을 취소한(draft) 표현은 소유자가 거둔 문단이라 FAQ 로 올리는 단추를 보이지 않는다 */}
+      {expression.status === "published" ? <PromoteToFaq expression={expression} loginHref={loginHref} /> : null}
     </li>
   );
 }
@@ -553,7 +554,8 @@ function PromoteToFaq({ expression, loginHref }: { expression: Expression; login
       setCreated(result.slug);
       setOpen(false);
     } catch (e) {
-      setProblem(problemOf(e));
+      // 입력 오류는 서버가 이유(slug 모양, 질문 길이)를 문구로 준다. 일반 안내 대신 그 문구를 보인다
+      setProblem(e instanceof ApiError && e.code === "VALIDATION_ERROR" ? { message: e.message, login: false } : problemOf(e));
     } finally {
       setBusy(false);
     }

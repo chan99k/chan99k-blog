@@ -21,6 +21,8 @@ export const MAX_FAQ_SLUG_CHARS = 80;
 
 /** 제어 문자와 줄 구분 문자. 질문은 한 줄이라 줄바꿈과 탭도 받지 않는다 */
 const CONTROL_CHARS = /[\u0000-\u001F\u007F\u2028\u2029]/;
+/** 짝 없는 서로게이트. JSON.stringify 가 \udXXX 로 쓰는데 YAML 이 받지 않아 빌드가 멈춘다 */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 export type FaqDraftInput = { slug: string; question: string };
 
@@ -36,7 +38,7 @@ export function faqDraftFromExpression(expression: Expression, input: FaqDraftIn
   const slug = input.slug.trim();
   if (slug.length === 0 || slug.length > MAX_FAQ_SLUG_CHARS || !FAQ_SLUG.test(slug)) return { ok: false, reason: "slug" };
   const question = input.question.trim();
-  if (question.length === 0 || question.length > MAX_FAQ_QUESTION_CHARS || CONTROL_CHARS.test(question)) {
+  if (question.length === 0 || question.length > MAX_FAQ_QUESTION_CHARS || CONTROL_CHARS.test(question) || LONE_SURROGATE.test(question)) {
     return { ok: false, reason: "question" };
   }
   const answer = expression.text.trim();
