@@ -105,8 +105,9 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
   `git pull --ff-only origin main`. 의도적으로 다른 커밋을 내보낼 때만 `npm run deploy -- --allow-unsynced`
   (경고가 출력에 남는다)
 - `npm run deploy`와 워크플로는 배포 뒤에 CORPUS KV 업로드까지 이어서 실행한다(ADR-045 결정 2).
-  발행된 글만 올리고 나머지 `posts:` 키는 지운다. 채팅의 공개 자료(`public:` 접두사, 조각 5)도 같은
-  기준으로 올리고 지운다. 항상 붙는 묶음이 상한(약 2만 토큰)을 넘으면 KV 에 쓰기 전에 멈춘다. 예전에는 업로드를 따로 실행해야 해서
+  발행된 글만 올리고 나머지 `posts:` 키는 지운다. 채팅의 공개 자료(`public:` 접두사, 조각 5)는 빌드(velite prepare 의
+  `buildPublicCorpus`)가 발행된 것만 담아 `.velite/public-corpus.json` 으로 내고, 업로드는 그 키를 쓰고 남은 `public:` 키를 지우기만 한다.
+  항상 붙는 묶음이 상한(약 2만 토큰)을 넘으면 빌드(`build` 잡, 로컬 `npm run build`)가 멈춘다. 예전에는 업로드를 따로 실행해야 해서
   draft로 내린 글이 면접관 자료에 남는 일이 있었다(C9K-264, 2026-12-01에 2편 확인)
 - 업로드만 실패하면 페이지는 이미 라이브에 나가 있고 근거 자료는 이전 상태다. 워크플로에서는 같은 sha 로
   `corpus_only=true` 를 켜서, 로컬에서는 안내문이 출력하는 명령(`cd workers/interview && node scripts/upload-corpus.mjs`)으로

@@ -1,8 +1,9 @@
 /**
  * 채팅이 근거로 쓰는 공개 자료의 모양(ADR-045 결정 2, C9K-432).
  *
- * CORPUS KV 의 `public:` 접두사 아래에 있다. 업로드(workers/interview/scripts/corpus-plan.mjs 의 planPublicCorpus)가
- * `status: published` 인 것만 이 모양으로 올린다. 모양을 바꾸면 PUBLIC_CORPUS_VERSION 을 올리고 업로드도 고친다.
+ * CORPUS KV 의 `public:` 접두사 아래에 있다. 빌드(velite prepare 가 부르는 PublicCorpusBuild.ts 의 buildPublicCorpus)가
+ * `status: published` 인 것만 이 모양으로 만들어 `.velite/public-corpus.json` 에 쓰고, 업로드는 그 키를 쓰고 지우기만 한다.
+ * 모양을 바꾸면 PUBLIC_CORPUS_VERSION 을 올린다. 더하기만 하는 선택 필드(예: 문단 origin)는 판을 올리지 않는다.
  *
  * - `public:bundle`: 항상 붙는 묶음. 작은 자료(FAQ, 소개, 승인 표현)와 글 목록(제목, 요약)
  * - `public:doc:post:<slug>`, `public:doc:project:<slug>`: 문서 한 편의 섹션과 문단. 모델이 도구로 섹션을 가져간다
@@ -99,7 +100,7 @@ export interface BundleAbout {
 
 export interface PublicBundle {
   v: typeof PUBLIC_CORPUS_VERSION;
-  /** 업로드가 잰 묶음의 토큰 수(어림). BUNDLE_TOKEN_LIMIT 를 넘으면 업로드가 실패한다 */
+  /** 빌드가 잰 묶음의 토큰 수(어림). BUNDLE_TOKEN_LIMIT 를 넘으면 빌드가 실패한다 */
   tokens: number;
   docs: BundleListedDoc[];
   faqs: BundleFaq[];
