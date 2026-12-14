@@ -5,12 +5,15 @@
  * 문장 안의 번호 칩과 출처 목록으로 만든다. 가리킨 글이 없거나 발행 전이면 빌드가 실패한다.
  * velite.config.ts 의 `prepare` 가 부르고, 테스트가 같은 함수를 직접 부른다. `.velite` 를 import 하지 않는다.
  *
+ * 출처의 주소는 가리킨 문단의 origin(velite 가 풀어 둔 원본 위치)을 옮긴다. 여기서 주소를 만들지 않는다.
+ *
  * 링크 모양: `[글자](/blog/<slug>#<앵커>)` 또는 `[글자](/projects/<slug>#<앵커>)`.
  * 앵커가 문단 id 면 그 문단, 섹션 id(제목 id)면 그 섹션의 첫 문단을 가리킨다.
  * 링크 글자는 문장에 그대로 남고 그 바로 뒤에 번호 칩이 붙는다. 칩을 문장 끝에 두려면 링크를 문장 끝에 쓴다.
  * 그 밖의 링크(외부 주소)는 출처가 아니라서 글자만 남긴다. 강조와 코드 표시도 글자만 남긴다.
  */
 import type { AnswerInline, FaqSource } from "./faq";
+import type { Origin } from "@interview-domain/chat/PublicCorpus";
 import type { DocParagraph, DocSection } from "./paragraphs";
 
 export interface SourceDoc {
@@ -24,7 +27,8 @@ export interface SourceDoc {
   /** 마지막으로 고친 날. 글은 updatedAt 이 없으면 publishedAt. 프로젝트는 없다 */
   updatedAt?: string;
   sections: DocSection[];
-  paragraphs: DocParagraph[];
+  /** origin 은 velite 가 문단마다 풀어 둔 원본 위치다. 출처 주소는 이 값을 옮기기만 한다 */
+  paragraphs: (DocParagraph & { origin: Origin })[];
 }
 
 export interface FaqInput {
@@ -143,7 +147,8 @@ function resolveOne(
       n,
       kind: doc.kind,
       title: doc.title,
-      url: `${doc.permalink}#${paragraph.id}`,
+      url: paragraph.origin.url,
+      origin: paragraph.origin,
       pid: paragraph.id,
       sectionId: paragraph.section,
       sectionTitle: section?.title ?? "",
