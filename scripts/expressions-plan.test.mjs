@@ -146,8 +146,8 @@ describe('refInFile', () => {
 })
 
 describe('KV 의 후보에서 CORPUS 업로드 목록까지 (끝났다는 기준: 승인하지 않은 후보와 답변 원문은 없다)', async () => {
-  const { planPublicCorpus } = await import('../workers/interview/scripts/corpus-plan.mjs')
-  const bundleOf = (expressions) => JSON.parse(planPublicCorpus({ posts: [], expressions }, []).put[0].body)
+  const { buildPublicCorpus } = await import('@interview-domain/chat/PublicCorpusBuild')
+  const bundleOf = (expressions) => buildPublicCorpus({ posts: [], expressions }).entries[0].value
   const sets = [set([candidate('c1', 'approved'), candidate('c2', 'pending'), candidate('c3', 'discarded')])]
   const { write } = planExpressions(sets, [], LIVE)
   // velite 가 읽는 모양으로 옮긴다. status 는 파일의 frontmatter 그대로다

@@ -6,21 +6,13 @@
 //
 // 키는 두 갈래다.
 // - posts:<slug>       면접관(owner 면접)이 읽는 글 본문. 면접이 public: 으로 옮기면 걷는다(후속)
-// - public:...         채팅이 읽는 공개 자료(조각 5, C9K-432). 모양의 SSOT 는 워커의 src/domain/chat/PublicCorpus.ts
-//   public:bundle                항상 붙는 묶음(소개, FAQ, 승인 표현, 글과 프로젝트의 제목과 요약)
-//   public:doc:post:<slug>       글 한 편의 섹션과 문단
-//   public:doc:project:<slug>    프로젝트 소개 한 편의 섹션과 문단
+// - public:...         채팅이 읽는 공개 자료(조각 5, C9K-432). 모양의 SSOT 는 워커의 src/domain/chat/PublicCorpus.ts 이고,
+//   무엇을 담을지는 빌드가 정한다(velite prepare 가 buildPublicCorpus 로 .velite/public-corpus.json 을 쓴다).
+//   여기서는 그 키를 쓰고 남은 키를 지우기만 한다. 묶음 상한도 빌드에서 걸린다
 
 const POST_PREFIX = 'posts:'
 export const PUBLIC_PREFIX = 'public:'
 export const BUNDLE_KEY = 'public:bundle'
-const PUBLIC_CORPUS_VERSION = 1
-
-// 워커 src/domain/chat/ChatLimits.ts 의 BUNDLE_TOKEN_LIMIT, Estimates.ts 의 CHARS_PER_TOKEN 사본이다. SSOT 는 그쪽이다.
-export const BUNDLE_TOKEN_LIMIT = 20000
-const CHARS_PER_TOKEN = 1
-// 항목 하나마다 프롬프트에서 붙는 꾸밈(별칭, 줄바꿈, 구분자)의 어림
-const ITEM_OVERHEAD_CHARS = 12
 
 /**
  * 면접관이 읽는 글 본문 계획.
@@ -37,90 +29,25 @@ export function planCorpus(posts, existingKeys) {
   return { put, del }
 }
 
-const docOf = (kind, d) => ({
-  v: PUBLIC_CORPUS_VERSION,
-  kind,
-  slug: d.slug,
-  title: d.title,
-  permalink: d.permalink,
-  sections: (d.sections ?? []).map((s) => ({ id: s.id, title: s.title })),
-  paragraphs: (d.paragraphs ?? []).map((p) => ({ id: p.id, section: p.section, text: p.text })),
-})
-
 /**
- * 묶음의 크기(토큰 어림). 모델에 들어가는 글자만 센다. 워커의 renderBundle 과 같은 항목을 센다.
- * @param {object} bundle
- */
-export function measureBundle(bundle) {
-  const strings = [
-    ...bundle.about.map((a) => a.text),
-    ...bundle.faqs.flatMap((f) => [f.question, f.answerText]),
-    ...bundle.expressions.map((e) => e.text),
-    ...bundle.docs.flatMap((d) => [d.kind, d.slug, d.title, d.summary]),
-  ]
-  const items = bundle.about.length + bundle.faqs.length + bundle.expressions.length + bundle.docs.length
-  const chars = strings.reduce((n, s) => n + [...(s ?? '')].length, 0) + items * ITEM_OVERHEAD_CHARS
-  return Math.ceil(chars / CHARS_PER_TOKEN)
-}
-
-/**
- * 채팅이 읽는 공개 자료 계획. 발행된 것만 담는다. 묶음이 BUNDLE_TOKEN_LIMIT 를 넘으면 던진다(업로드를 멈춘다).
- *
- * @param {{
- *   posts: Array<{slug: string, status: string, title: string, summary: string, permalink: string, project?: string, sections?: any[], paragraphs?: any[]}>,
- *   projects?: Array<{slug: string, draft?: boolean, title: string, summary: string, permalink: string, sections?: any[], paragraphs?: any[]}>,
- *   faqs?: Array<{slug: string, status: string, question: string, answerText?: string, chip?: boolean, order?: number}>,
- *   expressions?: Array<{slug: string, status: string, raw?: string, approvedAt: string}>,
- *   about?: Array<{id: string, text: string}>,
- * }} input .velite 의 내용. about 은 소개 문단(소유자가 쓰는 중이라 지금은 비어 있다)
+ * 채팅 공개 자료의 업로드 계획. 무엇을 담을지는 빌드가 이미 정했다(.velite/public-corpus.json, 워커 도메인의
+ * buildPublicCorpus). 여기서는 그 키를 모두 쓰고, KV 의 public: 키 가운데 목록에 없는 것을 지우기만 한다.
+ * @param {{tokens: number, entries: Array<{key: string, value: unknown}>}} corpus .velite/public-corpus.json 의 내용
  * @param {string[]} existingKeys CORPUS KV 에 지금 있는 public: 키
- * @returns {{put: Array<{key: string, body: string}>, del: string[], tokens: number}}
+ * @returns {{put: Array<{key: string, body: string}>, del: string[]}}
  */
-export function planPublicCorpus(input, existingKeys) {
-  const posts = input.posts.filter((p) => p.status === 'published')
-  const projects = (input.projects ?? []).filter((p) => p.draft !== true)
-  const faqs = (input.faqs ?? []).filter((f) => f.status === 'published')
-  const expressions = (input.expressions ?? []).filter((e) => e.status === 'published')
-  const publishedProjects = new Set(projects.map((p) => p.slug))
-
-  const listed = (kind, d) => ({
-    kind,
-    slug: d.slug,
-    title: d.title,
-    summary: d.summary ?? '',
-    permalink: d.permalink,
-    // 발행되지 않은 프로젝트를 가리키면 카드가 draft 프로젝트를 보이게 된다. 빼 둔다
-    ...(kind === 'post' && d.project && publishedProjects.has(d.project) ? { project: d.project } : {}),
-    // 섹션 목록은 넣지 않는다(문서 키에 있다). 글 57편의 섹션 제목만으로 상한을 넘는다(2026-12-03 측정)
+export function planPublicUpload(corpus, existingKeys) {
+  if (!corpus || !Array.isArray(corpus.entries) || corpus.entries.length === 0) {
+    throw new Error('.velite/public-corpus.json 이 비었거나 모양이 아닙니다. npm run build 를 다시 하세요.')
+  }
+  const put = corpus.entries.map((e) => {
+    if (typeof e?.key !== 'string' || !e.key.startsWith(PUBLIC_PREFIX)) {
+      throw new Error(`공개 자료의 키가 ${PUBLIC_PREFIX} 로 시작하지 않습니다: ${e?.key}`)
+    }
+    return { key: e.key, body: JSON.stringify(e.value) }
   })
-
-  const bundle = {
-    v: PUBLIC_CORPUS_VERSION,
-    tokens: 0,
-    docs: [...projects.map((p) => listed('project', p)), ...posts.map((p) => listed('post', p))],
-    faqs: faqs.map((f) => ({
-      slug: f.slug,
-      question: f.question,
-      answerText: f.answerText ?? '',
-      chip: f.chip === true,
-      order: f.order ?? 100,
-    })),
-    expressions: expressions.map((e) => ({ slug: e.slug, text: (e.raw ?? '').trim(), approvedAt: e.approvedAt })),
-    about: (input.about ?? []).map((a) => ({ id: a.id, text: a.text })),
-  }
-  bundle.tokens = measureBundle(bundle)
-  if (bundle.tokens > BUNDLE_TOKEN_LIMIT) {
-    throw new Error(
-      `항상 붙는 묶음이 약 ${bundle.tokens}토큰으로 상한 ${BUNDLE_TOKEN_LIMIT}토큰을 넘습니다. FAQ 나 승인 표현을 줄이거나 상한을 다시 정하세요.`,
-    )
-  }
-
-  const put = [
-    { key: BUNDLE_KEY, body: JSON.stringify(bundle) },
-    ...projects.map((p) => ({ key: `${PUBLIC_PREFIX}doc:project:${p.slug}`, body: JSON.stringify(docOf('project', p)) })),
-    ...posts.map((p) => ({ key: `${PUBLIC_PREFIX}doc:post:${p.slug}`, body: JSON.stringify(docOf('post', p)) })),
-  ]
+  if (!put.some((p) => p.key === BUNDLE_KEY)) throw new Error(`공개 자료에 ${BUNDLE_KEY} 가 없습니다.`)
   const keep = new Set(put.map((p) => p.key))
   const del = existingKeys.filter((k) => k.startsWith(PUBLIC_PREFIX) && !keep.has(k))
-  return { put, del, tokens: bundle.tokens }
+  return { put, del }
 }
