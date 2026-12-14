@@ -32,7 +32,8 @@ OWNER_EMAIL = "${owner_email}"
 # 빈 문자열이면 워커가 api.anthropic.com을 직접 호출한다(= AI Gateway 미경유).
 ANTHROPIC_BASE_URL = "${anthropic_base_url}"
 # 초대 채팅의 기능 플래그. "true" 일 때만 /api/chat/ask, consent 가 열린다. 켜는 방법은 .claude/rules/ops.md
-CHAT_ENABLED = "false"
+# 2026-12-14 켬(C9K-496 3단계). 급히 끌 때는 "false" 로 되돌려 배포한다
+CHAT_ENABLED = "true"
 
 # 모델 호출의 egress colo를 도쿄로 고정하는 릴레이(ADR-042).
 # 2026-09-01에 운영 파일에만 손으로 넣었던 것을 2026-09-28 템플릿으로 옮겼다.
