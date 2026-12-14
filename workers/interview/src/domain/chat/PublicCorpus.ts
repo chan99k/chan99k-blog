@@ -35,6 +35,34 @@ export function parseDocName(name: unknown): DocRef | null {
   return match ? { kind: match[1] as DocKind, slug: match[2] } : null;
 }
 
+/**
+ * 문단의 원본 위치가 어디에 있는가. `site` 는 이 블로그의 문단, `github` 는 GitHub 의 PR 이나 커밋이다(조각 5).
+ * 이 배열이 정본이다
+ */
+export const ORIGIN_WHERE = ["site", "github"] as const;
+export type OriginWhere = (typeof ORIGIN_WHERE)[number];
+
+/**
+ * 근거 문단의 원본 위치(설계 6절 후보 1). 빌드(velite)가 문단마다 풀어 두고, 인용과 출처 패널은 옮기기만 한다.
+ * FAQ, 승인 표현, 소개처럼 원문 페이지가 없는 출처에는 없다
+ */
+export interface Origin {
+  /** 원본으로 가는 주소. 블로그 문단은 `/blog/<slug>#<문단 id>`, GitHub 은 절대 주소 */
+  url: string;
+  where: OriginWhere;
+  /** 사본을 가져온 날(YYYY-MM-DD). 수집한 사본에만 있다 */
+  capturedAt?: string;
+}
+
+export interface PublicParagraph {
+  id: string;
+  /** sections 의 id. 첫 제목 앞의 문단은 빈 문자열이다 */
+  section: string;
+  text: string;
+  /** 없으면 원본 링크가 없는 문단이다. 이 필드가 생기기 전에 올린 자료도 그렇게 읽는다 */
+  origin?: Origin;
+}
+
 export interface BundleListedDoc {
   kind: DocKind;
   slug: string;
@@ -86,13 +114,18 @@ export interface PublicDoc {
   title: string;
   permalink: string;
   sections: { id: string; title: string }[];
-  /** section 은 sections 의 id. 첫 제목 앞의 문단은 빈 문자열이다 */
-  paragraphs: { id: string; section: string; text: string }[];
+  paragraphs: PublicParagraph[];
 }
 
 const isRecord = (x: unknown): x is Record<string, unknown> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown): x is string => typeof x === "string";
+
+const isOrigin = (x: unknown): x is Origin =>
+  isRecord(x) &&
+  isStr(x.url) &&
+  (ORIGIN_WHERE as readonly unknown[]).includes(x.where) &&
+  (x.capturedAt === undefined || isStr(x.capturedAt));
 
 /** 저장소에서 읽은 묶음을 믿지 않고 검사한다. 판이 다르거나 모양이 아니면 null */
 export function parseBundle(x: unknown): PublicBundle | null {
@@ -116,6 +149,9 @@ export function parseDoc(x: unknown): PublicDoc | null {
   if (!isRecord(x) || x.v !== PUBLIC_CORPUS_VERSION) return null;
   if (!isDocKind(x.kind) || !isStr(x.slug) || !isStr(x.title) || !isStr(x.permalink)) return null;
   if (!Array.isArray(x.sections) || !Array.isArray(x.paragraphs)) return null;
-  const ok = (x.paragraphs as unknown[]).every((p) => isRecord(p) && isStr(p.id) && isStr(p.section) && isStr(p.text));
+  // origin 은 없어도 된다(원본 없음). 있는데 모양이 틀리면 빌드의 버그라 문서를 받지 않는다
+  const ok = (x.paragraphs as unknown[]).every(
+    (p) => isRecord(p) && isStr(p.id) && isStr(p.section) && isStr(p.text) && (p.origin === undefined || isOrigin(p.origin)),
+  );
   return ok ? (x as unknown as PublicDoc) : null;
 }
