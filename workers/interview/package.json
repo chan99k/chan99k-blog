@@ -8,7 +8,8 @@
     "test": "npm run typecheck && vitest run",
     "typecheck": "tsc --noEmit",
     "typecheck:local": "tsc --noEmit -p tsconfig.local.json",
-    "local": "tsx local/server.ts"
+    "local": "tsx local/server.ts",
+    "support-check": "tsx local/support-check.ts"
   },
   "dependencies": {
     "hono": "^4.6.0"
