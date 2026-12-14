@@ -205,6 +205,22 @@ function apiJudge(apiKey: string, model: string, baseUrl?: string): JudgeCall {
   };
 }
 
+/** 임계값 인자를 읽는다. 숫자가 아니거나 0 <= reject < accept <= 1 이 아니면 null (API 를 부르기 전에 거른다) */
+export function parseThresholds(accept?: string, reject?: string): Thresholds | null {
+  const t = {
+    accept: accept === undefined ? DEFAULT_THRESHOLDS.accept : Number(accept),
+    reject: reject === undefined ? DEFAULT_THRESHOLDS.reject : Number(reject),
+  };
+  if (!Number.isFinite(t.accept) || !Number.isFinite(t.reject)) return null;
+  if (!(0 <= t.reject && t.reject < t.accept && t.accept <= 1)) return null;
+  return t;
+}
+
+/** 저장된 확률로 band 를 다시 매긴다. 임계값을 바꿔 보는 데 판정 호출이 다시 필요 없다 */
+export function reband(rows: readonly ClaimResult[], t: Thresholds): ClaimResult[] {
+  return rows.map((r) => ({ ...judge(r.probs, t), human: r.human }));
+}
+
 function argOf(args: string[], name: string): string | undefined {
   const i = args.indexOf(name);
   return i >= 0 ? args[i + 1] : undefined;
@@ -214,10 +230,15 @@ const pct = (x: number | null) => (x === null ? "-" : `${(x * 100).toFixed(1)}%`
 
 async function main() {
   const args = process.argv.slice(2);
+  const thresholds = parseThresholds(argOf(args, "--accept"), argOf(args, "--reject"));
+  if (!thresholds) {
+    console.error("--accept, --reject 는 0 <= reject < accept <= 1 인 숫자여야 합니다");
+    process.exit(2);
+  }
   const labeled = argOf(args, "--agreement");
   if (labeled) {
-    const a = agreement(parseRows(readFileSync(labeled, "utf8")));
-    console.log(JSON.stringify({ ...a, labelAgreement: pct(a.labelAgreement), selectiveRisk: pct(a.selectiveRisk) }, null, 2));
+    const a = agreement(reband(parseRows(readFileSync(labeled, "utf8")), thresholds));
+    console.log(JSON.stringify({ thresholds, ...a, labelAgreement: pct(a.labelAgreement), selectiveRisk: pct(a.selectiveRisk) }, null, 2));
     return;
   }
 
@@ -232,10 +253,6 @@ async function main() {
     console.error("ANTHROPIC_API_KEY 가 필요합니다");
     process.exit(2);
   }
-  const thresholds: Thresholds = {
-    accept: Number(argOf(args, "--accept") ?? DEFAULT_THRESHOLDS.accept),
-    reject: Number(argOf(args, "--reject") ?? DEFAULT_THRESHOLDS.reject),
-  };
   const repoRoot = join(import.meta.dirname, "..", "..", "..");
   const corpus = memoryCorpus(JSON.parse(readFileSync(join(repoRoot, ".velite", "public-corpus.json"), "utf8")));
   const chatModel = claudeChatModel(apiKey, process.env.ANTHROPIC_BASE_URL);

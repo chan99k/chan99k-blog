@@ -50,7 +50,9 @@ npm run support-check -- --agreement <사람이 라벨을 단 결과.jsonl> [--a
 - `ANTHROPIC_API_KEY` 가 필요하고 비용이 든다. `ANTHROPIC_BASE_URL`, `JUDGE_MODEL` 은 선택이다
 - 질문은 소유자가 쓴 것만 쓴다. 채용자가 보낸 질문은 쓰지 않는다
 - 결과 파일에는 답 문장이 들어가므로 커밋하지 않는다
-- 기본 임계(0.8/0.2)는 보정 전 값이다. `--agreement` 로 사람 라벨과 맞춰 본 뒤 정한다
+- 기본 임계(0.8/0.2)는 보정 전 값이다. `--agreement` 로 사람 라벨과 맞춰 본 뒤 정한다.
+  `--agreement` 는 저장된 확률로 band 를 다시 매기므로 임계를 바꿔 보는 데 판정 호출이 다시 들지 않는다
+- 임계는 `0 <= reject < accept <= 1` 인 숫자만 받는다. 어긋나면 API 를 부르기 전에 멈춘다
 
 ## 알아둘 것
 
