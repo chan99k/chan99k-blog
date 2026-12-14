@@ -2144,6 +2144,23 @@ html[data-chat-open] {
   font-weight: 600;
 }
 
+/* --- 외부에서 만든 장면 애니메이션(Lottie, C9K-459). 정지 그림과 같은 자리를 쓰고, 재생기가 준비되면 겹쳐 보인다 --- */
+.landing-motion {
+  display: grid;
+  height: min(380px, 46vh);
+  aspect-ratio: 320 / 360;
+}
+
+.landing-motion > * {
+  grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
+}
+
+.landing-motion:not([data-ready]) .landing-motion-player {
+  visibility: hidden;
+}
+
 /* --- 다른 장면의 자리 표시 그림 --- */
 .landing-ph {
   position: relative;
