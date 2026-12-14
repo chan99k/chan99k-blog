@@ -17,7 +17,7 @@ export const MIN_INTERVAL_MS = 5000;
 export const MAX_TOOL_ROUNDS = 2;
 /** 한 번의 도구 호출 묶음에서 가져올 수 있는 섹션 수 */
 export const MAX_SECTIONS_PER_ROUND = 3;
-/** 항상 붙는 묶음의 토큰 상한(업로드 때 잰다) */
+/** 항상 붙는 묶음의 토큰 상한(빌드 때 buildPublicCorpus 가 잰다) */
 export const BUNDLE_TOKEN_LIMIT = 20000;
 
 export interface HistoryTurn {

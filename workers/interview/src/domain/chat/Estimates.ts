@@ -8,7 +8,7 @@
  * 단가를 곱해 정산한다(ADR-045 결정 6). 추정이 쓰이는 곳은 세 군데다.
  * 1. 단가와 환율: 정산 금액 자체가 이 단가로 계산된다
  * 2. 턴을 시작할 때 미리 잡아 두는 금액(TURN_RESERVE_KRW, 첨부가 있으면 turnReserveKrw): 끝나면 실제 금액으로 바뀐다
- * 3. 묶음 크기 측정(CHARS_PER_TOKEN): 업로드 때 항상 붙는 자료의 토큰 수를 글자로 어림한다
+ * 3. 묶음 크기 측정(CHARS_PER_TOKEN): 빌드 때 항상 붙는 자료의 토큰 수를 글자로 어림한다
  */
 
 import { MAX_TOOL_ROUNDS } from "./ChatLimits";
@@ -33,7 +33,7 @@ export const KRW_PER_USD = 1400;
 
 /**
  * 추정: 한글 글자 하나를 토큰 하나로 본다. 실제로는 이보다 적게 나오는 편이라 크기를 크게 잡는 쪽(보수적)이다.
- * 업로드 스크립트(workers/interview/scripts/corpus-plan.mjs)에 같은 값의 사본이 있다. 이 파일이 SSOT 다.
+ * 빌드의 buildPublicCorpus(PublicCorpusBuild.ts)가 이 값을 import 해서 쓴다. 사본은 없다.
  */
 export const CHARS_PER_TOKEN = 1;
 
