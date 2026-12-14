@@ -76,6 +76,28 @@ describe("인용 별칭 검증", () => {
     expect(r.unknownAliases).toEqual([]);
   });
 
+  it("출처의 주소는 문단의 origin 을 옮긴 값이다. permalink 로 주소를 만들지 않는다", () => {
+    const origin = { url: "https://github.com/o/r/pull/1", where: "github" as const, capturedAt: "2026-12-14" };
+    const doc = { ...RETRY_DOC, paragraphs: [{ ...RETRY_DOC.paragraphs[0], origin }] };
+    const table = bundleAliases(BUNDLE);
+    const [[alias, target]] = issueParagraphAliases(table, doc, ["p-why-1"]);
+    expect(target).toMatchObject({ url: origin.url, origin });
+    const r = resolveCitations(`근거 [[${alias}]]`, table);
+    expect(r.sources[0]).toMatchObject({ url: origin.url, origin });
+  });
+
+  it("origin 이 없는 문단은 원본 링크 없이 인용되고 답은 칩을 잃지 않는다", () => {
+    const { id, section, text } = RETRY_DOC.paragraphs[0];
+    const doc = { ...RETRY_DOC, paragraphs: [{ id, section, text }] };
+    const table = bundleAliases(BUNDLE);
+    const [[alias, target]] = issueParagraphAliases(table, doc, ["p-why-1"]);
+    expect(target.url).toBe("");
+    expect(target.origin).toBeUndefined();
+    const { answer } = assembleAnswer({ raw: `재시도가 중복을 만들었다 [[${alias}]]`, table, bundle: BUNDLE, question: "결제 재시도는?" });
+    expect(isValidAnswer(answer)).toBe(true);
+    expect(answer.parts.find((p) => p.kind === "sources")).toBeDefined();
+  });
+
   it("발급하지 않은 별칭은 지어낸 인용이라 버리고 알린다", () => {
     const r = resolveCitations("지어낸 근거 [[s9]] 와 진짜 [[b1]]", bundleAliases(BUNDLE));
     expect(r.unknownAliases).toEqual(["s9"]);

@@ -6,7 +6,7 @@
  * 별칭이 짧은 이유: 문단 id(`p-<섹션 id>-<순번>`)는 길고 모델이 비슷한 id 를 지어내기 쉽다. 짧은 별칭은 표에 없으면
  * 바로 드러난다. 항상 붙는 묶음의 별칭은 묶음 순서로 정해져 턴마다 같다(프롬프트 캐시가 깨지지 않는다).
  */
-import { DOC_KINDS, type BundleExpression, type BundleFaq, type PublicBundle, type PublicDoc } from "./PublicCorpus";
+import { DOC_KINDS, type BundleExpression, type BundleFaq, type Origin, type PublicBundle, type PublicDoc } from "./PublicCorpus";
 
 /** 인용이 가리킬 수 있는 출처의 종류. 자료 문서 종류에 묶음 안의 자료(FAQ, 승인 표현, 소개)를 더한 것이다 */
 export const SOURCE_KINDS = [...DOC_KINDS, "faq", "expression", "about"] as const;
@@ -18,8 +18,13 @@ export interface CiteTarget {
   /** 글이나 프로젝트의 slug. FAQ 와 승인 표현은 그 파일의 slug, 소개는 "about" */
   slug: string;
   title: string;
-  /** 원문 페이지의 그 문단으로 가는 경로 */
+  /**
+   * 원본으로 가는 경로. 자료 문단은 origin.url 을 옮긴 값이고, origin 이 없으면 빈 문자열이다(원본 링크 없음).
+   * FAQ, 승인 표현, 소개는 아직 `/#<id>` 다. 출처 패널이 origin 으로 그리게 되면(조각 3) 걷는다
+   */
   url: string;
+  /** 문단의 원본 위치. 빌드가 풀어 둔 값을 그대로 옮긴다. 주소를 여기서 만들지 않는다 */
+  origin?: Origin;
   /** 문단 id. 기록에 남는 값이다 */
   pid: string;
   sectionId: string;
@@ -48,6 +53,8 @@ export interface ChatSource {
   sectionTitle: string;
   paragraphs: { id: string; text: string }[];
   approvedAt?: string;
+  /** 원본 위치. CiteTarget.origin 을 그대로 옮긴다 */
+  origin?: Origin;
 }
 
 export const ALIAS_MARK = /\[\[([a-z][0-9]{1,3})\]\]/g;
@@ -148,7 +155,8 @@ export function issueParagraphAliases(
       kind: doc.kind,
       slug: doc.slug,
       title: doc.title,
-      url: `${doc.permalink}#${p.id}`,
+      url: p.origin?.url ?? "",
+      ...(p.origin ? { origin: p.origin } : {}),
       pid: p.id,
       sectionId: p.section,
       sectionTitle,
@@ -215,6 +223,7 @@ export function resolveCitations(text: string, table: AliasTable): ResolvedText 
           sectionTitle: target.sectionTitle,
           paragraphs: target.paragraphs,
           ...(target.approvedAt ? { approvedAt: target.approvedAt } : {}),
+          ...(target.origin ? { origin: target.origin } : {}),
         });
       }
       // 같은 자리에 같은 번호가 이어지면 하나만 둔다

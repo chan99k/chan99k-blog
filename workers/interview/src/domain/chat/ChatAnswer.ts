@@ -145,7 +145,8 @@ export function isValidAnswer(answer: ChatAnswer): boolean {
       case "text":
         return part.blocks.length > 0 && part.blocks.every((b) => b.every((i) => i.t === "text" || sourceNumbers.has(i.n)));
       case "sources":
-        return part.sources.every((s) => nonEmpty(s.title) && nonEmpty(s.url) && nonEmpty(s.pid));
+        // url 은 비어도 된다. 원본 위치(origin)가 없는 문단이다. 출처 패널은 링크 없이 문단만 보인다
+        return part.sources.every((s) => nonEmpty(s.title) && typeof s.url === "string" && nonEmpty(s.pid));
       case "projectCard":
         return nonEmpty(part.title) && part.url.startsWith("/projects/");
       case "reportCard":
