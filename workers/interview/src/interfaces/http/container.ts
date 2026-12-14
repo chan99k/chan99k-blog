@@ -14,6 +14,7 @@ import type {
   DrillSelector,
   DrillStore,
   ExpressionStore,
+  FaqDraftStore,
   InterviewerModel,
   InviteTokenReader,
   KeyStore,
@@ -80,6 +81,8 @@ export interface Container {
    * 워커에는 쓸 곳이 없다. 비어 있으면 routes/review.ts 의 표현 경로가 404 다.
    */
   expressions?: ExpressionStore;
+  /** 표현을 FAQ 로 올릴 때 새 FAQ 파일을 만든다(C9K-436). expressions 와 같이 로컬 서버만 채운다 */
+  faqDrafts?: FaqDraftStore;
   /**
    * 초대 채팅(ADR-045, 조각 5). 면접과 다른 도메인 묶음이다. 비어 있으면 채팅이 꺼진 것이다: 기능 플래그
    * CHAT_ENABLED 가 "true" 가 아니거나, 줄과 장부의 Durable Object 바인딩이 없다. 그때 routes/chat.ts 는

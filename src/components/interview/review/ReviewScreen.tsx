@@ -19,6 +19,8 @@ import {
   listReview,
   listExpressions,
   MAX_APPROVED_CHARS,
+  promotedHint,
+  promoteExpressionToFaq,
   UNAPPROVE_HINT,
   UNAPPROVE_LOCAL_ONLY,
   unapproveExpression,
@@ -525,7 +527,100 @@ function ApprovedItem({
         </p>
       ) : null}
       <ProblemLine problem={problem} loginHref={loginHref} />
+      <PromoteToFaq expression={expression} loginHref={loginHref} />
     </li>
+  );
+}
+
+/**
+ * 승인한 표현을 FAQ 로 올리기 (C9K-436). 질문 문구와 slug 를 받아 새 FAQ 파일을 draft 로 만든다. 표현 파일은 그대로다.
+ * 표현 문단에는 출처 링크가 없어서, 안내문이 링크를 붙이고 published 로 바꾸라고 알린다
+ */
+function PromoteToFaq({ expression, loginHref }: { expression: Expression; loginHref: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [question, setQuestion] = useState("");
+  const [slug, setSlug] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<string | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+
+  async function submit() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      const result = await promoteExpressionToFaq(expression.ref, { slug, question });
+      setCreated(result.slug);
+      setOpen(false);
+    } catch (e) {
+      setProblem(problemOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (created) {
+    return (
+      <p role="status" className="text-meta leading-relaxed text-[var(--text-muted)]" style={LABEL}>
+        {promotedHint(created)}
+      </p>
+    );
+  }
+  if (!open) {
+    return (
+      <div className="text-meta" style={LABEL}>
+        <button type="button" onClick={() => setOpen(true)} className="min-h-11 underline underline-offset-4">
+          FAQ 로 올리기
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <label htmlFor={`${id}-question`} className="text-meta text-[var(--text-muted)]" style={LABEL}>
+        질문 (채용자가 물을 문장으로 고쳐 씁니다)
+      </label>
+      <input
+        id={`${id}-question`}
+        value={question}
+        onChange={(e) => setQuestion(e.target.value)}
+        maxLength={200}
+        disabled={busy}
+        className="w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-[var(--text-primary)]"
+        style={BODY}
+      />
+      <label htmlFor={`${id}-slug`} className="text-meta text-[var(--text-muted)]" style={LABEL}>
+        파일 이름(slug, 소문자와 숫자와 하이픈)
+      </label>
+      <input
+        id={`${id}-slug`}
+        value={slug}
+        onChange={(e) => setSlug(e.target.value)}
+        maxLength={80}
+        disabled={busy}
+        className="w-full rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-[var(--text-primary)]"
+        style={LABEL}
+      />
+      <div className="flex flex-wrap gap-4 text-meta" style={LABEL}>
+        <button
+          type="submit"
+          disabled={busy || question.trim() === "" || slug.trim() === ""}
+          className="min-h-11 underline underline-offset-4 disabled:opacity-50"
+        >
+          draft 로 만들기
+        </button>
+        <button type="button" onClick={() => setOpen(false)} disabled={busy} className="min-h-11 underline underline-offset-4">
+          닫기
+        </button>
+      </div>
+      <ProblemLine problem={problem} loginHref={loginHref} />
+    </form>
   );
 }
 

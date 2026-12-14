@@ -19,6 +19,7 @@ import {
   denyingAccessVerifier,
   denyingInviteReader,
   fileExpressionStore,
+  fileFaqDraftStore,
   fileCorpusReader,
   filePostStore,
   jsonlPostEventLog,
@@ -69,6 +70,8 @@ const container: Container = {
   postEvents: jsonlPostEventLog(path.join(HERE, "..", "..", "..")),
   // 승인한 표현 파일(C9K-467). posts 와 같이 워커 컨테이너는 두지 않아 프로덕션에서는 승인 취소 경로가 404 다
   expressions: fileExpressionStore(path.join(HERE, "..", "..", "..")),
+  // 승인한 표현을 FAQ 로 올릴 때 새 FAQ 파일을 만든다(C9K-436). expressions 와 같이 워커 컨테이너는 두지 않는다
+  faqDrafts: fileFaqDraftStore(path.join(HERE, "..", "..", "..")),
 };
 
 const env = {
