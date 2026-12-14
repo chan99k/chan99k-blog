@@ -296,7 +296,56 @@ describe("승인 취소 (C9K-467)", () => {
     expect(writes).toEqual([]);
   });
 
+  it("소유자가 FAQ 로 올리면 새 FAQ 파일이 201 로 생기고, 같은 slug 는 409 다", async () => {
+    const files = new Map<string, string>();
+    const expression: Expression = { ref: REF, approvedAt: "2026-12-03", status: "published", text: "덤프로 원인을 찾았습니다." };
+    const expressions: ExpressionStore = {
+      list: async () => [expression],
+      find: async (ref) => (ref === REF ? expression : null),
+      setStatus: async () => {},
+    };
+    const faqDrafts = {
+      create: async (slug: string, body: string) => {
+        if (files.has(slug)) return false;
+        files.set(slug, body);
+        return true;
+      },
+    };
+    const app = createApp({
+      resolve: (e) => ({ ...containerFor(e), expressions, faqDrafts }),
+      fallback: (c) => c.notFound(),
+    });
+    const post = (body: unknown, as: string | null = cookie, candidate = "c1") =>
+      app.request(
+        `${BASE}/review/expressions/${UNKNOWN_ID}/${candidate}/faq`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(as ? { cookie: as } : {}) },
+          body: JSON.stringify(body),
+        },
+        env,
+      );
+    const ok = await post({ slug: "gc-pause", question: "GC 멈춤은?" });
+    expect(ok.status).toBe(201);
+    expect(await ok.json()).toEqual({ slug: "gc-pause" });
+    expect(files.get("gc-pause")).toContain("status: draft");
+    const again = await post({ slug: "gc-pause", question: "GC 멈춤은?" });
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toBe("FAQ_EXISTS");
+    expect((await post({ slug: 1, question: "q" })).status).toBe(400);
+    expect((await post({ slug: "a", question: "q" }, null)).status).toBe(401);
+    expect((await post({ slug: "b", question: "q" }, reviewerCookie)).status).toBe(403);
+    expect((await post({ slug: "c", question: "q" }, cookie, "x1")).status).toBe(400);
+    expect([...files.keys()]).toEqual(["gc-pause"]);
+  });
+
   it("워커(표현 저장소 없음)에서는 소유자에게도 404 다. 표현 파일은 git 에 있어 워커가 쓸 곳이 없다", async () => {
+    const faq = await SELF.fetch(`${BASE}/review/expressions/${UNKNOWN_ID}/c1/faq`, {
+      method: "POST",
+      headers: { cookie, "content-type": "application/json" },
+      body: JSON.stringify({ slug: "a", question: "q" }),
+    });
+    expect(faq.status).toBe(404);
     expect((await SELF.fetch(`${BASE}/review/expressions`, { headers: { cookie } })).status).toBe(404);
     const res = await SELF.fetch(`${BASE}/review/expressions/${UNKNOWN_ID}/c1/unapprove`, { method: "POST", headers: { cookie } });
     expect(res.status).toBe(404);

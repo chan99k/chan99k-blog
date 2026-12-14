@@ -176,6 +176,31 @@ export async function unapproveExpression(ref: string): Promise<Expression> {
   return ((await res.json()) as { expression: Expression }).expression;
 }
 
+/**
+ * 승인한 표현을 FAQ 로 올린다 (C9K-436). 로컬 서버가 `content/faq/<slug>.md` 를 draft 로 새로 만들고 slug 를 돌려준다.
+ * 같은 slug 가 있으면 409 FAQ_EXISTS 로 던진다
+ */
+export async function promoteExpressionToFaq(ref: string, input: { slug: string; question: string }): Promise<{ slug: string }> {
+  const parts = refParts(ref);
+  if (!parts) throw new Error(`표현 ref 의 모양이 틀립니다: ${ref}`);
+  const res = await fetch(
+    `${REVIEW_API}/expressions/${encodeURIComponent(parts.sessionId)}/${encodeURIComponent(parts.candidateId)}/faq`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+  );
+  if (!res.ok) return throwFromResponse(res);
+  return (await res.json()) as { slug: string };
+}
+
+/** FAQ 로 올린 뒤의 안내. 새 파일은 draft 이고, 출처 링크가 없으면 "직접 쓴 답변"으로 보인다 */
+export function promotedHint(slug: string): string {
+  return `content/faq/${slug}.md 를 draft 로 만들었습니다. 근거가 되는 글이나 프로젝트의 문단 링크를 붙이고 published 로 바꿔 커밋하면 공개됩니다. 링크가 없으면 "직접 쓴 답변"으로만 보입니다.`;
+}
+
 /** 승인 취소 뒤의 안내. 파일만 바뀌었고 라이브는 그대로다 */
 export const UNAPPROVE_HINT = "표현 파일을 draft 로 내렸습니다. 커밋하고 npm run deploy 해야 라이브와 공개 채팅 자료에서 빠집니다.";
 

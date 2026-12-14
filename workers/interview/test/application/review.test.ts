@@ -5,6 +5,7 @@ import { deleteSessionHistory } from "../../src/application/usecases/DeleteSessi
 import { listHistory } from "../../src/application/usecases/ListHistory";
 import { listExpressions } from "../../src/application/usecases/ListExpressions";
 import { listReview } from "../../src/application/usecases/ListReview";
+import { promoteExpressionToFaq } from "../../src/application/usecases/PromoteExpressionToFaq";
 import { unapproveExpression } from "../../src/application/usecases/UnapproveExpression";
 import { readSessionHistory } from "../../src/application/usecases/ReadSessionHistory";
 import type {
@@ -806,5 +807,68 @@ describe("승인 취소 (C9K-467)", () => {
     const expressions = memoryExpressionStore([published(S1, "c1", "2026-12-01"), published(S2, "c1", "2026-12-03")]);
     const list = await listExpressions({ keys, expressions }, { keyId: ME });
     expect(list.map((e) => e.ref)).toEqual([`${S2}:c1`, `${S1}:c1`]);
+  });
+
+  describe("FAQ 로 올리기 (C9K-436)", () => {
+    function memoryFaqDrafts(existing: string[] = []) {
+      const files = new Map<string, string>(existing.map((slug) => [slug, "원래 답"]));
+      return {
+        files,
+        create: async (slug: string, body: string) => {
+          if (files.has(slug)) return false;
+          files.set(slug, body);
+          return true;
+        },
+      };
+    }
+    const input = (over: Partial<{ keyId: string; candidateId: string; slug: string; question: string }> = {}) => ({
+      keyId: ME,
+      sessionId: S1,
+      candidateId: "c1",
+      slug: "gc-pause",
+      question: "GC 멈춤은 어떻게 풀었나요?",
+      now: NOW,
+      ...over,
+    });
+
+    it("새 FAQ 파일을 draft 로 만들고 표현 파일은 건드리지 않는다", async () => {
+      const expressions = memoryExpressionStore([published(S1, "c1")]);
+      const faqDrafts = memoryFaqDrafts();
+      expect(await promoteExpressionToFaq({ keys, expressions, faqDrafts }, input())).toEqual({ slug: "gc-pause" });
+      const body = faqDrafts.files.get("gc-pause") ?? "";
+      expect(body).toContain("status: draft");
+      expect(body).toContain("updatedAt: 2026-12-03");
+      expect(body).toContain("덤프로 원인을 찾았습니다.");
+      expect(expressions.writes).toBe(0);
+    });
+
+    it("같은 slug 가 있으면 409 FAQ_EXISTS 이고 덮어쓰지 않는다", async () => {
+      const expressions = memoryExpressionStore([published(S1, "c1")]);
+      const faqDrafts = memoryFaqDrafts(["gc-pause"]);
+      const e = await promoteExpressionToFaq({ keys, expressions, faqDrafts }, input()).catch((x) => x);
+      expect([e.code, e.status]).toEqual(["FAQ_EXISTS", 409]);
+      expect(faqDrafts.files.get("gc-pause")).toBe("원래 답");
+    });
+
+    it("없는 표현은 404, 틀린 slug 나 질문은 400 이고 파일을 만들지 않는다", async () => {
+      const expressions = memoryExpressionStore([published(S1, "c1")]);
+      const faqDrafts = memoryFaqDrafts();
+      const deps = { keys, expressions, faqDrafts };
+      const missing = await promoteExpressionToFaq(deps, input({ candidateId: "c2" })).catch((x) => x);
+      expect([missing.code, missing.status]).toEqual(["EXPRESSION_NOT_FOUND", 404]);
+      const badSlug = await promoteExpressionToFaq(deps, input({ slug: "../x" })).catch((x) => x);
+      expect([badSlug.code, badSlug.status]).toEqual(["VALIDATION_ERROR", 400]);
+      const badQuestion = await promoteExpressionToFaq(deps, input({ question: " " })).catch((x) => x);
+      expect([badQuestion.code, badQuestion.status]).toEqual(["VALIDATION_ERROR", 400]);
+      expect(faqDrafts.files.size).toBe(0);
+    });
+
+    it.each([REVIEWER, "owner:unknown@example.com"])("소유자가 아니면(%s) 403 이고 파일을 만들지 않는다", async (keyId) => {
+      const expressions = memoryExpressionStore([published(S1, "c1")]);
+      const faqDrafts = memoryFaqDrafts();
+      const e = await promoteExpressionToFaq({ keys, expressions, faqDrafts }, input({ keyId })).catch((x) => x);
+      expect([e.code, e.status]).toEqual(["ACCESS_FORBIDDEN", 403]);
+      expect(faqDrafts.files.size).toBe(0);
+    });
   });
 });

@@ -7,6 +7,7 @@ import type {
   DrillSelector,
   DrillStore,
   ExpressionStore,
+  FaqDraftStore,
   InviteTokenReader,
   KeyStore,
   Notifier,
@@ -263,6 +264,29 @@ export function fileExpressionStore(repoRoot: string): ExpressionStore {
       if (stuck.length > 0) throw new Error(`표현 파일의 status 를 고쳐 쓰지 못했습니다: ${stuck.join(", ")}`);
       for (const { f, next } of writes) {
         if (next !== null && next !== f.raw) await writeFile(f.file, next, "utf8");
+      }
+    },
+  };
+}
+
+/**
+ * 새 FAQ 파일 저장소 (C9K-436). `content/faq/<slug>.md` 를 만들기만 한다. 같은 이름의 파일이 있으면
+ * 덮어쓰지 않고 false 다(`wx` 로 열어 확인과 쓰기 사이의 경쟁도 없다). slug 의 모양은 도메인(FaqDraft.ts)이 이미 보았지만,
+ * 경로가 content/faq 를 벗어나지 않는지 여기서 한 번 더 본다
+ */
+export function fileFaqDraftStore(repoRoot: string): FaqDraftStore {
+  const dir = path.join(repoRoot, "content", "faq");
+  return {
+    create: async (slug, body) => {
+      const file = path.join(dir, `${slug}.md`);
+      if (path.dirname(file) !== dir) throw new Error(`FAQ 파일 경로가 content/faq 를 벗어납니다: ${slug}`);
+      await mkdir(dir, { recursive: true });
+      try {
+        await writeFile(file, body, { encoding: "utf8", flag: "wx" });
+        return true;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+        throw e;
       }
     },
   };
