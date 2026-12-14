@@ -31,8 +31,18 @@ export const RETRY_DOC: PublicDoc = {
   permalink: "/blog/retry",
   sections: [{ id: "why", title: "왜" }],
   paragraphs: [
-    { id: "p-why-1", section: "why", text: "재시도가 중복 결제를 3건 만들었다." },
-    { id: "p-why-2", section: "why", text: "멱등 키로 1,200건을 막았다." },
+    {
+      id: "p-why-1",
+      section: "why",
+      text: "재시도가 중복 결제를 3건 만들었다.",
+      origin: { url: "/blog/retry#p-why-1", where: "site" },
+    },
+    {
+      id: "p-why-2",
+      section: "why",
+      text: "멱등 키로 1,200건을 막았다.",
+      origin: { url: "/blog/retry#p-why-2", where: "site" },
+    },
   ],
 };
 
