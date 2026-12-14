@@ -1,24 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { resolveFaqs, type FaqInput, type SourceDoc } from "./faqBuild";
 
-function doc(partial: Partial<SourceDoc> & Pick<SourceDoc, "slug">): SourceDoc {
+/** velite 처럼 문단마다 origin 을 푼다. 문단을 직접 넘긴 픽스처도 같은 규칙으로 채운다 */
+function doc(
+  partial: Omit<Partial<SourceDoc>, "paragraphs"> &
+    Pick<SourceDoc, "slug"> & { paragraphs?: { id: string; section: string; text: string }[] },
+): SourceDoc {
+  const permalink = partial.permalink ?? `/blog/${partial.slug}`;
+  const paragraphs = partial.paragraphs ?? [
+    { id: "p-1", section: "", text: "서두 문단" },
+    { id: "p-배경-1", section: "배경", text: "배경 첫 문단" },
+    { id: "p-배경-2", section: "배경", text: "배경 둘째 문단" },
+    { id: "p-결정-1", section: "결정", text: "결정 문단" },
+  ];
   return {
     kind: "post",
     title: `제목 ${partial.slug}`,
-    permalink: `/blog/${partial.slug}`,
     published: true,
     updatedAt: "2026-11-01",
     sections: [
       { id: "배경", title: "배경" },
       { id: "결정", title: "결정" },
     ],
-    paragraphs: [
-      { id: "p-1", section: "", text: "서두 문단" },
-      { id: "p-배경-1", section: "배경", text: "배경 첫 문단" },
-      { id: "p-배경-2", section: "배경", text: "배경 둘째 문단" },
-      { id: "p-결정-1", section: "결정", text: "결정 문단" },
-    ],
     ...partial,
+    permalink,
+    paragraphs: paragraphs.map((p) => ({ ...p, origin: { url: `${permalink}#${p.id}`, where: "site" as const } })),
   };
 }
 
@@ -60,12 +66,21 @@ describe("resolveFaqs: 출처 해석", () => {
         kind: "post",
         title: "제목 idempotency",
         url: "/blog/idempotency#p-결정-1",
+        origin: { url: "/blog/idempotency#p-결정-1", where: "site" },
         pid: "p-결정-1",
         sectionId: "결정",
         sectionTitle: "결정",
         paragraphs: [{ id: "p-결정-1", text: "결정 문단" }],
       },
     ]);
+  });
+
+  it("출처 주소는 문단의 origin 을 옮긴 값이다. permalink 로 주소를 만들지 않는다", () => {
+    const base = doc({ slug: "moved" });
+    const origin = { url: "/elsewhere#p-결정-1", where: "site" as const };
+    const moved = { ...base, paragraphs: base.paragraphs.map((p) => (p.id === "p-결정-1" ? { ...p, origin } : p)) };
+    const { resolved } = resolveFaqs([faq({ raw: "[결정](/blog/moved#p-결정-1)" })], [moved]);
+    expect(resolved[0].sources[0]).toMatchObject({ url: origin.url, origin });
   });
 
   it("섹션 링크는 그 섹션의 첫 문단을 가리키고, 출처에는 섹션의 문단이 모두 실린다", () => {

@@ -5,7 +5,7 @@
  * 빌드가 만든 `/faq.json` 을 받아 쓴다.
  */
 
-import type { DocKind } from "@interview-domain/chat/PublicCorpus";
+import type { DocKind, Origin } from "@interview-domain/chat/PublicCorpus";
 import type { SourceKind } from "@interview-domain/chat/Citation";
 
 /** 답 본문의 조각. 글자, 또는 문장 끝의 번호 칩 */
@@ -17,8 +17,10 @@ export interface FaqSource {
   n: number;
   kind: DocKind;
   title: string;
-  /** 원문 페이지의 그 문단으로 가는 경로. `/blog/<slug>#<문단 id>` */
+  /** 원문 페이지의 그 문단으로 가는 경로. 빌드가 origin.url 을 옮겨 채운다. 출처 패널이 origin 으로 그리게 되면(조각 3) 걷는다 */
   url: string;
+  /** 문단의 원본 위치(velite 가 풀어 둔 값). 더하기만 한 필드라 FAQ_PAYLOAD_VERSION 은 그대로다 */
+  origin?: Origin;
   /** 인용한 문단의 id */
   pid: string;
   sectionId: string;

@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { defineConfig, defineCollection, s } from 'velite'
 import rehypeSlug from 'rehype-slug'
 import rehypeAutolinkHeadings from 'rehype-autolink-headings'
@@ -5,6 +7,8 @@ import rehypePrettyCode from 'rehype-pretty-code'
 import { rehypeParagraphIds, takeParagraphIndex } from './src/lib/paragraphs'
 import { rehypeMermaid } from './src/lib/mermaid'
 import { resolveFaqs, type FaqInput, type SourceDoc } from './src/lib/faqBuild'
+import { buildPublicCorpus } from '@interview-domain/chat/PublicCorpusBuild'
+import type { Origin } from '@interview-domain/chat/PublicCorpus'
 
 // ─────────────────────────────────────────────────────────────
 // 공통 상수
@@ -36,6 +40,24 @@ const CATEGORIES = [
 const POST_STATUS = ['published', 'preview', 'draft'] as const
 
 /** 평균 읽기 속도: 200 단어/분 */
+/** velite 산출물 디렉터리. 공개 자료 파일도 여기에 쓴다 */
+const OUTPUT_DATA = '.velite'
+
+/**
+ * 문단 색인에 문단마다 원본 위치(origin)를 푼다(설계 6절 후보 1). 이 사이트 문단의 주소를 만드는 곳은 여기 하나다.
+ * FAQ 출처, 공개 자료, 인용은 이 값을 옮기기만 한다
+ */
+function withOrigins(permalink: string, path: string | undefined) {
+  const index = takeParagraphIndex(path)
+  return {
+    sections: index.sections,
+    paragraphs: index.paragraphs.map((p) => ({
+      ...p,
+      origin: { url: `${permalink}#${p.id}`, where: 'site' } satisfies Origin,
+    })),
+  }
+}
+
 function calcReadingTime(raw: string): number {
   const words = raw.trim().split(/\s+/).length
   return Math.ceil(words / 200)
@@ -86,8 +108,8 @@ const posts = defineCollection({
       readingTime: calcReadingTime(data.raw),
       wordCount: data.raw.trim().split(/\s+/).length,
       permalink: `/blog/${data.slug}`,
-      // 문단 id 와 섹션 목록. 같은 값이 HTML 의 문단 id 에 들어간다(rehypeParagraphIds)
-      ...takeParagraphIndex(ctx.meta?.path),
+      // 문단 id 와 섹션 목록. 같은 값이 HTML 의 문단 id 에 들어간다(rehypeParagraphIds). 문단마다 origin 이 붙는다
+      ...withOrigins(`/blog/${data.slug}`, ctx.meta?.path),
     })),
 })
 
@@ -170,7 +192,7 @@ const projects = defineCollection({
     .transform((data, ctx: { meta?: { path?: string } }) => ({
       ...data,
       permalink: `/projects/${data.slug}`,
-      ...takeParagraphIndex(ctx.meta?.path),
+      ...withOrigins(`/projects/${data.slug}`, ctx.meta?.path),
     })),
 })
 
@@ -252,7 +274,7 @@ const expressions = defineCollection({
 export default defineConfig({
   root: 'content',
   output: {
-    data: '.velite',
+    data: OUTPUT_DATA,
     assets: 'public/static',
     base: '/static/',
     name: '[name]-[hash:6].[ext]',
@@ -264,8 +286,12 @@ export default defineConfig({
    * 던져 빌드가 멈춘다(src/lib/faqBuild.ts). draft FAQ 의 오류와 "가리킨 글이 FAQ 보다 나중에
    * 고쳐졌다"는 경고는 던지지 않고 아래에서 console.warn 으로만 남긴다.
    * 결과(blocks, sources, answerText)를 FAQ 레코드에 채워 .velite/faq.json 에 쓴다.
+   *
+   * 그다음 채팅의 공개 자료를 만들어 .velite/public-corpus.json 에 쓴다(설계 6절 후보 4). 발행된 것만 담고, 항상 붙는
+   * 묶음이 토큰 상한을 넘으면 buildPublicCorpus 가 던져 빌드가 멈춘다. 업로드는 이 파일의 키를 쓰고 지우기만 한다.
+   * FAQ 의 answerText 가 위에서 채워진 뒤에 불러야 한다.
    */
-  prepare: ({ posts, projects, faq }) => {
+  prepare: ({ posts, projects, faq, expressions }) => {
     const docs: SourceDoc[] = [
       ...posts.map((p) => ({
         kind: 'post' as const,
@@ -303,6 +329,10 @@ export default defineConfig({
       faq[i].sources = r.sources
       faq[i].answerText = r.answerText
     })
+
+    // 소개 문단(about)은 아직 넘기지 않는다. 소개 본문은 src/lib/profile.ts 에 있고 비어 있다(소유자가 쓰는 중)
+    const corpus = buildPublicCorpus({ posts, projects, faqs: faq, expressions, about: [] })
+    writeFileSync(join(OUTPUT_DATA, 'public-corpus.json'), JSON.stringify(corpus))
   },
   mdx: {
     // 확장자로 고른다: .mdx 는 MDX, .md 는 순수 마크다운(<, { 가 JSX 로 해석되지 않는다)
