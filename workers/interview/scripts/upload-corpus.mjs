@@ -6,20 +6,19 @@
 //       terraform apply로 wrangler.deploy.toml 생성(실 KV ID가 여기 있다).
 // 멱등: 기존 키 덮어쓰기. posts:index 미사용(Worker는 KV.list로 조회).
 // 발행글이 아닌 posts: 키는 지운다. draft로 내린 글이 면접관 자료에 남지 않게 하려는 것이다(C9K-264).
-// 채팅의 공개 자료(public:)도 함께 올린다(조각 5, C9K-432). 묶음이 상한을 넘으면 아무것도 쓰기 전에 멈춘다.
+// 채팅의 공개 자료(public:)도 함께 올린다(조각 5, C9K-432). 무엇을 올릴지는 빌드가 만든 .velite/public-corpus.json 이
+// 정한다(묶음 상한도 빌드에서 걸린다). 여기서는 그 키를 쓰고 남은 public: 키를 지우기만 한다.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { planCorpus, planPublicCorpus, PUBLIC_PREFIX } from "./corpus-plan.mjs";
+import { planCorpus, planPublicUpload, PUBLIC_PREFIX } from "./corpus-plan.mjs";
 
 const REPO_ROOT = join(import.meta.dirname, "..", "..", "..");
 const readVelite = (name) => JSON.parse(readFileSync(join(REPO_ROOT, ".velite", `${name}.json`), "utf8"));
 const POSTS = readVelite("posts");
-const PROJECTS = readVelite("projects");
-const FAQS = readVelite("faq");
-const EXPRESSIONS = readVelite("expressions");
+const PUBLIC_CORPUS = readVelite("public-corpus");
 const SOUL = join(REPO_ROOT, "SOUL.md");
 const tmp = mkdtempSync(join(tmpdir(), "corpus-"));
 
@@ -63,14 +62,10 @@ function kvListKeys(prefix) {
 }
 
 // 무엇을 올리고 지울지는 corpus-plan.mjs 가 정한다(발행된 것만 올리고 나머지는 지운다).
-// 계획을 둘 다 먼저 세운다. 공개 묶음이 상한을 넘어 던지면 KV 에 아무것도 쓰지 않은 채 멈춘다.
-// 소개 문단(about)은 아직 넘기지 않는다. 소개 본문은 src/lib/profile.ts 에 있고 비어 있다(소유자가 쓰는 중).
+// 계획을 둘 다 먼저 세운다. 공개 자료 파일이 비었거나 모양이 아니면 던지고, KV 에 아무것도 쓰지 않은 채 멈춘다.
 const plan = planCorpus(POSTS, kvListKeys("posts:"));
-const publicPlan = planPublicCorpus(
-  { posts: POSTS, projects: PROJECTS, faqs: FAQS, expressions: EXPRESSIONS, about: [] },
-  kvListKeys(PUBLIC_PREFIX),
-);
-console.log(`공개 묶음: 약 ${publicPlan.tokens}토큰`);
+const publicPlan = planPublicUpload(PUBLIC_CORPUS, kvListKeys(PUBLIC_PREFIX));
+console.log(`공개 묶음: 약 ${PUBLIC_CORPUS.tokens}토큰`);
 
 // 1) 발행글 본문(면접관)과 공개 자료(채팅)
 for (const { key, body } of [...plan.put, ...publicPlan.put]) {

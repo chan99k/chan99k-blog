@@ -1,10 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  BUNDLE_KEY,
-  BUNDLE_TOKEN_LIMIT,
-  planCorpus,
-  planPublicCorpus,
-} from '../workers/interview/scripts/corpus-plan.mjs'
+import { BUNDLE_KEY, planCorpus, planPublicUpload } from '../workers/interview/scripts/corpus-plan.mjs'
 
 const posts = [
   { slug: 'pub', status: 'published', raw: '발행 본문' },
@@ -40,75 +35,38 @@ describe('planCorpus: 면접관의 글 본문 (공개 경계는 status: publishe
   })
 })
 
-/** velite 산출물 모양의 픽스처. draft 쪽 글자에는 모두 "초안" 을 넣어 묶음에 새어 들어갔는지 한 번에 찾는다 */
-const doc = (slug, status, extra = {}) => ({
-  slug,
-  status,
-  title: `${status === 'published' ? '발행' : '초안'} 제목 ${slug}`,
-  summary: `${status === 'published' ? '발행' : '초안'} 요약`,
-  permalink: `/blog/${slug}`,
-  sections: [{ id: 'intro', title: status === 'published' ? '들어가며' : '초안 섹션' }],
-  paragraphs: [{ id: 'p-intro-1', section: 'intro', text: status === 'published' ? '발행 문단' : '초안 문단' }],
-  ...extra,
-})
-
-const input = {
-  posts: [doc('pub', 'published', { project: 'giftify' }), doc('dra', 'draft'), doc('pre', 'preview')],
-  projects: [
-    { ...doc('giftify', 'published'), permalink: '/projects/giftify' },
-    { ...doc('secret', 'draft'), draft: true, permalink: '/projects/secret' },
-  ],
-  faqs: [
-    { slug: 'fp', status: 'published', question: '발행 질문?', answerText: '발행 답', chip: true, order: 1 },
-    { slug: 'fd', status: 'draft', question: '초안 질문?', answerText: '초안 답', chip: true, order: 2 },
-  ],
-  expressions: [
-    { slug: 'ep', status: 'published', raw: '\n발행 표현\n', approvedAt: '2026-12-01' },
-    { slug: 'ed', status: 'draft', raw: '\n초안 표현\n', approvedAt: '2026-12-02' },
+// 무엇을 담을지(공개 경계, 묶음 상한)는 워커 도메인의 buildPublicCorpus 가 정하고 워커 테스트(test/public-corpus.test.ts)가 본다.
+// 업로드는 빌드가 낸 파일의 키를 쓰고 남은 키를 지우기만 한다
+const corpus = {
+  tokens: 10,
+  entries: [
+    { key: 'public:bundle', value: { v: 1, tokens: 10, docs: [], faqs: [], expressions: [], about: [] } },
+    { key: 'public:doc:post:pub', value: { v: 1, kind: 'post', slug: 'pub' } },
   ],
 }
 
-describe('planPublicCorpus: 채팅의 공개 자료 (C9K-432 끝 기준: draft 자료가 모델 묶음에 없다)', () => {
-  const plan = planPublicCorpus(input, [])
-  const bodies = plan.put.map((p) => p.body).join('\n')
-
-  it('업로드 목록 어디에도 draft 와 preview 의 글자가 없다', () => {
-    expect(bodies).not.toContain('초안')
-  })
-
-  it('키는 묶음 하나와 발행된 문서마다 하나다', () => {
-    expect(plan.put.map((p) => p.key)).toEqual([BUNDLE_KEY, 'public:doc:project:giftify', 'public:doc:post:pub'])
-  })
-
-  it('묶음은 발행된 FAQ, 승인 표현, 글과 프로젝트 목록을 담고 토큰 수를 잰다', () => {
-    const bundle = JSON.parse(plan.put[0].body)
-    expect(bundle.v).toBe(1)
-    expect(bundle.faqs.map((f) => f.slug)).toEqual(['fp'])
-    expect(bundle.expressions).toEqual([{ slug: 'ep', text: '발행 표현', approvedAt: '2026-12-01' }])
-    expect(bundle.docs.map((d) => `${d.kind}:${d.slug}`)).toEqual(['project:giftify', 'post:pub'])
-    expect(bundle.docs[1].project).toBe('giftify')
-    expect(bundle.tokens).toBe(plan.tokens)
-    expect(plan.tokens).toBeGreaterThan(0)
-  })
-
-  it('묶음에는 글의 문단 본문과 섹션 목록이 없다(도구로 가져온다)', () => {
-    expect(plan.put[0].body).not.toContain('발행 문단')
-    expect(plan.put[0].body).not.toContain('들어가며')
-    expect(plan.put[2].body).toContain('발행 문단')
-  })
-
-  it('발행되지 않은 프로젝트를 가리키는 글은 프로젝트 연결을 빼고 올린다', () => {
-    const p = planPublicCorpus({ posts: [doc('x', 'published', { project: 'secret' })], projects: input.projects }, [])
-    expect(JSON.parse(p.put[0].body).docs.find((d) => d.slug === 'x').project).toBeUndefined()
+describe('planPublicUpload: 채팅의 공개 자료는 빌드가 낸 키를 쓰고 지우기만 한다', () => {
+  it('파일의 키를 모두 순서대로 쓴다. 본문은 값의 JSON 이다', () => {
+    const { put } = planPublicUpload(corpus, [])
+    expect(put.map((p) => p.key)).toEqual([BUNDLE_KEY, 'public:doc:post:pub'])
+    expect(JSON.parse(put[1].body)).toEqual(corpus.entries[1].value)
   })
 
   it('draft 로 내렸거나 없어진 public: 키를 지우고, 다른 접두사는 건드리지 않는다', () => {
-    const p = planPublicCorpus(input, ['public:bundle', 'public:doc:post:dra', 'public:doc:post:gone', 'posts:pub', 'persona:default'])
-    expect(p.del).toEqual(['public:doc:post:dra', 'public:doc:post:gone'])
+    const { del } = planPublicUpload(corpus, [
+      'public:bundle',
+      'public:doc:post:dra',
+      'public:doc:post:gone',
+      'posts:pub',
+      'persona:default',
+    ])
+    expect(del).toEqual(['public:doc:post:dra', 'public:doc:post:gone'])
   })
 
-  it('묶음이 상한을 넘으면 던진다(업로드 전에 멈춘다)', () => {
-    const big = [{ slug: 'big', status: 'published', question: '큰 질문?', answerText: '가'.repeat(BUNDLE_TOKEN_LIMIT + 1) }]
-    expect(() => planPublicCorpus({ posts: [], faqs: big }, [])).toThrow(/상한/)
+  it('파일이 비었거나 모양이 아니면 던진다(KV 를 건드리기 전에 멈춘다)', () => {
+    expect(() => planPublicUpload(undefined, [])).toThrow(/npm run build/)
+    expect(() => planPublicUpload({ tokens: 0, entries: [] }, [])).toThrow(/npm run build/)
+    expect(() => planPublicUpload({ tokens: 0, entries: [{ key: 'posts:x', value: {} }] }, [])).toThrow(/public:/)
+    expect(() => planPublicUpload({ tokens: 0, entries: [corpus.entries[1]] }, [])).toThrow(/public:bundle/)
   })
 })
