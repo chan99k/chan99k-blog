@@ -59,6 +59,7 @@ export const BUILD_INPUT_PREFIXES = [
   'scripts/faq-leak.mjs',
   'scripts/expression-leak.mjs',
   'scripts/scene-leak.mjs',
+  'scripts/asset-leak.mjs',
   // GitHub Actions 배포(.github/workflows/deploy.yml, ADR-048)가 부르는 스크립트. 대상 커밋을 고르고
   // wrangler.deploy.toml 을 만든다. 로컬 npm run deploy 는 부르지 않지만 배포 경로라서 같은 목록에 둔다.
   // deploy.test.mjs 가 워크플로의 node 호출을 따라가 누락을 잡는다.

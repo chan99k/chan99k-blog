@@ -13,6 +13,9 @@
 # testing
 /coverage
 
+# velite 가 글 옆 이미지를 복사해 두는 곳(output.assets). 빌드 산출물이다
+/public/static/
+
 # next.js
 /.next/
 /out/
