@@ -2123,81 +2123,25 @@ html[data-chat-open] {
   scale: 1;
 }
 
-/* --- Giftify 그림(자리 표시 도형) --- */
+/* --- Giftify 그림(벡터 일러스트, C9K-459). 리본은 테마와 상관없이 밝은 끈이라 surface 가 아니라 장면 색에서 만든다 --- */
 .landing-gift {
-  position: relative;
+  --gift-ribbon: color-mix(in oklab, var(--c2) 16%, white);
+  --gift-ribbon-edge: color-mix(in oklab, var(--c2) 70%, black);
+  height: min(380px, 46vh);
+  aspect-ratio: 320 / 360;
+}
+
+.landing-gift svg {
   display: block;
-  width: 200px;
-  height: 190px;
-  margin-top: 120px;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-.landing-gift > * {
-  position: absolute;
-}
-
-.landing-gift-box {
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 120px;
-  border-radius: 14px;
-  background: var(--c1);
-}
-
-.landing-gift-lid {
-  left: 0;
-  right: 0;
-  bottom: 112px;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--c2);
-  transform-origin: left bottom;
-}
-
-.landing-gift-ribbon {
-  left: 88px;
-  width: 24px;
-  bottom: 0;
-  height: 152px;
-  background: var(--bg-surface);
-  transform-origin: bottom;
-}
-
-.landing-gift-bow {
-  left: 70px;
-  bottom: 146px;
-  width: 60px;
-  height: 30px;
-  border-radius: 30px 30px 6px 6px;
-  background: var(--bg-surface);
-  border: 4px solid var(--c2);
-}
-
-.landing-gift-item {
-  left: 76px;
-  bottom: 60px;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-code);
-  font-size: 12px;
+.landing-gift-label {
+  font-family: var(--font-body);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--color-code-bg);
-}
-
-.landing-gift-item[data-slot="0"] {
-  background: var(--accent);
-}
-
-.landing-gift-item[data-slot="1"] {
-  background: color-mix(in oklab, var(--c2) 85%, var(--bg-surface));
-}
-
-.landing-gift-item[data-slot="2"] {
-  background: color-mix(in oklab, var(--c1) 80%, var(--bg-surface));
 }
 
 /* --- 다른 장면의 자리 표시 그림 --- */
