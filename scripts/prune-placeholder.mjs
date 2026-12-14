@@ -15,7 +15,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PLACEHOLDER_PARENTS } from './route-leak.mjs'
-import { hiddenAssets, pruneHiddenAssets, readCollections } from './asset-leak.mjs'
+import { assetRefsOf, pruneHiddenAssets, readCollections } from './asset-leak.mjs'
 
 export const PLACEHOLDER = '_none'
 
@@ -38,6 +38,6 @@ export function prunePlaceholder(outDir, placeholder = PLACEHOLDER) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const removed = prunePlaceholder('out')
   console.log(`[prune-placeholder] ${removed.length}건 제거${removed.length ? ': ' + removed.join(', ') : ''}`)
-  const assets = pruneHiddenAssets('out', hiddenAssets(readCollections()))
-  console.log(`[prune-placeholder] 숨긴 글의 이미지 ${assets.length}건 제거${assets.length ? ': ' + assets.join(', ') : ''}`)
+  const assets = pruneHiddenAssets('out', assetRefsOf(readCollections()))
+  console.log(`[prune-placeholder] 숨긴 글과 남은 복사본의 이미지 ${assets.length}건 제거${assets.length ? ': ' + assets.join(', ') : ''}`)
 }

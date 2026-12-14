@@ -49,7 +49,7 @@ npx eslint .         # lint
 2. draft 주소의 산출물이 아예 없는지 (4번의 경로 검사로 확인. 예전의 `<title>` 404 폴백 검사는 파일이 없어져 지웠다)
 3. sitemap.xml / feed.xml에 draft 슬러그 부재
 4. draft 주소 아래 파일(`<slug>.html`, `.txt`, `<slug>/`) 부재, draft에만 달린 태그 페이지 부재, 자리표시(`_none`) 산출물 부재 (C9K-437)
-5. draft, preview 글만 가리키는 이미지 파일(글 옆 이미지가 복사된 `out/static/`, `public/images/`) 부재. `prune-placeholder.mjs` 가 먼저 지운다 (C9K-416, `asset-leak.mjs`)
+5. draft, preview 글만 가리키는 이미지 파일(글 옆 이미지가 복사된 `out/static/`, `public/images/`)과 공개 글이 가리키지 않는 `out/static/` 파일(velite 가 `public/static/` 을 비우지 않아 남는 복사본) 부재. `prune-placeholder.mjs` 가 먼저 지운다 (C9K-416, `asset-leak.mjs`)
 
 단독 실행: `node scripts/check-draft-leak.mjs` (빌드 산출물 필요).
 draft 가드 코드(`content.ts`, `[slug]/page.tsx`, `metadata.ts`)를 수정했다면
