@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatModel, ChatModelEvent } from "../src/application/ports";
 import { BUNDLE_KEY, docKey } from "../src/domain/chat/PublicCorpus";
 import { BUNDLE, RETRY_DOC } from "../test/fixtures/chat";
-import { askOnce, memoryCorpus, parseQuestions, parseRows, runSupportCheck } from "./support-check";
+import { askOnce, memoryCorpus, parseQuestions, parseRows, parseThresholds, reband, runSupportCheck } from "./support-check";
 
 const CORPUS_FILE = {
   entries: [
@@ -88,5 +88,37 @@ describe("parseRows", () => {
       ].join("\n"),
     );
     expect(rows.map((r) => r.human)).toEqual(["supports", null]);
+  });
+});
+
+describe("parseThresholds", () => {
+  it("값이 없으면 기본값", () => {
+    expect(parseThresholds()).toEqual({ accept: 0.8, reject: 0.2 });
+  });
+
+  it("숫자가 아니거나 순서가 뒤집히면 null", () => {
+    expect(parseThresholds("0,8")).toBeNull();
+    expect(parseThresholds("0.2", "0.8")).toBeNull();
+    expect(parseThresholds("0.5", "0.5")).toBeNull();
+    expect(parseThresholds("1.2")).toBeNull();
+    expect(parseThresholds(undefined, "-0.1")).toBeNull();
+  });
+
+  it("바른 값은 그대로", () => {
+    expect(parseThresholds("0.6", "0.3")).toEqual({ accept: 0.6, reject: 0.3 });
+  });
+});
+
+describe("reband", () => {
+  it("저장된 확률로 새 임계값의 band 를 다시 매기고 사람 라벨은 둔다", () => {
+    const rows = parseRows(
+      [
+        JSON.stringify({ probs: { supports: 0.7, contradicts: 0.1, unsupported: 0.2 }, label: "supports", band: "defer", human: "supports" }),
+        JSON.stringify({ probs: null, label: null, band: "defer", human: "unsupported" }),
+      ].join("\n"),
+    );
+    const out = reband(rows, { accept: 0.6, reject: 0.2 });
+    expect(out.map((r) => r.band)).toEqual(["accept", "defer"]);
+    expect(out.map((r) => r.human)).toEqual(["supports", "unsupported"]);
   });
 });
