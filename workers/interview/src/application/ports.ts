@@ -279,6 +279,14 @@ export interface ExpressionStore {
 }
 
 /**
+ * 새 FAQ 파일(`content/faq/<slug>.md`)을 만든다 (C9K-436). 승인한 표현을 FAQ 로 올릴 때만 쓴다.
+ * 같은 slug 의 파일이 이미 있으면 덮어쓰지 않고 false 를 돌려준다. 로컬 서버만 채운다(ExpressionStore 와 같은 이유)
+ */
+export interface FaqDraftStore {
+  create(slug: string, body: string): Promise<boolean>;
+}
+
+/**
  * 포스트 생애주기 이벤트 로그. append-only - 이 인터페이스에 삭제나 수정을 위한
  * 메서드를 추가하지 않는다. 그것이 애초에 이 로그를 두는 이유다(사용자 결정).
  */

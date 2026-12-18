@@ -73,7 +73,7 @@ npm run deploy:check   # 가드만 (빌드, 배포 없음). 원격 동기 검사
   `postcss.config.mjs`, `mdx-components.tsx`, `package.json`, `package-lock.json`, 면접관 페르소나로
   올라가는 `SOUL.md`, 그리고 `scripts/` 중 빌드와 배포가 부르는 `deploy.mjs`,
   `prune-placeholder.mjs`, `check-draft-leak.mjs`와 이들이 import 하는 `route-leak.mjs`,
-  `faq-leak.mjs`, `expression-leak.mjs`, `scene-leak.mjs`, Actions 배포가 부르는 `deploy-target.mjs`,
+  `faq-leak.mjs`, `expression-leak.mjs`, `scene-leak.mjs`, `asset-leak.mjs`, Actions 배포가 부르는 `deploy-target.mjs`,
   `render-wrangler-config.mjs`)의 미커밋 변경을 거부한다. 가져오기 도구 같은 나머지
   `scripts/`, `*.test.mjs`, eslint·vitest 설정은 산출물을 바꾸지 않아 막지 않는다.
   허용 목록이라 새 파일은 목록에 넣어야 막힌다. `deploy.test.mjs`는 `build`, `deploy`,

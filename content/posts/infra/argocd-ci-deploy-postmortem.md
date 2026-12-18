@@ -82,7 +82,7 @@ Option A를 선택한 이유: selfHeal과 충돌 없다고 판단 + WIF/IAP 터�
 gcloud iam workload-identity-pools create github-actions \
   --location=global \
   --display-name="GitHub Actions OIDC Pool" \
-  --project=giftify-490101
+  --project=<PROJECT_ID>
 
 # OIDC Provider
 gcloud iam workload-identity-pools providers create-oidc github-oidc \
@@ -91,32 +91,32 @@ gcloud iam workload-identity-pools providers create-oidc github-oidc \
   --issuer-uri=https://token.actions.githubusercontent.com \
   --attribute-mapping="google.subject=assertion.sub,attribute.actor=assertion.actor,attribute.repository=assertion.repository" \
   --attribute-condition="assertion.repository == 'prgrms-be-adv-devcourse/beadv4_4_Team201_BE'" \
-  --project=giftify-490101
+  --project=<PROJECT_ID>
 
 # Service Account + IAM
 gcloud iam service-accounts create gha-deploy-sa \
   --display-name="GitHub Actions Deploy SA" \
-  --project=giftify-490101
+  --project=<PROJECT_ID>
 
-SA_EMAIL="gha-deploy-sa@giftify-490101.iam.gserviceaccount.com"
+SA_EMAIL="gha-deploy-sa@<PROJECT_ID>.iam.gserviceaccount.com"
 
 # WIF 바인딩 — 여기서 프로젝트 번호를 잘못 넣어서 한번 실패
-# giftify-490101은 프로젝트 ID이고, 실제 프로젝트 번호는 928790787304
+# <PROJECT_ID>은 프로젝트 ID이고, 실제 프로젝트 번호는 <PROJECT_NUMBER>
 gcloud iam service-accounts add-iam-policy-binding $SA_EMAIL \
   --role="roles/iam.workloadIdentityUser" \
-  --member="principalSet://iam.googleapis.com/projects/928790787304/locations/global/workloadIdentityPools/github-actions/attribute.repository/prgrms-be-adv-devcourse/beadv4_4_Team201_BE"
+  --member="principalSet://iam.googleapis.com/projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github-actions/attribute.repository/prgrms-be-adv-devcourse/beadv4_4_Team201_BE"
 
 # compute.instanceAdmin.v1, iap.tunnelResourceAccessor, iam.serviceAccountUser
 ```
 
 **함정 1: 프로젝트 ID ≠ 프로젝트 번호**
 
-`giftify-490101`은 프로젝트 ID이고, WIF의 `principalSet://iam.googleapis.com/projects/` 뒤에는 **프로젝트 번호** `928790787304`가 와야 한다. `gcloud projects describe giftify-490101 --format="value(projectNumber)"`로 확인 필요.
+`<PROJECT_ID>`은 프로젝트 ID이고, WIF의 `principalSet://iam.googleapis.com/projects/` 뒤에는 **프로젝트 번호** `<PROJECT_NUMBER>`가 와야 한다. `gcloud projects describe <PROJECT_ID> --format="value(projectNumber)"`로 확인 필요.
 
 ### GitHub Secrets 등록 (Phase 2)
 
-- `WIF_PROVIDER`: `projects/928790787304/locations/global/workloadIdentityPools/github-actions/providers/github-oidc`
-- `WIF_SERVICE_ACCOUNT`: `gha-deploy-sa@giftify-490101.iam.gserviceaccount.com`
+- `WIF_PROVIDER`: `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/github-actions/providers/github-oidc`
+- `WIF_SERVICE_ACCOUNT`: `gha-deploy-sa@<PROJECT_ID>.iam.gserviceaccount.com`
 - `ARGOCD_ADMIN_PASSWORD_PROD`: VM에서 확인
 - `ARGOCD_ADMIN_PASSWORD_STAGING`: VM에서 확인
 - `DISCORD_WEBHOOK_URL`: 기존 grafana-secrets에서 복사
@@ -323,7 +323,7 @@ deploy:
 
 ### 인프라 함정
 
-1. **프로젝트 ID ≠ 프로젝트 번호**: `giftify-490101`은 ID, WIF에는 `928790787304`(번호) 필요
+1. **프로젝트 ID ≠ 프로젝트 번호**: `<PROJECT_ID>`은 ID, WIF에는 `<PROJECT_NUMBER>`(번호) 필요
 2. **IAM Credentials API 미활성화**: WIF 첫 실행 시 `iamcredentials.googleapis.com` API가 꺼져있어서 인증 실패. `gcloud services enable` 필요
 3. **VM에 argocd CLI 미설치**: k3s 환경에서 argocd는 컨테이너 내부에만 존재. `kubectl exec`으로 우회
 4. **argocd-server가 ClusterIP**: VM 호스트에서 localhost:8080 접근 불가. `kubectl exec`으로 pod 내부에서 실행

@@ -13,6 +13,7 @@ import {
   listExpressions,
   refParts,
   unapproveExpression,
+  promoteExpressionToFaq,
   MAX_APPROVED_CHARS,
   statusLabel,
   type ReviewGroup,
@@ -181,6 +182,25 @@ describe("승인 취소 (C9K-467)", () => {
       method: "POST",
       credentials: "include",
     });
+  });
+
+  it("FAQ 로 올리기는 slug 와 질문을 JSON 으로 POST 한다 (C9K-436)", async () => {
+    const fetch = mockFetch(json(201, { slug: "gc-pause" }));
+    expect(await promoteExpressionToFaq(`${ID}:c2`, { slug: "gc-pause", question: "질문" })).toEqual({ slug: "gc-pause" });
+    expect(fetch).toHaveBeenCalledWith(`/api/admin/interview/review/expressions/${ID}/c2/faq`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "gc-pause", question: "질문" }),
+    });
+  });
+
+  it("FAQ 로 올리기가 409 면 FAQ_EXISTS 로 던지고, ref 모양이 틀리면 요청하지 않는다", async () => {
+    mockFetch(json(409, { error: "FAQ_EXISTS", message: "x" }));
+    await expect(promoteExpressionToFaq(`${ID}:c1`, { slug: "a", question: "q" })).rejects.toMatchObject({ code: "FAQ_EXISTS" });
+    const fetch = mockFetch();
+    await expect(promoteExpressionToFaq("../x:c1", { slug: "a", question: "q" })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("ref 모양이 틀리면 요청하지 않는다", async () => {

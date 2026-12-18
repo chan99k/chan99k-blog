@@ -3,12 +3,13 @@ import { classifySession } from "../../../application/usecases/ClassifySession";
 import { decideCandidate } from "../../../application/usecases/DecideCandidate";
 import { listExpressions } from "../../../application/usecases/ListExpressions";
 import { listReview } from "../../../application/usecases/ListReview";
+import { promoteExpressionToFaq } from "../../../application/usecases/PromoteExpressionToFaq";
 import { unapproveExpression } from "../../../application/usecases/UnapproveExpression";
 import type { Decision } from "../../../domain/interview/Candidate";
 import { AppError, ClassifierUnreadableError } from "../../../errors";
 import type { AppEnv } from "../app";
 import type { Container } from "../container";
-import type { ExpressionStore } from "../../../application/ports";
+import type { ExpressionStore, FaqDraftStore } from "../../../application/ports";
 import { parseJsonBody } from "../body";
 import { logClassified, logClassifierUnreadable, logReviewSkipped } from "../record-log";
 
@@ -34,6 +35,14 @@ function validCandidateId(raw: string): string {
 function expressionDeps(container: Container): { keys: Container["keys"]; expressions: ExpressionStore } | null {
   const { keys, expressions } = container;
   return expressions ? { keys, expressions } : null;
+}
+
+/** 표현을 FAQ 로 올리는 데 드는 두 파일 저장소. 둘 다 로컬 서버만 채우고, 하나라도 비면 null 이다 */
+function faqDraftDeps(
+  container: Container,
+): { keys: Container["keys"]; expressions: ExpressionStore; faqDrafts: FaqDraftStore } | null {
+  const { keys, expressions, faqDrafts } = container;
+  return expressions && faqDrafts ? { keys, expressions, faqDrafts } : null;
 }
 
 /** 형식만 본다. 고친 글의 길이와 공백 금지는 domain(decide)이 본다 */
@@ -118,5 +127,26 @@ export function registerReviewRoutes(interview: Hono<AppEnv>): void {
       candidateId,
     });
     return c.json({ expression });
+  });
+
+  // 승인한 표현을 FAQ 로 올리기(C9K-436). 새 FAQ 파일을 draft 로 만든다. 표현 경로와 같이 워커에서는 404 다
+  interview.post("/api/admin/interview/review/expressions/:sessionId/:candidateId/faq", async (c) => {
+    const deps = faqDraftDeps(c.get("container"));
+    if (!deps) return c.notFound();
+    const sessionId = validSessionId(c.req.param("sessionId"));
+    const candidateId = validCandidateId(c.req.param("candidateId"));
+    const body = await parseJsonBody<{ slug?: unknown; question?: unknown }>(c.req);
+    if (typeof body.slug !== "string" || typeof body.question !== "string") {
+      throw new AppError("VALIDATION_ERROR", 400, "slug 와 question 은 문자열이어야 합니다");
+    }
+    const created = await promoteExpressionToFaq(deps, {
+      keyId: c.get("key"),
+      sessionId,
+      candidateId,
+      slug: body.slug,
+      question: body.question,
+      now: new Date(),
+    });
+    return c.json(created, 201);
   });
 }
