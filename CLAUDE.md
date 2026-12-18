@@ -46,4 +46,4 @@ npm run deploy   # 비상용. 워킹트리를 그대로 내보낸다
 
 ### Domain docs
 
-컨텍스트 다섯(ADR-052). 도메인 용어와 컨텍스트별 용어 목록은 `.claude/rules/domain-language.yaml`, 결정 기록은 루트 `ADR.md`. See `docs/agents/domain.md`.
+컨텍스트 넷과 외부 시스템 Ghost(ADR-052). 도메인 용어와 컨텍스트별 용어 목록은 `.claude/rules/domain-language.yaml`, 결정 기록은 루트 `ADR.md`. See `docs/agents/domain.md`.
